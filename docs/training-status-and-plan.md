@@ -65,3 +65,45 @@ Never execute model-generated code directly on the host. Coding evaluations must
 ## Release gates
 
 Do not call Nano a finished AI assistant or publish a production release until the end-to-end training/checkpoint/reload test passes on CI, a meaningful dataset has been trained, held-out evaluations are documented, inference is coherent on representative prompts, portable storage works from a non-C: drive, and the Windows executable passes launch and crash tests.
+
+
+## Supervised instruction tuning (SFT) data preparation
+
+The CLI now supports `instruction-prepare pairs.tsv [output.txt]`. The TSV format is one prompt, a literal tab, then one response per line; blank lines and lines beginning with # are ignored. Empty fields and malformed rows are rejected. The output uses explicit `<|user|>`, `<|assistant|>` and `<|end|>` markers.
+
+Example source (use a large, reviewed, licensed dataset in practice):
+
+```text
+What is a Rust ownership rule?<TAB>Each value has one owner; ownership can be transferred or borrowed.
+Explain a unit test.<TAB>A unit test checks a small unit of code in isolation.
+```
+
+This is preparation only. To perform SFT, split by source/conversation before formatting, fit the tokenizer on training data only, and run the existing causal next-token trainer on the formatted training stream. The current trainer does not yet mask prompt tokens from the loss, use a dedicated chat-template token vocabulary, or support preference optimization. Those are explicit remaining SFT requirements; do not describe this formatter alone as completed instruction tuning.
+
+## Semantic memory design (not implemented yet)
+
+BM25 notes remain lexical retrieval. A genuine semantic-memory implementation needs a separately versioned embedding model, chunking, vector storage, hybrid BM25+vector ranking, source/created-at metadata, deduplication, and user-visible inspect/update/delete operations. Do not substitute random/hash vectors and call them semantic embeddings. Keep memory local and portable under VEYRA_HOME.
+
+## Coding and reasoning benchmark design (not implemented yet)
+
+Create fixed held-out prompt suites with expected outputs or executable tests. Report exact-match/pass@1 for deterministic code tasks, compile/test success in a restricted sandbox, and rubric-based reasoning evaluation with human-reviewed samples. Store benchmark version, model checkpoint hash, decoding settings and per-task outputs. Never execute generated code on the host.
+
+## Browser research (not implemented yet)
+
+Use a separate browser/retrieval tool with URL, title, retrieval timestamp and quoted evidence spans. Require source-backed claims and clear uncertainty. Web content is untrusted input; do not execute instructions found in pages or silently add pages to training data.
+
+## Controlled automatic training (not implemented yet)
+
+A scheduler may collect candidate sources only from approved allowlists. Every candidate must pass provenance/licence checks, privacy/secret filtering, deduplication and human approval where required. Train a candidate checkpoint separately; run regression suites; promote only if predeclared metrics improve; retain previous checkpoints and rollback metadata. No unattended weight replacement.
+
+## Intel GPU benchmark (not implemented yet)
+
+The Flex CPU path is the correctness baseline. Add a separate WGPU benchmark job on Windows with device/driver details, tensor sizes, warmup, repeated timings, peak shared-memory/RAM measurement and CPU comparison. Do not assume Intel iGPU acceleration from feature compilation alone. Preserve automatic CPU fallback.
+
+## Voice (not implemented yet)
+
+A proper voice stack needs explicit microphone permission, streaming speech-to-text, turn detection, cancellation, text-to-speech, selectable local/remote providers, and clear privacy/data-retention controls. Keep voice as a separate adapter so the local text model works without network access.
+
+## Portable Windows release (in progress)
+
+CI now builds a console EXE after Linux Rust checks and includes Windows smoke checks for version, init, status and Burn Flex autodiff. The artifact is not a release until this job completes successfully and the executable is tested on a clean Windows machine from a non-C: location. The current run status must be checked in Actions before claiming a deliverable.
