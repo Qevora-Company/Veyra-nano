@@ -110,7 +110,7 @@ impl VeyraNano {
             let logits = self.forward(input)?;
             let vocab = logits.dims()[2];
             let last = logits.slice([0..1, context.len()-1..context.len(), 0..vocab]);
-            let next = last.argmax(2).into_data().to_vec::<i64>().map_err(|e| format!("{e:?}"))?;
+            let next = last.argmax(2).into_data().to_vec::<i32>().map_err(|e| format!("{e:?}"))?;
             let token = *next.first().ok_or_else(|| "model returned no token".to_string())? as u32;
             generated.push(token);
             context.push(token);
