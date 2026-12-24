@@ -3,8 +3,8 @@
 Experimental checkpoint, 2,361,024 parameters. **Not a capable coding, math or planning assistant.**
 
 ## Training
-- Pretraining on 4.0M code tokens. Stopped deliberately at step 3697 of a planned 4,000 to save time.
-  It was also stopped at step 2,000 and resumed from its checkpoint. Validation perplexity fell 61.9 (step 500) to 16.9 (step 3000).
+- Pretraining on 4.0M code tokens. Stopped deliberately at step 3697 of a planned 4,000 to save time (weights used are from step 3500).
+  It was also stopped at step 2,000 and resumed from its checkpoint. Validation perplexity fell 61.9 (step 500) to 15.3 (step 3500).
 - Instruction tuning: 600 steps on 12,000 generated examples.
 
 ## Evaluation
