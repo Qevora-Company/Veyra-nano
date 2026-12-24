@@ -10,7 +10,8 @@ Qevora's Rust-first local language-model research project. This is a development
 - UTF-8 corpus cleaning, exact deduplication and deterministic train/validation split.
 - Next-token cross-entropy training with Burn automatic differentiation and AdamW.
 - Epoch model and optimizer checkpoints, plus validation-loss calculation.
-- Local BM25 keyword-retrieval notes.\n- Persistent multi-turn console conversation history stored under `VEYRA_HOME/conversations/`.
+- Local BM25 keyword-retrieval notes.
+- Persistent multi-turn console conversation history stored under `VEYRA_HOME/conversations/`.
 - Console-first Windows CLI; no browser UI is opened.
 
 ## Build
@@ -54,7 +55,8 @@ After pretraining a base checkpoint and fitting the tokenizer on the permitted t
 Veyra.exe train-instructions datasets\instructions.tsv 1 0.0001
 ```
 
-The command requires `veyra-data\models\nano.latest.bpk`, loads those pretrained weights, masks prompt positions out of the loss, trains only on assistant response tokens, and writes `instructions.latest.bpk`. Chat prefers that fine-tuned checkpoint when it exists. This is supervised fine-tuning, not proof of assistant quality; evaluate on held-out examples before relying on it.
+The command requires `veyra-data\models
+ano.latest.bpk`, loads those pretrained weights, masks prompt positions out of the loss, trains only on assistant response tokens, and writes `instructions.latest.bpk`. Chat prefers that fine-tuned checkpoint when it exists. This is supervised fine-tuning, not proof of assistant quality; evaluate on held-out examples before relying on it.
 
 ## Current limitations
 
