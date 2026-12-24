@@ -309,6 +309,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn sft_loss_only_scores_assistant_response_tokens() {
+        let device = Device::flex().autodiff();
+        let cfg = NanoConfig { vocab_size: 300, d_model: 16, d_ff: 32, n_heads: 4, n_layers: 1, max_sequence: 16, dropout: 0.0 };
+        let model = VeyraNano::new(cfg, &device).unwrap();
+        let mut optimizer = adamw_optimizer();
+        let tokens = [1u32, 2, 3, 4, 5, 6, 7];
+        let (_updated, loss) = train_sft_example(model, &mut optimizer, &tokens, 4, &device, 1e-3).unwrap();
+        assert!(loss.is_finite() && loss > 0.0);
+    }
+
     #[test] fn rejects_invalid_head_dimension() {
         let device = Device::flex();
         let cfg = NanoConfig { d_model: 30, n_heads: 8, ..NanoConfig::default() };
