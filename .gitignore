@@ -1,0 +1,5 @@
+runs/
+data/
+__pycache__/
+*.tmp*
+.pytest_cache/
