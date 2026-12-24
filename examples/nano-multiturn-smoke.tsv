@@ -1,0 +1,8 @@
+My name is Alex.\n<|assistant|>\nNice to meet you, Alex.<|end|>\n<|user|>\nWhat is my name?	Your name is Alex.
+I have three apples.\n<|assistant|>\nYou have three apples.<|end|>\n<|user|>\nI bought two more. How many now?	You have five apples.
+I use Rust.\n<|assistant|>\nRust is a systems programming language.<|end|>\n<|user|>\nHow do I declare a mutable variable?	Use let mut, for example: let mut count = 0;
+My favorite color is blue.\n<|assistant|>\nThanks for sharing.<|end|>\n<|user|>\nWhich color did I mention?	Blue.
+What is 8 times 7?\n<|assistant|>\n56.<|end|>\n<|user|>\nAdd four to that.	60.
+I need a short answer.\n<|assistant|>\nSure.<|end|>\n<|user|>\nWhat is a compiler?	A program that translates source code into another form.
+My project is called Orbit.\n<|assistant|>\nOrbit is your project name.<|end|>\n<|user|>\nWhat did I call my project?	Orbit.
+I have a list of numbers.\n<|assistant|>\nOkay.<|end|>\n<|user|>\nHow can I sort it in Python?	Use sorted(numbers) to create a sorted list.
