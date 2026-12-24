@@ -68,6 +68,15 @@ impl VeyraNano {
         let hidden = self.blocks.forward(TransformerEncoderInput::new(x).mask_attn(mask));
         Ok(self.lm_head.forward(self.final_norm.forward(hidden)))
     }
+    /// Project only the final hidden state during inference, avoiding sequence-wide vocabulary logits.
+    fn forward_last(&self,tokens:Tensor<2,Int>)->Result<Tensor<3>,String>{
+        let [batch,seq]=tokens.dims();if seq==0||seq>self.max_sequence{return Err("invalid inference context".into());}
+        let device=tokens.device();let x=self.position.forward(self.token_embedding.forward(tokens));
+        let mask=generate_autoregressive_mask(batch,seq,&device);
+        let hidden=self.blocks.forward(TransformerEncoderInput::new(x).mask_attn(mask));
+        let width=hidden.dims()[2];let last=hidden.slice([0..batch,seq-1..seq,0..width]);
+        Ok(self.lm_head.forward(self.final_norm.forward(last)))
+    }
     pub fn parameter_count(&self) -> usize { self.num_params() }
     pub fn vocab_size(&self) -> usize { self.vocab_size }
     pub fn context_length(&self) -> usize { self.max_sequence }
@@ -79,6 +88,7 @@ impl VeyraNano {
     pub fn generate_sampled_until(&self, prompt: &[u32], max_new_tokens: usize, device: &Device, temperature: f32, top_k: usize, seed: u64, stop: &[Vec<u32>]) -> Result<Vec<u32>, String> {
         if !temperature.is_finite() || temperature <= 0.0 { return Err("temperature must be finite and positive".into()); }
         if prompt.is_empty() { return Err("prompt must contain at least one token".into()); }
+        if prompt.iter().any(|&id|id as usize>=self.vocab_size){return Err("prompt token outside model vocabulary".into());}
         if prompt.iter().any(|id| *id as usize >= self.vocab_size) { return Err("prompt token outside vocabulary".into()); }
         let mut state = if seed == 0 { 0x9e3779b97f4a7c15 } else { seed };
         let mut context: Vec<u32> = prompt.iter().rev().take(self.max_sequence).cloned().collect();
@@ -87,9 +97,7 @@ impl VeyraNano {
         for _ in 0..max_new_tokens {
             let ids: Vec<i64> = context.iter().map(|id| *id as i64).collect();
             let input = Tensor::<2, Int>::from_data(TensorData::new(ids, [1, context.len()]), device);
-            let logits = self.forward(input)?;
-            let vocab = logits.dims()[2];
-            let last = logits.slice([0..1, context.len()-1..context.len(), 0..vocab]);
+            let last = self.forward_last(input)?;
             let mut values = last.into_data().to_vec::<f32>().map_err(|e| format!("{e:?}"))?;
             for id in generated.iter().rev().take(64) { let v=&mut values[*id as usize]; if *v>0.0 {*v/=1.05;} else {*v*=1.05;} }
             let mut ranked: Vec<usize> = (0..values.len()).filter(|i|values[*i].is_finite()).collect();
