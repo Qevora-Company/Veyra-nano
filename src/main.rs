@@ -4,7 +4,7 @@ use veyra_nano::transformer::{NanoConfig,VeyraNano,train_token_stream,evaluate_t
 use burn::prelude::*;
 use veyra_nano::{Storage,dataset,tokenizer::BpeTokenizer};
 use std::io::{self,Write};
-fn main(){if let Err(e)=run(){eprintln!("Error: {e}");std::process::exit(1);}}
+fn main(){if let Err(e)=run(){eprintln!("Error: {e}");if std::env::args_os().len()==1&&io::stdin().is_terminal(){eprintln!("Press Enter to close.");let mut wait=String::new();let _=io::stdin().read_line(&mut wait);}std::process::exit(1);}}
 fn run()->Result<(),Box<dyn std::error::Error>>{
  let mut args=std::env::args().skip(1);
  let cmd=args.next().unwrap_or_else(||"chat".into());
@@ -12,7 +12,7 @@ fn run()->Result<(),Box<dyn std::error::Error>>{
  let storage=Storage::open(root)?;
  match cmd.as_str(){
  "version"|"--version"=>{println!("Veyra Nano {} | Qevora | Rust local runtime",env!("CARGO_PKG_VERSION"));}
- "status"|"doctor"=>{println!("VEYRA NANO DIAGNOSTICS");println!("Data directory: {}",storage.root.display());for (label,path) in [("Tokenizer",storage.root.join("tokenizers/bpe.bin")),("Training dataset",storage.root.join("datasets/train.txt")),("Validation dataset",storage.root.join("datasets/validation.txt")),("Model checkpoint",storage.root.join("models/nano.latest.bpk")),("Model config",storage.root.join("models/nano-config.txt"))]{println!("{label}: {}",if path.is_file(){format!("FOUND ({} bytes)",std::fs::metadata(path)?.len())}else{"MISSING".into()});}println!("Backend diagnostic: run Veyra.exe burn-check to test Flex CPU autodiff.");}
+ "status"|"doctor"=>{println!("VEYRA NANO DIAGNOSTICS");println!("Data directory: {}",storage.root.display());for (label,path) in [("Tokenizer",storage.root.join("tokenizers/bpe.bin")),("Training dataset",storage.root.join("datasets/train.txt")),("Validation dataset",storage.root.join("datasets/validation.txt")),("Model checkpoint",storage.root.join("models/nano.latest.bpk")),("Model config",storage.root.join("models/nano-config.txt")),("Conversation history",storage.root.join("conversations/default.log"))]{println!("{label}: {}",if path.is_file(){format!("FOUND ({} bytes)",std::fs::metadata(path)?.len())}else{"MISSING".into()});}println!("Backend diagnostic: run Veyra.exe burn-check to test Flex CPU autodiff.");}
  "burn-check"=>{let loss=burn_runtime::autodiff_smoke_test().map_err(|e|format!("Burn backend: {e}"))?;println!("Burn autodiff OK; smoke loss={loss}");}
  "init"=>{let s=Storage::open(args.next().map(std::path::PathBuf::from).unwrap_or(storage.root))?;println!("Initialized {}",s.root.display());}
  "sample-corpus"=>{let dir=storage.root.join("datasets");std::fs::create_dir_all(&dir)?;let path=dir.join("corpus.txt");let sample=[
