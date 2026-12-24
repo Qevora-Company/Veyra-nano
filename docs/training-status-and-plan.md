@@ -10,7 +10,7 @@
 - Local persistent notes with BM25 keyword retrieval (not semantic embeddings).
 - CLI commands for initialization, corpus preparation, tokenizer training, training, status, diagnostics and chat generation.
 
-The new repository's Ubuntu CI has passed `cargo check --all-targets` and `cargo test --all-targets` on commit `062a53db`. This validates compilation and the tests present at that commit; it does not prove the model is a capable assistant or that Windows release packaging works. A Windows build was started but cancelled when a later commit triggered the same concurrency group. The workflow has since been changed to avoid cancelling active builds.
+The repository's previous CI reports must be checked against the current branch and commit before being treated as evidence. A successful compile or unit-test run does not prove the model is a capable assistant or that Windows release packaging works. Windows packaging must pass its own executable launch and portable-storage smoke tests.
 
 ## Important limitations — not complete
 
@@ -78,7 +78,7 @@ What is a Rust ownership rule?<TAB>Each value has one owner; ownership can be tr
 Explain a unit test.<TAB>A unit test checks a small unit of code in isolation.
 ```
 
-This is preparation only. To perform SFT, split by source/conversation before formatting, fit the tokenizer on training data only, and run the existing causal next-token trainer on the formatted training stream. The current trainer does not yet mask prompt tokens from the loss, use a dedicated chat-template token vocabulary, or support preference optimization. Those are explicit remaining SFT requirements; do not describe this formatter alone as completed instruction tuning.
+This is preparation only. To perform SFT, split by source/conversation before formatting, fit the tokenizer on training data only, and run the existing causal next-token trainer on the formatted training stream. The `train-instructions` path uses the formatted chat markers and masks prompt positions from the response loss. The tokenizer still treats those markers as ordinary byte/BPE text rather than dedicated reserved token IDs, and preference optimization is not implemented.
 
 ## Semantic memory design (not implemented yet)
 
