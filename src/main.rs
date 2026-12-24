@@ -3,7 +3,7 @@ use veyra_nano::burn_runtime;
 use veyra_nano::transformer::{NanoConfig,VeyraNano,train_token_stream,evaluate_token_stream,train_sft_example,adamw_optimizer};
 use burn::prelude::*;
 use veyra_nano::{Storage,dataset,tokenizer::BpeTokenizer};
-use std::io::{self,Write};
+use std::io::{self,Write,IsTerminal};
 fn main(){if let Err(e)=run(){eprintln!("Error: {e}");if std::env::args_os().len()==1&&io::stdin().is_terminal(){eprintln!("Press Enter to close.");let mut wait=String::new();let _=io::stdin().read_line(&mut wait);}std::process::exit(1);}}
 fn run()->Result<(),Box<dyn std::error::Error>>{
  let mut args=std::env::args().skip(1);
