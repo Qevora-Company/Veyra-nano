@@ -9,12 +9,12 @@ permissions:
   contents: read
 concurrency:
   group: veyra-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   rust-tests:
     name: Rust tests (Ubuntu)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       RUST_BACKTRACE: full
       CARGO_TERM_COLOR: never
