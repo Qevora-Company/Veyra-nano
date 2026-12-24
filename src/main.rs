@@ -4,7 +4,7 @@ use veyra_nano::transformer::{NanoConfig,VeyraNano,train_token_stream,evaluate_t
 use burn::prelude::*;
 use veyra_nano::{Storage,dataset,tokenizer::BpeTokenizer};
 use std::io::{self,Write};
-fn main(){if let Err(e)=run(){eprintln!("Error: {e}");let mut s=String::new();let _=io::stdin().read_line(&mut s);}}
+fn main(){if let Err(e)=run(){eprintln!("Error: {e}");std::process::exit(1);}}
 fn run()->Result<(),Box<dyn std::error::Error>>{
  let mut args=std::env::args().skip(1);
  let cmd=args.next().unwrap_or_else(||"chat".into());
@@ -15,7 +15,7 @@ fn run()->Result<(),Box<dyn std::error::Error>>{
  "status"|"doctor"=>{println!("VEYRA NANO DIAGNOSTICS");println!("Data directory: {}",storage.root.display());for (label,path) in [("Tokenizer",storage.root.join("tokenizers/bpe.bin")),("Training dataset",storage.root.join("datasets/train.txt")),("Validation dataset",storage.root.join("datasets/validation.txt")),("Model checkpoint",storage.root.join("models/nano.latest.bpk")),("Model config",storage.root.join("models/nano-config.txt"))]{println!("{label}: {}",if path.is_file(){format!("FOUND ({} bytes)",std::fs::metadata(path)?.len())}else{"MISSING".into()});}println!("Backend diagnostic: run Veyra.exe burn-check to test Flex CPU autodiff.");}
  "burn-check"=>{let loss=burn_runtime::autodiff_smoke_test().map_err(|e|format!("Burn backend: {e}"))?;println!("Burn autodiff OK; smoke loss={loss}");}
  "init"=>{let s=Storage::open(args.next().map(std::path::PathBuf::from).unwrap_or(storage.root))?;println!("Initialized {}",s.root.display());}
- "sample-corpus"=>{let dir=std::path::PathBuf::from("datasets");std::fs::create_dir_all(&dir)?;let path=dir.join("corpus.txt");let sample=[
+ "sample-corpus"=>{let dir=storage.root.join("datasets");std::fs::create_dir_all(&dir)?;let path=dir.join("corpus.txt");let sample=[
 "Rust is a systems programming language designed for performance and memory safety.",
 "Python is widely used for automation, data analysis, machine learning and software development.",
 "A transformer language model predicts the next token from the tokens that came before it.",
@@ -48,7 +48,53 @@ fn run()->Result<(),Box<dyn std::error::Error>>{
  "recall"=>{for note in memory::recall(&storage.root,&args.collect::<Vec<_>>().join(" "))?{println!("{note}");}}
 
 
- "chat"=>{use burn::module::Module;let tuned=storage.root.join("models/instructions.latest.bpk");let (checkpoint,config_path)=if tuned.exists(){(tuned,storage.root.join("models/instructions-config.txt"))}else{(storage.root.join("models/nano.latest.bpk"),storage.root.join("models/nano-config.txt"))};if !checkpoint.exists(){println!("VEYRA NANO — model not trained yet.\n\nNo trained checkpoint was found at: {}\nPrepare a real dataset, train the model, then run chat again.\n\nPress Enter to close.",checkpoint.display());let mut wait=String::new();let _=io::stdin().read_line(&mut wait);return Ok(());}let device=Device::flex();let tok=BpeTokenizer::load(&storage.root.join("tokenizers/bpe.bin"))?;let cfg=std::fs::read_to_string(config_path)?;let p:Vec<usize>=cfg.split_whitespace().map(str::parse).collect::<Result<_,_>>()?;if p.len()!=6{return Err("Invalid saved Nano config".into());}let config=NanoConfig{vocab_size:p[0],d_model:p[1],d_ff:p[2],n_heads:p[3],n_layers:p[4],max_sequence:p[5],dropout:0.0};let model=VeyraNano::new(config,&device)?.try_load_file(&checkpoint).map_err(|e|format!("Cannot load model checkpoint: {e:?}"))?;println!("VEYRA NANO 0.1.0 | Qevora | local Transformer | /exit to quit");loop{print!("You: ");io::stdout().flush()?;let mut line=String::new();if io::stdin().read_line(&mut line)?==0||line.trim()=="/exit"{break;}if let Some(note)=line.trim().strip_prefix("/remember "){memory::remember(&storage.root,note)?;println!("Saved locally.");continue;}if let Some(q)=line.trim().strip_prefix("/recall "){for note in memory::recall(&storage.root,q)?{println!("Memory: {note}");}continue;}let notes=memory::recall(&storage.root,&line)?;let prompt=if notes.is_empty(){line.clone()}else{format!("Relevant memory: {}\nUser: {}",notes.join(" | "),line)};let ids=tok.encode(&prompt);let seed=ids.iter().fold(42u64,|h,id|h.wrapping_mul(0x100000001b3).wrapping_add(*id as u64));let generated=model.generate_sampled(&ids,96,&device,0.8,40,seed).map_err(|e|format!("Generation failed: {e}"))?;println!("Veyra: {}",tok.decode(&generated).unwrap_or_else(|_|"[decode error]".into()));}}
+ "chat"=>{
+   use burn::module::Module;
+   let tuned=storage.root.join("models/instructions.latest.bpk");
+   let (checkpoint,config_path)=if tuned.exists(){(tuned,storage.root.join("models/instructions-config.txt"))}else{(storage.root.join("models/nano.latest.bpk"),storage.root.join("models/nano-config.txt"))};
+   if !checkpoint.is_file(){return Err(format!("No trained model checkpoint found at {}. Veyra cannot chat until real weights are trained and installed.",checkpoint.display()).into());}
+   let tokenizer_path=storage.root.join("tokenizers/bpe.bin");
+   if !tokenizer_path.is_file(){return Err(format!("Tokenizer is missing: {}",tokenizer_path.display()).into());}
+   let device=Device::flex();
+   let tok=BpeTokenizer::load(&tokenizer_path)?;
+   let cfg=std::fs::read_to_string(&config_path).map_err(|e|format!("Cannot read model config {}: {e}",config_path.display()))?;
+   let p:Vec<usize>=cfg.split_whitespace().map(str::parse).collect::<Result<_,_>>()?;
+   if p.len()!=6{return Err("Invalid saved Nano config: expected six dimensions".into());}
+   let config=NanoConfig{vocab_size:p[0],d_model:p[1],d_ff:p[2],n_heads:p[3],n_layers:p[4],max_sequence:p[5],dropout:0.0};
+   config.validate().map_err(|e|format!("Invalid model config: {e}"))?;
+   if tok.vocab.len()!=config.vocab_size{return Err(format!("Tokenizer/model vocabulary mismatch: tokenizer={}, model={}",tok.vocab.len(),config.vocab_size).into());}
+   let model=VeyraNano::new(config,&device)?.try_load_file(&checkpoint).map_err(|e|format!("Cannot load model checkpoint: {e:?}"))?;
+   let history_path=storage.root.join("conversations/default.log");
+   let mut history=veyra_nano::conversation::load(&history_path)?;
+   println!("VEYRA NANO 0.1.0 | Qevora | local CPU runtime");
+   println!("Loaded checkpoint: {} | Previous turns: {}",checkpoint.display(),history.len());
+   println!("Commands: /exit, /reset, /remember <text>, /recall <query>");
+   loop{
+     print!("You: ");io::stdout().flush()?;
+     let mut line=String::new();
+     if io::stdin().read_line(&mut line)?==0||line.trim()=="/exit"{break;}
+     let user=line.trim().to_string();
+     if user.is_empty(){continue;}
+     if user=="/reset"{history.clear();std::fs::write(&history_path,b"")?;println!("Conversation history cleared.");continue;}
+     if let Some(note)=user.strip_prefix("/remember "){memory::remember(&storage.root,note)?;println!("Saved locally.");continue;}
+     if let Some(q)=user.strip_prefix("/recall "){for note in memory::recall(&storage.root,q)?{println!("Memory: {note}");}continue;}
+     let notes=memory::recall(&storage.root,&user)?;
+     let mut prompt=String::new();
+     for (past_user,past_assistant) in history.iter().rev().take(6).collect::<Vec<_>>().into_iter().rev(){
+       prompt.push_str("User: ");prompt.push_str(past_user);prompt.push_str("\nAssistant: ");prompt.push_str(past_assistant);prompt.push('\n');
+     }
+     if !notes.is_empty(){prompt.push_str("Relevant saved notes: ");prompt.push_str(&notes.join(" | "));prompt.push('\n');}
+     prompt.push_str("User: ");prompt.push_str(&user);prompt.push_str("\nAssistant:");
+     let ids=tok.encode(&prompt);
+     if ids.is_empty(){println!("Veyra: I couldn't tokenize that input.");continue;}
+     let seed=ids.iter().fold(42u64,|h,id|h.wrapping_mul(0x100000001b3).wrapping_add(*id as u64));
+     let generated=model.generate_sampled(&ids,96,&device,0.8,40,seed).map_err(|e|format!("Generation failed: {e}"))?;
+     let answer=tok.decode(&generated).map_err(|e|format!("Generated token decoding failed: {e}"))?;
+     println!("Veyra: {}",answer.trim());
+     veyra_nano::conversation::append(&history_path,&user,&answer)?;
+     history.push((user,answer));
+   }
+ }
  _=>println!("Commands: chat, status, burn-check, train-transformer, train-instructions, instruction-prepare, init, sample-corpus, tokenize, prepare, tokenizer-train, remember, recall"),
  } Ok(())
 }
