@@ -353,6 +353,16 @@ mod tests {
         assert!(train_sft_example(model, &mut optimizer, &[1, 2], 2, &device, 1e-3).is_err());
     }
 
+    #[test] fn last_projection_matches_full_forward() {
+        let device=Device::flex();
+        let cfg=NanoConfig{vocab_size:300,d_model:16,d_ff:32,n_heads:4,n_layers:1,max_sequence:8,dropout:0.0};
+        let model=VeyraNano::new(cfg,&device).unwrap();
+        let input=Tensor::<2,Int>::from_data(TensorData::from([[1i64,2,3]]),&device);
+        let full=model.forward(input.clone()).unwrap().slice([0..1,2..3,0..300]).into_data().to_vec::<f32>().unwrap();
+        let last=model.forward_last(input).unwrap().into_data().to_vec::<f32>().unwrap();
+        assert_eq!(full.len(),last.len());
+        for (a,b) in full.iter().zip(last.iter()){assert!((a-b).abs()<1e-4);}
+    }
     #[test] fn sampling_rejects_invalid_token_ids() {
         let device=Device::flex();
         let cfg=NanoConfig{vocab_size:300,d_model:16,d_ff:32,n_heads:4,n_layers:1,max_sequence:8,dropout:0.0};
