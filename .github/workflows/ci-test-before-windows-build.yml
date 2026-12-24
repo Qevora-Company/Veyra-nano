@@ -89,7 +89,8 @@ jobs:
           Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Format-List
           Invoke-Veyra sample-corpus
           Invoke-Veyra prepare "$env:VEYRA_HOME/datasets/corpus.txt" 20
-          $pairs = "examples/nano-conversation-smoke.tsv"
+          $pairs = Join-Path $env:VEYRA_HOME "datasets/combined-instructions.tsv"
+          Get-Content "examples/nano-conversation-smoke.tsv", "examples/nano-multiturn-smoke.tsv" | Set-Content -Encoding utf8 $pairs
           $tokenizerCorpus = Join-Path $env:VEYRA_HOME "datasets/tokenizer-corpus.txt"
           Get-Content "$env:VEYRA_HOME/datasets/train.txt", $pairs | Set-Content -Encoding utf8 $tokenizerCorpus
           Invoke-Veyra tokenizer-train $tokenizerCorpus 256
@@ -98,12 +99,12 @@ jobs:
           $timer.Stop()
           Write-Output "TRAIN_SECONDS=$($timer.Elapsed.TotalSeconds)"
           $timer.Restart()
-          Invoke-Veyra train-instructions $pairs 30 0.001
+          Invoke-Veyra train-instructions $pairs 40 0.001
           $timer.Stop()
           Write-Output "SFT_SECONDS=$($timer.Elapsed.TotalSeconds)"
           $timer.Restart()
           $env:VEYRA_BENCHMARK = "1"
-          @("Hello!", "Who are you?", "What is Rust?", "/exit") | & .\Veyra.exe chat
+          @("Hello!", "My name is Jordan.", "What is my name?", "What is 3 + 4?", "/exit") | & .\Veyra.exe chat
           if ($LASTEXITCODE -ne 0) { throw "Chat failed: $LASTEXITCODE" }
           $timer.Stop()
           Write-Output "CHAT_WALL_SECONDS=$($timer.Elapsed.TotalSeconds)"
@@ -117,3 +118,16 @@ jobs:
             ${{ runner.temp }}/veyra-benchmark/models/
             ${{ runner.temp }}/veyra-benchmark/tokenizers/
           retention-days: 7
+      - name: Package executable and experimental trained model
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force portable | Out-Null
+          Copy-Item Veyra.exe portable/
+          Copy-Item "$env:RUNNER_TEMP/veyra-benchmark/models" portable/ -Recurse
+          Copy-Item "$env:RUNNER_TEMP/veyra-benchmark/tokenizers" portable/ -Recurse
+          Get-FileHash portable/Veyra.exe -Algorithm SHA256 | Format-List | Out-File portable/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Veyra-Nano-experimental-portable
+          path: portable/
+          if-no-files-found: error
