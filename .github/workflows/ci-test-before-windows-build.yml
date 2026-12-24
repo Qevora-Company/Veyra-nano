@@ -9,7 +9,7 @@ permissions:
   contents: read
 concurrency:
   group: veyra-ci-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   rust-tests:
     name: Rust tests (Ubuntu)
