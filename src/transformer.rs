@@ -145,6 +145,46 @@ pub fn train_batch(
     Ok((updated, loss_value))
 }
 
+/// One supervised instruction update. Prompt positions are excluded from the loss:
+/// the first scored logit predicts the first assistant-response token.
+pub fn train_sft_example(
+    model: VeyraNano,
+    optimizer: &mut ModuleOptimizer,
+    tokens: &[u32],
+    prompt_token_count: usize,
+    device: &Device,
+    learning_rate: f64,
+) -> Result<(VeyraNano, f32), String> {
+    if prompt_token_count == 0 || prompt_token_count >= tokens.len() {
+        return Err("SFT example must contain a non-empty prompt and response".into());
+    }
+    if tokens.len() - 1 > model.max_sequence {
+        return Err(format!("SFT sequence length {} exceeds model context {}", tokens.len() - 1, model.max_sequence));
+    }
+    if learning_rate <= 0.0 || !learning_rate.is_finite() {
+        return Err("learning rate must be finite and positive".into());
+    }
+    let input_ids: Vec<i64> = tokens[..tokens.len()-1].iter().map(|v| *v as i64).collect();
+    let target_ids: Vec<i64> = tokens[1..].iter().map(|v| *v as i64).collect();
+    let seq = input_ids.len();
+    let inputs = Tensor::<2, Int>::from_data(TensorData::new(input_ids, [1, seq]), device);
+    let targets = Tensor::<2, Int>::from_data(TensorData::new(target_ids, [1, seq]), device);
+    let logits = model.forward(inputs)?;
+    let vocab = logits.dims()[2];
+    let response_start = prompt_token_count - 1;
+    let response_logits = logits.slice([0..1, response_start..seq, 0..vocab]);
+    let response_targets = targets.slice([0..1, response_start..seq]);
+    let response_len = seq - response_start;
+    let loss = CrossEntropyLossConfig::new().init(device)
+        .forward(response_logits.reshape([response_len, vocab]), response_targets.reshape([response_len]))
+        .mean();
+    let loss_value = loss.clone().into_scalar::<f32>();
+    if !loss_value.is_finite() { return Err("non-finite SFT loss".into()); }
+    let gradients = GradientsParams::from_grads(loss.backward(), &model);
+    let updated = optimizer.step(learning_rate, model, gradients);
+    Ok((updated, loss_value))
+}
+
 /// Production optimizer configuration for Nano pretraining and instruction tuning.
 pub fn adamw_optimizer() -> ModuleOptimizer {
     AdamWConfig::new().with_weight_decay(0.1).with_grad_clipping(Some(GradientClippingConfig::Norm(1.0))).init()
