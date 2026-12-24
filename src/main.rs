@@ -88,7 +88,10 @@ fn run()->Result<(),Box<dyn std::error::Error>>{
      let ids=tok.encode(&prompt);
      if ids.is_empty(){println!("Veyra: I couldn't tokenize that input.");continue;}
      let seed=ids.iter().fold(42u64,|h,id|h.wrapping_mul(0x100000001b3).wrapping_add(*id as u64));
+     let generation_started=std::time::Instant::now();
      let generated=model.generate_sampled(&ids,96,&device,0.8,40,seed).map_err(|e|format!("Generation failed: {e}"))?;
+     let elapsed=generation_started.elapsed().as_secs_f64();
+     if std::env::var_os("VEYRA_BENCHMARK").is_some(){eprintln!("generated_tokens={} generation_seconds={:.6} tokens_per_second={:.2}",generated.len(),elapsed,generated.len() as f64/elapsed.max(1e-9));}
      let decoded=tok.decode_generated(&generated).map_err(|e|format!("Generated token decoding failed: {e}"))?;
      let answer=decoded.split("<|end|>").next().unwrap_or("").split("<|user|>").next().unwrap_or("").trim().to_string();
      println!("Veyra: {}",answer.trim());
