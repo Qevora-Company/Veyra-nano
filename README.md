@@ -10,7 +10,7 @@ Qevora's Rust-first local language-model research project. This is a development
 - UTF-8 corpus cleaning, exact deduplication and deterministic train/validation split.
 - Next-token cross-entropy training with Burn automatic differentiation and AdamW.
 - Epoch model and optimizer checkpoints, plus validation-loss calculation.
-- Local BM25 keyword-retrieval notes.
+- Local BM25 keyword-retrieval notes.\n- Persistent multi-turn console conversation history stored under `VEYRA_HOME/conversations/`.
 - Console-first Windows CLI; no browser UI is opened.
 
 ## Build
