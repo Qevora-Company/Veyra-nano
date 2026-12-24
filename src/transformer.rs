@@ -70,6 +70,7 @@ impl VeyraNano {
     }
     pub fn parameter_count(&self) -> usize { self.num_params() }
     pub fn vocab_size(&self) -> usize { self.vocab_size }
+    pub fn context_length(&self) -> usize { self.max_sequence }
 
     /// Top-k temperature sampling with a local deterministic PRNG (no global RNG state).
     pub fn generate_sampled(&self, prompt: &[u32], max_new_tokens: usize, device: &Device, temperature: f32, top_k: usize, seed: u64) -> Result<Vec<u32>, String> {
@@ -78,6 +79,7 @@ impl VeyraNano {
     pub fn generate_sampled_until(&self, prompt: &[u32], max_new_tokens: usize, device: &Device, temperature: f32, top_k: usize, seed: u64, stop: &[Vec<u32>]) -> Result<Vec<u32>, String> {
         if !temperature.is_finite() || temperature <= 0.0 { return Err("temperature must be finite and positive".into()); }
         if prompt.is_empty() { return Err("prompt must contain at least one token".into()); }
+        if prompt.iter().any(|id| *id as usize >= self.vocab_size) { return Err("prompt token outside vocabulary".into()); }
         let mut state = if seed == 0 { 0x9e3779b97f4a7c15 } else { seed };
         let mut context: Vec<u32> = prompt.iter().rev().take(self.max_sequence).cloned().collect();
         context.reverse();
@@ -342,6 +344,13 @@ mod tests {
         assert!(train_sft_example(model, &mut optimizer, &[1, 2], 2, &device, 1e-3).is_err());
     }
 
+    #[test] fn sampling_rejects_invalid_token_ids() {
+        let device=Device::flex();
+        let cfg=NanoConfig{vocab_size:300,d_model:16,d_ff:32,n_heads:4,n_layers:1,max_sequence:8,dropout:0.0};
+        let model=VeyraNano::new(cfg,&device).unwrap();
+        assert!(model.generate_sampled(&[300],2,&device,0.8,4,42).is_err());
+        assert!(model.generate(&[300],2,&device).is_err());
+    }
     #[test] fn rejects_invalid_head_dimension() {
         let device = Device::flex();
         let cfg = NanoConfig { d_model: 30, n_heads: 8, ..NanoConfig::default() };
