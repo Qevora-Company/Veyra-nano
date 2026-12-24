@@ -2,6 +2,7 @@ pub mod burn_runtime;
 pub mod transformer;
 pub mod tokenizer;
 pub mod dataset;
+pub mod instruction;
 use std::{io, path::{Path, PathBuf}};
 
 pub struct Storage { pub root: PathBuf }
