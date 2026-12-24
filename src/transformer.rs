@@ -252,6 +252,23 @@ mod tests {
         assert!(trained.parameter_count() > 0);
         let _ = std::fs::remove_dir_all(root);
     }
+    #[test]
+    fn causal_mask_blocks_future_token_information() {
+        let device = Device::flex();
+        let cfg = NanoConfig { vocab_size: 300, d_model: 16, d_ff: 32, n_heads: 4, n_layers: 1, max_sequence: 8, dropout: 0.0 };
+        let model = VeyraNano::new(cfg, &device).unwrap();
+        let a = Tensor::<2, Int>::from_data(TensorData::from([[1i64, 2, 3, 4]]), &device);
+        let b = Tensor::<2, Int>::from_data(TensorData::from([[1i64, 2, 99, 98]]), &device);
+        let logits_a = model.forward(a).unwrap().slice([0..1, 0..2, 0..300]);
+        let logits_b = model.forward(b).unwrap().slice([0..1, 0..2, 0..300]);
+        let va = logits_a.into_data().to_vec::<f32>().unwrap();
+        let vb = logits_b.into_data().to_vec::<f32>().unwrap();
+        assert_eq!(va.len(), vb.len());
+        for (left, right) in va.iter().zip(vb.iter()) {
+            assert!((left - right).abs() < 1e-5, "future token changed an earlier logit: {left} != {right}");
+        }
+    }
+
     #[test] fn rejects_invalid_head_dimension() {
         let device = Device::flex();
         let cfg = NanoConfig { d_model: 30, n_heads: 8, ..NanoConfig::default() };
