@@ -1,0 +1,29 @@
+name: Veyra EXE Builder (manual only)
+on:
+  workflow_dispatch:
+concurrency:
+  group: veyra-windows-exe-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  windows-exe:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+      - name: Build Veyra CMD executable
+        run: cargo build --release
+      - name: Stage executable
+        shell: pwsh
+        run: Copy-Item target/release/veyra-nano.exe Veyra.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Veyra-Nano-Windows-x64
+          path: Veyra.exe
+          if-no-files-found: error
+          retention-days: 30
