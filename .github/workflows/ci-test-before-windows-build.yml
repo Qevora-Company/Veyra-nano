@@ -1,0 +1,64 @@
+name: Veyra CI — Test before Windows build
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: veyra-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rust-tests:
+    name: Rust tests (Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RUST_BACKTRACE: full
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Apply Rust formatting
+        run: cargo fmt --all
+      - name: Compile all targets (capture full log)
+        shell: bash
+        run: set -o pipefail; cargo check --all-targets 2>&1 | tee cargo-check.log
+      - name: Unit and integration tests (capture full log)
+        if: always()
+        shell: bash
+        run: set -o pipefail; cargo test --all-targets -- --nocapture 2>&1 | tee cargo-test.log
+      - name: Upload diagnostic logs even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: veyra-rust-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            cargo-check.log
+            cargo-test.log
+          if-no-files-found: warn
+          retention-days: 30
+  windows-build:
+    name: Windows x64 build (only after tests pass)
+    needs: rust-tests
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Compile release executable
+        run: cargo build --release
+      - name: Stage executable
+        shell: pwsh
+        run: Copy-Item target/release/veyra-nano.exe Veyra.exe
+      - name: Upload tested Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: Veyra-Nano-Windows-x64
+          path: Veyra.exe
+          if-no-files-found: error
+          retention-days: 30
