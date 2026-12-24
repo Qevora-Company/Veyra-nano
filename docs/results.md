@@ -28,3 +28,15 @@ read-a-file pattern. Outside those it fails:
 
 MBPP and SWE-bench were not run. The agent's bug-fix test uses a scripted planner, not this model.
 GPU, Windows and the included CI workflow have not been tried.
+
+## Update: column arithmetic (current `kestrel-chat.pt`)
+1,500 further tuning steps (stopped early; loss had levelled off). Held-out problems of the trained kinds:
+**119 / 120** (addition and subtraction up to 3 digits, 2-3 digit by 1 digit multiplication, tracing,
+comparison, file reading). INT4: 120/120.
+
+- 345+678, 902-457 and 234*7 are now correct.
+- **4-digit addition: 0 / 50.** It learned the lengths it saw, not the general procedure.
+- 12*13 (multiplying by two digits, never trained) is wrong.
+- Coding ability is unchanged: none. The HumanEval result above is from the pretrained model.
+
+The earlier tables describe the first tuned checkpoint.
