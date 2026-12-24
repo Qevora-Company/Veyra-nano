@@ -73,6 +73,9 @@ impl VeyraNano {
 
     /// Top-k temperature sampling with a local deterministic PRNG (no global RNG state).
     pub fn generate_sampled(&self, prompt: &[u32], max_new_tokens: usize, device: &Device, temperature: f32, top_k: usize, seed: u64) -> Result<Vec<u32>, String> {
+        self.generate_sampled_until(prompt,max_new_tokens,device,temperature,top_k,seed,&[])
+    }
+    pub fn generate_sampled_until(&self, prompt: &[u32], max_new_tokens: usize, device: &Device, temperature: f32, top_k: usize, seed: u64, stop: &[Vec<u32>]) -> Result<Vec<u32>, String> {
         if !temperature.is_finite() || temperature <= 0.0 { return Err("temperature must be finite and positive".into()); }
         if prompt.is_empty() { return Err("prompt must contain at least one token".into()); }
         let mut state = if seed == 0 { 0x9e3779b97f4a7c15 } else { seed };
@@ -100,7 +103,9 @@ impl VeyraNano {
             let mut selected = *ranked.last().unwrap();
             for (i, weight) in ranked.iter().zip(weights.iter()) { draw -= *weight; if draw <= 0.0 { selected = *i; break; } }
             let token = selected as u32;
-            generated.push(token); context.push(token);
+            generated.push(token);
+            if stop.iter().any(|s| !s.is_empty() && generated.ends_with(s)){break;}
+            context.push(token);
             if context.len() > self.max_sequence { context.remove(0); }
         }
         Ok(generated)
