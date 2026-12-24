@@ -46,10 +46,20 @@ $env:VEYRA_HOME = "D:\VeyraData"
 Veyra.exe init
 ```
 
+## Supervised instruction fine-tuning
+
+After pretraining a base checkpoint and fitting the tokenizer on the permitted training corpus, create a UTF-8 TSV file with one prompt, a literal tab, and one response per line. Do not include untrusted/private material or evaluation examples.
+
+```powershell
+Veyra.exe train-instructions datasets\instructions.tsv 1 0.0001
+```
+
+The command requires `veyra-data\models\nano.latest.bpk`, loads those pretrained weights, masks prompt positions out of the loss, trains only on assistant response tokens, and writes `instructions.latest.bpk`. Chat prefers that fine-tuned checkpoint when it exists. This is supervised fine-tuning, not proof of assistant quality; evaluate on held-out examples before relying on it.
+
 ## Current limitations
 
 - No pretrained or production-trained Nano weights are included. Training a capable model requires a large, diverse, curated and licensed corpus, significant compute, and measured evaluation.
-- No completed instruction tuning, preference tuning, or verified coding/reasoning capability.
+- Supervised fine-tuning is implemented with assistant-response-only loss masking and a `train-instructions` command. It still requires a sufficiently trained base checkpoint and a large, reviewed, licensed prompt/response dataset. Preference tuning and verified coding/reasoning capability are not yet available.
 - Memory is BM25 keyword retrieval, not semantic/vector memory.
 - No browser/research integration, voice interface, or automatic continual learning.
 - GPU acceleration on Intel integrated graphics has not been verified; Flex CPU is the current correctness baseline.
