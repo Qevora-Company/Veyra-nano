@@ -1,0 +1,100 @@
+{
+ "model": "runs/sft/final.pt",
+ "parameters": 2361024,
+ "reasoning": {
+  "categories": {
+   "comparison": {
+    "correct": 24,
+    "total": 24
+   },
+   "tracing": {
+    "correct": 19,
+    "total": 20
+   },
+   "arithmetic": {
+    "correct": 20,
+    "total": 20
+   },
+   "tool": {
+    "correct": 16,
+    "total": 16
+   }
+  },
+  "correct": 79,
+  "total": 80,
+  "samples": [
+   {
+    "id": "max:656,204",
+    "expected": "656",
+    "got": "656",
+    "correct": true
+   },
+   {
+    "id": "max:880,916",
+    "expected": "916",
+    "got": "916",
+    "correct": true
+   },
+   {
+    "id": "max:105,314",
+    "expected": "314",
+    "got": "314",
+    "correct": true
+   },
+   {
+    "id": "trace:y,6,5,9",
+    "expected": "39",
+    "got": "39",
+    "correct": true
+   },
+   {
+    "id": "add:59,48",
+    "expected": "107",
+    "got": "107",
+    "correct": true
+   },
+   {
+    "id": "trace:b,1,7,7",
+    "expected": "14",
+    "got": "14",
+    "correct": true
+   },
+   {
+    "id": "add:87,85",
+    "expected": "172",
+    "got": "172",
+    "correct": true
+   },
+   {
+    "id": "trace:c,1,7,2",
+    "expected": "9",
+    "got": "9",
+    "correct": true
+   },
+   {
+    "id": "add:50,33",
+    "expected": "83",
+    "got": "83",
+    "correct": true
+   },
+   {
+    "id": "trace:a,8,9,3",
+    "expected": "75",
+    "got": "73",
+    "correct": false
+   },
+   {
+    "id": "max:837,149",
+    "expected": "837",
+    "got": "837",
+    "correct": true
+   },
+   {
+    "id": "tool:util76.py,548",
+    "expected": "548",
+    "got": "548",
+    "correct": true
+   }
+  ]
+ }
+}

@@ -1,0 +1,13 @@
+{
+ "model": "runs/pretrain/best.pt",
+ "parameters": 2361024,
+ "heldout_code": {
+  "loss": 2.4964292719960213,
+  "perplexity": 12.139071160001999
+ },
+ "humaneval": {
+  "passed": 0,
+  "total": 164,
+  "prompts_shortened": 61
+ }
+}
