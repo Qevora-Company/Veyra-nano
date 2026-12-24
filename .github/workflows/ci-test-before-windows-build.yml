@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: veyra-ci-${{ github.ref }}-${{ github.sha }}
+  group: veyra-ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   rust-tests:
@@ -89,18 +89,26 @@ jobs:
           Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Format-List
           Invoke-Veyra sample-corpus
           Invoke-Veyra prepare "$env:VEYRA_HOME/datasets/corpus.txt" 20
-          Invoke-Veyra tokenizer-train "$env:VEYRA_HOME/datasets/train.txt" 256
+          $pairs = "examples/nano-conversation-smoke.tsv"
+          $tokenizerCorpus = Join-Path $env:VEYRA_HOME "datasets/tokenizer-corpus.txt"
+          Get-Content "$env:VEYRA_HOME/datasets/train.txt", $pairs | Set-Content -Encoding utf8 $tokenizerCorpus
+          Invoke-Veyra tokenizer-train $tokenizerCorpus 256
           $timer = [Diagnostics.Stopwatch]::StartNew()
           Invoke-Veyra train-transformer "$env:VEYRA_HOME/datasets/train.txt" 3 32 "$env:VEYRA_HOME/datasets/validation.txt"
           $timer.Stop()
           Write-Output "TRAIN_SECONDS=$($timer.Elapsed.TotalSeconds)"
           $timer.Restart()
-          @("What is Rust?", "/exit") | & .\Veyra.exe chat
+          Invoke-Veyra train-instructions $pairs 30 0.001
+          $timer.Stop()
+          Write-Output "SFT_SECONDS=$($timer.Elapsed.TotalSeconds)"
+          $timer.Restart()
+          @("Hello!", "Who are you?", "What is Rust?", "/exit") | & .\Veyra.exe chat
           if ($LASTEXITCODE -ne 0) { throw "Chat failed: $LASTEXITCODE" }
           $timer.Stop()
           Write-Output "CHAT_WALL_SECONDS=$($timer.Elapsed.TotalSeconds)"
-          Write-Output "Approximate generated tokens per second including startup: $(96 / $timer.Elapsed.TotalSeconds)"
+          Write-Output "Approximate generated tokens per second including startup: $(288 / $timer.Elapsed.TotalSeconds)"
       - name: Upload experimental weights
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Veyra-experimental-smoke-weights
