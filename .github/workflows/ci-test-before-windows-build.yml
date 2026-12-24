@@ -55,6 +55,20 @@ jobs:
       - name: Stage executable
         shell: pwsh
         run: Copy-Item target/release/veyra-nano.exe Veyra.exe
+      - name: Smoke-test Windows console executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          .\Veyra.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "Veyra version command failed: $LASTEXITCODE" }
+          $testHome = Join-Path $env:RUNNER_TEMP "veyra-portable-smoke"
+          $env:VEYRA_HOME = $testHome
+          .\Veyra.exe init
+          if ($LASTEXITCODE -ne 0) { throw "Veyra init failed: $LASTEXITCODE" }
+          .\Veyra.exe status
+          if ($LASTEXITCODE -ne 0) { throw "Veyra status failed: $LASTEXITCODE" }
+          .\Veyra.exe burn-check
+          if ($LASTEXITCODE -ne 0) { throw "Veyra Burn CPU autodiff failed: $LASTEXITCODE" }
       - name: Upload tested Windows executable
         uses: actions/upload-artifact@v4
         with:
