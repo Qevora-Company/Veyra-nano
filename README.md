@@ -38,6 +38,8 @@ Veyra.exe status
 Veyra.exe chat
 ```
 
+Chat stores completed turns locally in `veyra-data\\conversations\\default.log` (or under the directory selected by `VEYRA_HOME`). It restores recent turns on the next launch. Use `/reset` to clear saved history, `/remember <text>` to save a note, `/recall <query>` to retrieve notes, and `/exit` to quit. A missing model checkpoint is reported clearly; Veyra does not create fake/random weights.
+
 The order matters: split first, then fit the tokenizer on the training split only, then train and evaluate. Increase epochs and sequence length only after a small smoke test succeeds and hardware memory/throughput have been measured.
 
 Set `VEYRA_HOME` to choose a data directory on any drive:
@@ -55,8 +57,7 @@ After pretraining a base checkpoint and fitting the tokenizer on the permitted t
 Veyra.exe train-instructions datasets\instructions.tsv 1 0.0001
 ```
 
-The command requires `veyra-data\models
-ano.latest.bpk`, loads those pretrained weights, masks prompt positions out of the loss, trains only on assistant response tokens, and writes `instructions.latest.bpk`. Chat prefers that fine-tuned checkpoint when it exists. This is supervised fine-tuning, not proof of assistant quality; evaluate on held-out examples before relying on it.
+The command requires `veyra-data\models\nano.latest.bpk`, loads those pretrained weights, masks prompt positions out of the loss, trains only on assistant response tokens, and writes `instructions.latest.bpk`. Chat prefers that fine-tuned checkpoint when it exists. This is supervised fine-tuning, not proof of assistant quality; evaluate on held-out examples before relying on it.
 
 ## Current limitations
 
