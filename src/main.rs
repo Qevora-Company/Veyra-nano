@@ -81,15 +81,16 @@ fn run()->Result<(),Box<dyn std::error::Error>>{
      let notes=memory::recall(&storage.root,&user)?;
      let mut prompt=String::new();
      for (past_user,past_assistant) in history.iter().rev().take(6).collect::<Vec<_>>().into_iter().rev(){
-       prompt.push_str("User: ");prompt.push_str(past_user);prompt.push_str("\nAssistant: ");prompt.push_str(past_assistant);prompt.push('\n');
+       prompt.push_str("<|user|>\n");prompt.push_str(past_user);prompt.push_str("\n<|assistant|>\n");prompt.push_str(past_assistant);prompt.push_str("<|end|>\n");
      }
      if !notes.is_empty(){prompt.push_str("Relevant saved notes: ");prompt.push_str(&notes.join(" | "));prompt.push('\n');}
-     prompt.push_str("User: ");prompt.push_str(&user);prompt.push_str("\nAssistant:");
+     prompt.push_str("<|user|>\n");prompt.push_str(&user);prompt.push_str("\n<|assistant|>\n");
      let ids=tok.encode(&prompt);
      if ids.is_empty(){println!("Veyra: I couldn't tokenize that input.");continue;}
      let seed=ids.iter().fold(42u64,|h,id|h.wrapping_mul(0x100000001b3).wrapping_add(*id as u64));
      let generated=model.generate_sampled(&ids,96,&device,0.8,40,seed).map_err(|e|format!("Generation failed: {e}"))?;
-     let answer=tok.decode(&generated).map_err(|e|format!("Generated token decoding failed: {e}"))?;
+     let decoded=tok.decode_generated(&generated).map_err(|e|format!("Generated token decoding failed: {e}"))?;
+     let answer=decoded.split("<|end|>").next().unwrap_or("").split("<|user|>").next().unwrap_or("").trim().to_string();
      println!("Veyra: {}",answer.trim());
      veyra_nano::conversation::append(&history_path,&user,&answer)?;
      history.push((user,answer));
