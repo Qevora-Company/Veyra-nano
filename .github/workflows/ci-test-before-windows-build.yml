@@ -1,7 +1,7 @@
 name: Veyra CI — Test before Windows build
 on:
   push:
-    branches: [main]
+    branches: [main, veyra-chatgpt-development]
   pull_request:
     branches: [main]
   workflow_dispatch:
