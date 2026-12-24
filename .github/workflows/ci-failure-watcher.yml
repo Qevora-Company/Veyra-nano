@@ -1,0 +1,41 @@
+name: Veyra CI Failure Watcher
+on:
+  workflow_run:
+    workflows: ["Veyra CI — Test before Windows build"]
+    types: [completed]
+permissions:
+  actions: read
+  contents: read
+  issues: write
+jobs:
+  report-failure:
+    if: \${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Collect failed job details
+        env:
+          GH_TOKEN: \${{ github.token }}
+          REPO: \${{ github.repository }}
+          RUN_ID: \${{ github.event.workflow_run.id }}
+        run: |
+          gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" > jobs.json
+          {
+            echo "## Veyra CI failure detected"
+            echo
+            echo "- Run: https://github.com/$REPO/actions/runs/$RUN_ID"
+            echo "- Commit: \${{ github.event.workflow_run.head_sha }}"
+            echo
+            echo "| Job | Conclusion |"
+            echo "|---|---|"
+            jq -r '.jobs[] | "| \(.name) | \(.conclusion) |"' jobs.json
+            echo
+            echo "### Failed steps"
+            jq -r '.jobs[] | select(.conclusion == "failure") | . as $j | $j.steps[]? | select(.conclusion == "failure") | "- **\($j.name) / \(.name)**: \(.conclusion)"' jobs.json
+          } > report.md
+          gh issue create --repo "$REPO" --title "CI failure: Veyra run $RUN_ID" --body-file report.md
+      - name: Upload job metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: veyra-ci-failure-metadata-\${{ github.event.workflow_run.id }}
+          path: jobs.json
+          retention-days: 30
