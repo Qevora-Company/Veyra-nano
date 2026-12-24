@@ -1,0 +1,13 @@
+[package]
+name = "veyra-nano"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+burn = { version = "0.22.1", default-features = false, features = ["std", "train", "wgpu", "flex"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
