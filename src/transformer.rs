@@ -233,6 +233,25 @@ mod tests {
         assert_eq!(logits.dims(), [2, 7, 300]);
         assert!(model.parameter_count() > 0);
     }
+    #[test]
+    fn tiny_corpus_trains_saves_reloads_and_generates() {
+        let device = Device::flex().autodiff();
+        let cfg = NanoConfig { vocab_size: 300, d_model: 16, d_ff: 32, n_heads: 4, n_layers: 1, max_sequence: 8, dropout: 0.0 };
+        let model = VeyraNano::new(cfg.clone(), &device).unwrap();
+        let root = std::env::temp_dir().join(format!("veyra-e2e-{}", std::process::id()));
+        let base = root.join("nano");
+        let tokens = [1u32, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+        let (trained, losses) = train_token_stream(model, &tokens, &device, 4, 1, 1e-3, &base).unwrap();
+        assert_eq!(losses.len(), 1);
+        assert!(losses[0].is_finite() && losses[0] > 0.0);
+        let checkpoint = base.with_extension("latest.bpk");
+        assert!(checkpoint.is_file(), "training must persist a model checkpoint");
+        let reloaded = VeyraNano::new(cfg, &device).unwrap().try_load_file(&checkpoint).unwrap();
+        let output = reloaded.generate(&[1, 2, 3], 2, &device).unwrap();
+        assert_eq!(output.len(), 2);
+        assert!(trained.parameter_count() > 0);
+        let _ = std::fs::remove_dir_all(root);
+    }
     #[test] fn rejects_invalid_head_dimension() {
         let device = Device::flex();
         let cfg = NanoConfig { d_model: 30, n_heads: 8, ..NanoConfig::default() };
