@@ -1,0 +1,251 @@
+//! Veyra Nano decoder-only causal language model using Burn 0.22.
+use burn::{
+    module::Module,
+    nn::{Embedding, EmbeddingConfig, Linear, LinearConfig, PositionalEncoding, PositionalEncodingConfig, LayerNorm, LayerNormConfig},
+    nn::modules::attention::generate_autoregressive_mask,
+    nn::modules::transformer::{TransformerEncoder, TransformerEncoderConfig, TransformerEncoderInput},
+    prelude::*,
+    nn::loss::CrossEntropyLossConfig,
+    optim::{AdamWConfig, GradientsParams, ModuleOptimizer},
+    grad_clipping::GradientClippingConfig,
+};
+
+#[derive(Clone, Debug)]
+pub struct NanoConfig {
+    pub vocab_size: usize, pub d_model: usize, pub d_ff: usize,
+    pub n_heads: usize, pub n_layers: usize, pub max_sequence: usize, pub dropout: f64,
+}
+impl Default for NanoConfig {
+    fn default() -> Self { Self { vocab_size: 8192, d_model: 128, d_ff: 512, n_heads: 4, n_layers: 4, max_sequence: 256, dropout: 0.05 } }
+}
+impl NanoConfig {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.vocab_size < 256 { return Err("vocab_size must be at least 256".into()); }
+        if self.d_model == 0 || self.d_ff == 0 || self.n_layers == 0 || self.max_sequence < 2 { return Err("dimensions, layers and context must be positive".into()); }
+        if self.n_heads == 0 || self.d_model % self.n_heads != 0 { return Err("d_model must be divisible by n_heads".into()); }
+        if !(0.0..1.0).contains(&self.dropout) { return Err("dropout must be in [0, 1)".into()); }
+        Ok(())
+    }
+}
+
+/// Embedding + positional encoding + pre-norm Transformer blocks + language-model head.
+/// The strict causal mask prevents information leakage from future tokens.
+#[derive(Module, Debug)]
+pub struct VeyraNano {
+    token_embedding: Embedding,
+    position: PositionalEncoding,
+    blocks: TransformerEncoder,
+    final_norm: LayerNorm,
+    lm_head: Linear,
+    max_sequence: usize,
+    vocab_size: usize,
+}
+impl VeyraNano {
+    pub fn new(config: NanoConfig, device: &Device) -> Result<Self, String> {
+        config.validate()?;
+        let token_embedding = EmbeddingConfig::new(config.vocab_size, config.d_model).init(device);
+        let position = PositionalEncodingConfig::new(config.d_model).with_max_sequence_size(config.max_sequence).init(device);
+        let blocks = TransformerEncoderConfig::new(config.d_model, config.d_ff, config.n_heads, config.n_layers)
+            .with_norm_first(true).with_dropout(config.dropout).init(device);
+        let final_norm = LayerNormConfig::new(config.d_model).init(device);
+        let lm_head = LinearConfig::new(config.d_model, config.vocab_size).with_bias(false).init(device);
+        Ok(Self { token_embedding, position, blocks, final_norm, lm_head, max_sequence: config.max_sequence, vocab_size: config.vocab_size })
+    }
+
+    /// Input [batch, sequence] token IDs; output [batch, sequence, vocabulary] logits.
+    pub fn forward(&self, tokens: Tensor<2, Int>) -> Result<Tensor<3>, String> {
+        let [batch, seq] = tokens.dims();
+        if seq == 0 || seq > self.max_sequence { return Err(format!("sequence length {seq} outside 1..={}", self.max_sequence)); }
+        let device = tokens.device();
+        let x = self.position.forward(self.token_embedding.forward(tokens));
+        let mask = generate_autoregressive_mask(batch, seq, &device);
+        let hidden = self.blocks.forward(TransformerEncoderInput::new(x).mask_attn(mask));
+        Ok(self.lm_head.forward(self.final_norm.forward(hidden)))
+    }
+    pub fn parameter_count(&self) -> usize { self.num_params() }
+    pub fn vocab_size(&self) -> usize { self.vocab_size }
+
+    /// Top-k temperature sampling with a local deterministic PRNG (no global RNG state).
+    pub fn generate_sampled(&self, prompt: &[u32], max_new_tokens: usize, device: &Device, temperature: f32, top_k: usize, seed: u64) -> Result<Vec<u32>, String> {
+        if !temperature.is_finite() || temperature <= 0.0 { return Err("temperature must be finite and positive".into()); }
+        if prompt.is_empty() { return Err("prompt must contain at least one token".into()); }
+        let mut state = if seed == 0 { 0x9e3779b97f4a7c15 } else { seed };
+        let mut context: Vec<u32> = prompt.iter().rev().take(self.max_sequence).cloned().collect();
+        context.reverse();
+        let mut generated = Vec::with_capacity(max_new_tokens);
+        for _ in 0..max_new_tokens {
+            let ids: Vec<i64> = context.iter().map(|id| *id as i64).collect();
+            let input = Tensor::<2, Int>::from_data(TensorData::new(ids, [1, context.len()]), device);
+            let logits = self.forward(input)?;
+            let vocab = logits.dims()[2];
+            let last = logits.slice([0..1, context.len()-1..context.len(), 0..vocab]);
+            let mut values = last.into_data().to_vec::<f32>().map_err(|e| format!("{e:?}"))?;
+            let mut ranked: Vec<usize> = (0..values.len()).collect();
+            ranked.sort_by(|a,b| values[*b].total_cmp(&values[*a]));
+            ranked.truncate(top_k.max(1).min(ranked.len()));
+            let max = ranked.iter().map(|i| values[*i]).fold(f32::NEG_INFINITY, f32::max);
+            let weights: Vec<f32> = ranked.iter().map(|i| ((values[*i]-max)/temperature).exp()).collect();
+            let total: f32 = weights.iter().sum();
+            if !total.is_finite() || total <= 0.0 { return Err("invalid sampling distribution".into()); }
+            state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+            let mut draw = (state as f64 / u64::MAX as f64) as f32 * total;
+            let mut selected = *ranked.last().unwrap();
+            for (i, weight) in ranked.iter().zip(weights.iter()) { draw -= *weight; if draw <= 0.0 { selected = *i; break; } }
+            let token = selected as u32;
+            generated.push(token); context.push(token);
+            if context.len() > self.max_sequence { context.remove(0); }
+        }
+        Ok(generated)
+    }
+
+    /// Greedy autoregressive decoding. Recomputes the context each step; KV cache is a later optimization.
+    pub fn generate(&self, prompt: &[u32], max_new_tokens: usize, device: &Device) -> Result<Vec<u32>, String> {
+        if prompt.is_empty() { return Err("prompt must contain at least one token".into()); }
+        let mut context: Vec<u32> = prompt.iter().rev().take(self.max_sequence).cloned().collect();
+        context.reverse();
+        let mut generated = Vec::with_capacity(max_new_tokens);
+        for _ in 0..max_new_tokens {
+            let ids: Vec<i64> = context.iter().map(|id| *id as i64).collect();
+            let input = Tensor::<2, Int>::from_data(TensorData::new(ids, [1, context.len()]), device);
+            let logits = self.forward(input)?;
+            let vocab = logits.dims()[2];
+            let last = logits.slice([0..1, context.len()-1..context.len(), 0..vocab]);
+            let next = last.argmax(2).into_data().to_vec::<i64>().map_err(|e| format!("{e:?}"))?;
+            let token = *next.first().ok_or_else(|| "model returned no token".to_string())? as u32;
+            generated.push(token);
+            context.push(token);
+            if context.len() > self.max_sequence { context.remove(0); }
+        }
+        Ok(generated)
+    }
+}
+
+/// One real next-token training update. Inputs and targets are shifted token batches
+/// with shape [batch, sequence]. Returns the updated model and pre-update mean loss.
+pub fn train_batch(
+    model: VeyraNano,
+    optimizer: &mut ModuleOptimizer,
+    inputs: Tensor<2, Int>,
+    targets: Tensor<2, Int>,
+    learning_rate: f64,
+) -> Result<(VeyraNano, f32), String> {
+    let [batch, seq] = inputs.dims();
+    if targets.dims() != [batch, seq] { return Err("input and target batch shapes must match".into()); }
+    if learning_rate <= 0.0 || !learning_rate.is_finite() { return Err("learning rate must be finite and positive".into()); }
+    let device = inputs.device();
+    let logits = model.forward(inputs)?;
+    let vocab = logits.dims()[2];
+    let flat_logits = logits.reshape([batch * seq, vocab]);
+    let flat_targets = targets.reshape([batch * seq]);
+    let loss = CrossEntropyLossConfig::new().init(&device).forward(flat_logits, flat_targets).mean();
+    let loss_value = loss.clone().into_scalar::<f32>();
+    if !loss_value.is_finite() { return Err("non-finite training loss".into()); }
+    let gradients = GradientsParams::from_grads(loss.backward(), &model);
+    let updated = optimizer.step(learning_rate, model, gradients);
+    Ok((updated, loss_value))
+}
+
+/// Production optimizer configuration for Nano pretraining and instruction tuning.
+pub fn adamw_optimizer() -> ModuleOptimizer {
+    AdamWConfig::new().with_weight_decay(0.1).with_grad_clipping(Some(GradientClippingConfig::Norm(1.0))).init()
+}
+
+/// Train on a token stream using shifted next-token targets. Saves model and optimizer
+/// burnpack checkpoints after every epoch so interrupted runs can be resumed by loading
+/// the matching records. The corpus must already be shuffled/split at document level.
+pub fn train_token_stream(
+    mut model: VeyraNano,
+    tokens: &[u32],
+    device: &Device,
+    sequence_length: usize,
+    epochs: usize,
+    learning_rate: f64,
+    checkpoint_base: &std::path::Path,
+) -> Result<(VeyraNano, Vec<f32>), String> {
+    if sequence_length < 2 || sequence_length >  model.max_sequence { return Err("sequence_length outside model context".into()); }
+    if epochs == 0 { return Err("epochs must be positive".into()); }
+    if tokens.len() < sequence_length + 1 { return Err("token stream too short for one next-token batch".into()); }
+    std::fs::create_dir_all(checkpoint_base.parent().unwrap_or_else(|| std::path::Path::new("."))).map_err(|e| e.to_string())?;
+    let mut optimizer = adamw_optimizer();
+    let mut history = Vec::new();
+    for epoch in 0..epochs {
+        let mut total = 0.0f64;
+        let mut steps = 0usize;
+        for window in tokens.windows(sequence_length + 1).step_by(sequence_length) {
+            let input: Vec<i64> = window[..sequence_length].iter().map(|v| *v as i64).collect();
+            let target: Vec<i64> = window[1..].iter().map(|v| *v as i64).collect();
+            let input = Tensor::<2, Int>::from_data(TensorData::new(input, [1, sequence_length]), device);
+            let target = Tensor::<2, Int>::from_data(TensorData::new(target, [1, sequence_length]), device);
+            let (updated, loss) = train_batch(model, &mut optimizer, input, target, learning_rate)?;
+            model = updated;
+            total += loss as f64;
+            steps += 1;
+            eprintln!("epoch {}/{} | batch {} | loss {:.5}",epoch+1,epochs,steps,loss);
+        }
+        let mean = (total / steps as f64) as f32;
+        if !mean.is_finite() { return Err("non-finite epoch loss".into()); }
+        history.push(mean);
+        let model_path = checkpoint_base.with_extension(format!("epoch-{epoch}.bpk"));
+        model.clone().save_file(&model_path).map_err(|e| format!("model checkpoint: {e:?}"))?;
+        let optim_path = checkpoint_base.with_extension(format!("optimizer-{epoch}"));
+        optimizer.to_record().save(&optim_path).map_err(|e| format!("optimizer checkpoint: {e:?}"))?;
+    }
+    model.clone().save_file(checkpoint_base.with_extension("latest.bpk")).map_err(|e| format!("latest model checkpoint: {e:?}"))?;
+    Ok((model, history))
+}
+
+/// Evaluate next-token cross-entropy without updating model parameters.
+pub fn evaluate_token_stream(
+    model: &VeyraNano,
+    tokens: &[u32],
+    device: &Device,
+    sequence_length: usize,
+) -> Result<f32, String> {
+    if sequence_length < 2 || sequence_length > model.max_sequence { return Err("sequence_length outside model context".into()); }
+    if tokens.len() < sequence_length + 1 { return Err("validation token stream too short".into()); }
+    let mut total = 0.0f64;
+    let mut steps = 0usize;
+    for window in tokens.windows(sequence_length + 1).step_by(sequence_length) {
+        let input: Vec<i64> = window[..sequence_length].iter().map(|v| *v as i64).collect();
+        let target: Vec<i64> = window[1..].iter().map(|v| *v as i64).collect();
+        let input = Tensor::<2, Int>::from_data(TensorData::new(input, [1, sequence_length]), device);
+        let target = Tensor::<2, Int>::from_data(TensorData::new(target, [1, sequence_length]), device);
+        let logits = model.forward(input)?;
+        let vocab = logits.dims()[2];
+        let loss = CrossEntropyLossConfig::new().init(device)
+            .forward(logits.reshape([sequence_length, vocab]), target.reshape([sequence_length]))
+            .mean().into_scalar::<f32>();
+        if !loss.is_finite() { return Err("non-finite validation loss".into()); }
+        total += loss as f64;
+        steps += 1;
+    }
+    Ok((total / steps as f64) as f32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn causal_lm_shape_and_parameters() {
+        let device = Device::flex();
+        let cfg = NanoConfig { vocab_size: 300, d_model: 32, d_ff: 64, n_heads: 4, n_layers: 2, max_sequence: 16, dropout: 0.0 };
+        let model = VeyraNano::new(cfg, &device).unwrap();
+        let logits = model.forward(Tensor::<2, Int>::zeros([2, 7], &device)).unwrap();
+        assert_eq!(logits.dims(), [2, 7, 300]);
+        assert!(model.parameter_count() > 0);
+    }
+    #[test] fn rejects_invalid_head_dimension() {
+        let device = Device::flex();
+        let cfg = NanoConfig { d_model: 30, n_heads: 8, ..NanoConfig::default() };
+        assert!(VeyraNano::new(cfg, &device).is_err());
+    }
+    #[test] fn one_training_step_runs_end_to_end() {
+        let device = Device::flex().autodiff();
+        let cfg = NanoConfig { vocab_size: 300, d_model: 16, d_ff: 32, n_heads: 4, n_layers: 1, max_sequence: 8, dropout: 0.0 };
+        let model = VeyraNano::new(cfg, &device).unwrap();
+        let inputs = Tensor::<2, Int>::from_data(TensorData::from([[1i64, 2, 3], [4, 5, 6]]), &device);
+        let targets = Tensor::<2, Int>::from_data(TensorData::from([[2i64, 3, 4], [5, 6, 7]]), &device);
+        let mut optimizer = adamw_optimizer();
+        let (_updated, loss) = train_batch(model, &mut optimizer, inputs, targets, 1e-3).unwrap();
+        assert!(loss.is_finite() && loss > 0.0);
+    }
+}
