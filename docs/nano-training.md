@@ -19,7 +19,7 @@ Veyra.exe prepare corpus.txt 5
 Veyra.exe train-transformer veyra-data/datasets/train.txt 1 128 veyra-data/datasets/validation.txt
 ```
 
-Training performs next-token cross entropy, Burn autodiff, AdamW, gradient norm clipping and saves a model burnpack checkpoint plus optimizer state for each epoch. A final `nano.latest.bpk` checkpoint is written for inference. The current CLI starts a new optimizer/model for each invocation; full optimizer-state resume is a follow-up requirement, not yet exposed as a command.
+Training performs next-token cross entropy, Burn autodiff, AdamW and gradient norm clipping, and saves model and optimizer records per epoch plus `nano.latest.bpk` for inference. Although optimizer records are written, the CLI does not yet restore model and optimizer state to resume an interrupted run; do not describe training resume as complete.
 
 ## Chat
 
@@ -27,7 +27,7 @@ Training performs next-token cross entropy, Burn autodiff, AdamW, gradient norm 
 Veyra.exe chat
 ```
 
-Chat loads the trained Burn checkpoint, uses top-k temperature sampling, and inserts BM25-retrieved local notes into the prompt when relevant. Training and inference use Burn runtime backend selection, preferring an enabled GPU backend when available. Set `BURN_DEVICE=Flex` before launching to force the portable pure-Rust CPU backend. A WGPU adapter and driver are required for GPU execution. GPU selection and performance benchmarking remain separate work.
+Chat loads the trained Burn checkpoint, uses top-k temperature sampling, and inserts BM25-retrieved local notes into the prompt when relevant. Training and inference currently use `Device::flex()`; this is the portable CPU correctness path. The WGPU feature is compiled, but the current application does not select or benchmark an Intel GPU device. Do not claim Intel GPU acceleration until a device-specific benchmark passes.
 
 ## Evaluation
 
