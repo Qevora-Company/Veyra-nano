@@ -19,6 +19,12 @@ impl Default for NanoConfig {
     fn default() -> Self { Self { vocab_size: 8192, d_model: 128, d_ff: 512, n_heads: 4, n_layers: 4, max_sequence: 256, dropout: 0.05 } }
 }
 impl NanoConfig {
+    pub fn from_env(vocab_size: usize) -> Result<Self,String> {
+        let mut c=Self{vocab_size,..Self::default()};
+        fn dimension(name:&str,default:usize)->Result<usize,String>{match std::env::var(name){Ok(v)=>v.parse().map_err(|_|format!("Invalid integer for {name}")),Err(std::env::VarError::NotPresent)=>Ok(default),Err(e)=>Err(e.to_string())}}
+        c.d_model=dimension("VEYRA_WIDTH",c.d_model)?;c.d_ff=dimension("VEYRA_FF",c.d_ff)?;c.n_heads=dimension("VEYRA_HEADS",c.n_heads)?;c.n_layers=dimension("VEYRA_LAYERS",c.n_layers)?;c.max_sequence=dimension("VEYRA_CONTEXT",c.max_sequence)?;
+        c.validate()?;Ok(c)
+    }
     pub fn validate(&self) -> Result<(), String> {
         if self.vocab_size < 256 { return Err("vocab_size must be at least 256".into()); }
         if self.d_model == 0 || self.d_ff == 0 || self.n_layers == 0 || self.max_sequence < 2 { return Err("dimensions, layers and context must be positive".into()); }
@@ -80,7 +86,9 @@ impl VeyraNano {
             let vocab = logits.dims()[2];
             let last = logits.slice([0..1, context.len()-1..context.len(), 0..vocab]);
             let mut values = last.into_data().to_vec::<f32>().map_err(|e| format!("{e:?}"))?;
-            let mut ranked: Vec<usize> = (0..values.len()).collect();
+            for id in generated.iter().rev().take(64) { let v=&mut values[*id as usize]; if *v>0.0 {*v/=1.05;} else {*v*=1.05;} }
+            let mut ranked: Vec<usize> = (0..values.len()).filter(|i|values[*i].is_finite()).collect();
+            if ranked.is_empty(){return Err("no finite generation logits".into());}
             ranked.sort_by(|a,b| values[*b].total_cmp(&values[*a]));
             ranked.truncate(top_k.max(1).min(ranked.len()));
             let max = ranked.iter().map(|i| values[*i]).fold(f32::NEG_INFINITY, f32::max);
