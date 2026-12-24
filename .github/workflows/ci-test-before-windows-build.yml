@@ -102,11 +102,12 @@ jobs:
           $timer.Stop()
           Write-Output "SFT_SECONDS=$($timer.Elapsed.TotalSeconds)"
           $timer.Restart()
+          $env:VEYRA_BENCHMARK = "1"
           @("Hello!", "Who are you?", "What is Rust?", "/exit") | & .\Veyra.exe chat
           if ($LASTEXITCODE -ne 0) { throw "Chat failed: $LASTEXITCODE" }
           $timer.Stop()
           Write-Output "CHAT_WALL_SECONDS=$($timer.Elapsed.TotalSeconds)"
-          Write-Output "Approximate generated tokens per second including startup: $(288 / $timer.Elapsed.TotalSeconds)"
+          Write-Output "Per-response generation speed is reported by Veyra itself."
       - name: Upload experimental weights
         if: always()
         uses: actions/upload-artifact@v4
