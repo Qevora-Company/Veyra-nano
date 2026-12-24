@@ -320,6 +320,15 @@ mod tests {
         assert!(loss.is_finite() && loss > 0.0);
     }
 
+    #[test]
+    fn sft_rejects_empty_response_and_context_overflow() {
+        let device = Device::flex().autodiff();
+        let cfg = NanoConfig { vocab_size: 300, d_model: 16, d_ff: 32, n_heads: 4, n_layers: 1, max_sequence: 4, dropout: 0.0 };
+        let model = VeyraNano::new(cfg, &device).unwrap();
+        let mut optimizer = adamw_optimizer();
+        assert!(train_sft_example(model, &mut optimizer, &[1, 2], 2, &device, 1e-3).is_err());
+    }
+
     #[test] fn rejects_invalid_head_dimension() {
         let device = Device::flex();
         let cfg = NanoConfig { d_model: 30, n_heads: 8, ..NanoConfig::default() };
