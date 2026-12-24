@@ -124,6 +124,7 @@ impl VeyraNano {
     /// Greedy autoregressive decoding. Recomputes the context each step; KV cache is a later optimization.
     pub fn generate(&self, prompt: &[u32], max_new_tokens: usize, device: &Device) -> Result<Vec<u32>, String> {
         if prompt.is_empty() { return Err("prompt must contain at least one token".into()); }
+        if prompt.iter().any(|&id|id as usize>=self.vocab_size){return Err("prompt token outside model vocabulary".into());}
         let mut context: Vec<u32> = prompt.iter().rev().take(self.max_sequence).cloned().collect();
         context.reverse();
         let mut generated = Vec::with_capacity(max_new_tokens);
