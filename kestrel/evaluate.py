@@ -19,7 +19,7 @@ def final_answer(text):
     return text.split("</think>")[-1].strip()
 
 
-def reasoning(model, tok, examples, max_new_tokens=64):
+def reasoning(model, tok, examples, max_new_tokens=128):
     """Exact match of the final answer, greedy decoding."""
     scores, samples = {}, []
     for e in examples:

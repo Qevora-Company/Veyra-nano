@@ -54,9 +54,22 @@ def test_synthetic_splits_are_disjoint_and_correct():
     train, held = synth.generate(400, "train"), synth.generate(80, "heldout")
     assert not {e["id"] for e in train} & {e["id"] for e in held}
     for e in train:
-        if e["category"] == "arithmetic":
-            a, b = map(int, e["id"].split(":")[1].split(","))
-            assert e["answer"] == str(a + b)
+        ops = {"add": int.__add__, "sub": int.__sub__, "mul": int.__mul__}
+        name, _, args = e["id"].partition(":")
+        if name in ops:
+            assert e["answer"] == str(ops[name](*map(int, args.split(","))))
+
+
+@pytest.mark.parametrize("a,b,op", [(999, 1, "+"), (100, 1, "-"), (507, 68, "-"), (487, 9, "*"), (7, 0, "+")])
+def test_worked_steps_reproduce_the_answer(a, b, op):
+    steps = synth.columns(a, b, op).split(";")
+    if op == "-":
+        digits = [s.split("=")[1].split()[0] for s in steps]
+    else:
+        totals = [int(s.split("=")[1]) for s in steps]
+        digits = [str(t % 10) for t in totals[:-1]] + [str(totals[-1])]
+    expected = {"+": a + b, "-": a - b, "*": a * b}[op]
+    assert int("".join(reversed(digits))) == expected
 
 
 def test_licenses():

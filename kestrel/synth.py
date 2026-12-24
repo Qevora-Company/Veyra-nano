@@ -11,11 +11,51 @@ from .util import stable_fraction
 SYSTEM = "You are Veyra Kestrel, a coding assistant by Qevora."
 
 
-def arithmetic(rng):
-    a, b = rng.randint(10, 99), rng.randint(10, 99)
-    ones = a % 10 + b % 10
-    think = f"ones {a % 10}+{b % 10}={ones} tens {a // 10}+{b // 10}+{ones // 10}={a // 10 + b // 10 + ones // 10}"
-    return f"add:{a},{b}", f"What is {a} + {b}?", f"<think>{think}</think>{a + b}", str(a + b)
+def columns(a, b, op):
+    """Worked column arithmetic, rightmost digit first. For "*" b is a single digit; for "-" a >= b."""
+    top = [int(d) for d in reversed(str(a))]
+    bottom = [int(d) for d in reversed(str(b))]
+    steps, carry = [], 0
+    for i, x in enumerate(top):
+        y = bottom[i] if i < len(bottom) else 0
+        if op == "+":
+            total = x + y + carry
+            steps.append(f"{x}+{y}+{carry}={total}")
+            carry = total // 10
+        elif op == "*":
+            total = x * b + carry
+            steps.append(f"{x}*{b}+{carry}={total}")
+            carry = total // 10
+        else:
+            total = x - y - carry
+            carry = int(total < 0)
+            steps.append(f"{x}-{y}={total % 10} b{carry}")
+    return ";".join(steps)
+
+
+def arithmetic_problem(a, b, op):
+    result = a + b if op == "+" else a - b if op == "-" else a * b
+    name = {"+": "add", "-": "sub", "*": "mul"}[op]
+    return (f"{name}:{a},{b}", f"What is {a} {op} {b}?",
+            f"<think>{columns(a, b, op)}</think>{result}", str(result))
+
+
+def number(rng, digits=(1, 2, 3)):
+    n = rng.choice(digits)
+    return rng.randint(10 ** (n - 1) if n > 1 else 0, 10**n - 1)
+
+
+def addition(rng):
+    return arithmetic_problem(number(rng), number(rng), "+")
+
+
+def subtraction(rng):
+    a, b = number(rng), number(rng)
+    return arithmetic_problem(max(a, b), min(a, b), "-")
+
+
+def multiplication(rng):
+    return arithmetic_problem(number(rng, (2, 3)), rng.randint(2, 9), "*")
 
 
 def tracing(rng):
@@ -32,7 +72,7 @@ def comparison(rng):
     return f"max:{a},{b}", f"Which is larger, {a} or {b}?", f"{max(a, b)}", str(max(a, b))
 
 
-REASONING = {"arithmetic": arithmetic, "tracing": tracing, "comparison": comparison}
+REASONING = {"addition": addition, "subtraction": subtraction, "multiplication": multiplication, "tracing": tracing, "comparison": comparison}
 
 
 def tool_call(name, **args):
@@ -75,4 +115,16 @@ def generate(count, split, seed=0):
             continue
         seen.add(key)
         out.append({"id": key, "category": kind, "messages": messages, "answer": answer})
+    return out
+
+
+def long_addition(count, digits=4, seed=0):
+    """Longer numbers than any training problem, to check whether the procedure generalises."""
+    rng = random.Random(seed)
+    out = []
+    for _ in range(count):
+        key, question, response, answer = arithmetic_problem(number(rng, (digits,)), number(rng, (digits,)), "+")
+        out.append({"id": key, "category": f"add-{digits}-digit", "answer": answer, "messages": [
+            {"role": "system", "content": SYSTEM}, {"role": "user", "content": question},
+            {"role": "assistant", "content": response}]})
     return out

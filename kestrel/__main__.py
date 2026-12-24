@@ -96,6 +96,7 @@ def cmd_eval(a):
         report["heldout_code"] = {"loss": loss, "perplexity": evaluate.perplexity(loss)}
     if a.reasoning:
         report["reasoning"] = evaluate.reasoning(model, tok, synth.generate(a.reasoning, "heldout", seed=2))
+        report["unseen_length"] = evaluate.reasoning(model, tok, synth.long_addition(50))
     if a.humaneval:
         report["humaneval"] = evaluate.humaneval(model, tok, evaluate.load_jsonl(a.humaneval), a.limit)
     if a.mbpp:
@@ -151,10 +152,41 @@ def cmd_agent(a):
     def ask(action, detail):
         return input(f"Allow {action}? {detail}\n[y/N] ").strip().lower() == "y"
 
-    model, tok = load_model(a.model), Tokenizer.load(a.tokenizer)
+    if a.local_model:
+        from .agent.local_model import LocalServerPolicy
+
+        policy = LocalServerPolicy(a.local_model)
+        print(f"Using {a.local_model} from your local server. This is not Veyra Kestrel.")
+    elif a.model and a.tokenizer:
+        policy = ModelPolicy(load_model(a.model), Tokenizer.load(a.tokenizer))
+    else:
+        raise SystemExit("give --local-model NAME, or both --model and --tokenizer")
     workspace = Workspace(a.workspace, Permissions(ask), allow_unsandboxed=a.allow_unsandboxed)
-    for event in Agent(workspace, ModelPolicy(model, tok)).run(a.task):
-        print(event)
+    for event in Agent(workspace, policy).run(a.task):
+        print(event.get("content", event.get("outcome")))
+
+
+def cmd_assist(a):
+    """Coding questions, answered by the local open model (not Kestrel)."""
+    from .agent.local_model import LocalServerPolicy
+
+    policy = LocalServerPolicy(a.local_model)
+    print(f"Coding help from {a.local_model} (a local open model, not Kestrel). /exit to quit.")
+    history = [{"role": "system", "content": "You are a careful programming and UI assistant."}]
+    for line in sys.stdin:
+        if line.strip() == "/exit":
+            break
+        if not line.strip():
+            continue
+        history.append({"role": "user", "content": line.strip()})
+        try:
+            answer = policy(history)
+        except ValueError as error:
+            history.pop()
+            print(error)
+            continue
+        history.append({"role": "assistant", "content": answer})
+        print(answer)
 
 
 def main(argv=None):
@@ -192,7 +224,7 @@ def main(argv=None):
             s.add_argument("--base", required=True)
             s.add_argument("--tokenizer", required=True)
             s.add_argument("--examples", type=int, default=4000)
-    for name, fn in (("eval", cmd_eval), ("generate", cmd_generate), ("chat", cmd_chat), ("agent", cmd_agent)):
+    for name, fn in (("eval", cmd_eval), ("generate", cmd_generate), ("chat", cmd_chat)):
         s = command(name, fn)
         s.add_argument("--model", required=True)
         s.add_argument("--tokenizer", required=True)
@@ -207,7 +239,12 @@ def main(argv=None):
     g.add_argument("--prompt", required=True)
     g.add_argument("--tokens", type=int, default=64)
     g.add_argument("--temperature", type=float, default=0.0)
-    s = sub.choices["agent"]
+    s = command("assist", cmd_assist)
+    s.add_argument("--local-model", required=True)
+    s = command("agent", cmd_agent)
+    s.add_argument("--model")
+    s.add_argument("--tokenizer")
+    s.add_argument("--local-model", help="name of a model on a local Ollama-compatible server")
     s.add_argument("--workspace", required=True)
     s.add_argument("--task", required=True)
     s.add_argument("--allow-unsandboxed", action="store_true")

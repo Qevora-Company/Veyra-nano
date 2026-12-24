@@ -22,6 +22,19 @@ python -m kestrel agent --model runs/sft/best.pt --tokenizer data/code/tokenizer
 Add `--resume` to continue an interrupted run with the same settings. For several processes, launch the same
 command with `torchrun --nproc_per_node=N -m kestrel ...`.
 
+## Real coding and UI help (not Kestrel)
+Kestrel cannot do this yet. You can run the same agent on an existing open model on your own PC: install
+[Ollama](https://ollama.com), then
+
+```powershell
+ollama pull qwen2.5-coder:7b
+python -m kestrel assist --local-model qwen2.5-coder:7b
+python -m kestrel agent --local-model qwen2.5-coder:7b --workspace C:\path\to\repo --task "..." --allow-unsandboxed
+```
+
+On Windows there is no sandbox: approving a command runs it directly on your PC, so read each prompt.
+Expect slow answers on a CPU. This has been tested against a stand-in server, not a real model.
+
 ## Agent safety
 Reads are automatic; writes, commands and network need your approval; deletion and arbitrary git commands are
 always asked. Commands run without network and with a read-only filesystem outside the workspace **on Linux only**.
