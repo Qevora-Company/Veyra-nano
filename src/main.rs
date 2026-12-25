@@ -1,3 +1,4 @@
+mod local_tools;
 mod memory;
 use veyra_nano::burn_runtime;
 use veyra_nano::transformer::{NanoConfig,VeyraNano,train_token_stream,evaluate_token_stream,train_sft_example,adamw_optimizer};
@@ -48,6 +49,7 @@ fn run()->Result<(),Box<dyn std::error::Error>>{
  "recall"=>{for note in memory::recall(&storage.root,&args.collect::<Vec<_>>().join(" "))?{println!("{note}");}}
 
 
+ "tool"=>{let request=args.collect::<Vec<_>>().join(" ");println!("{}",local_tools::execute(&storage.root,&request)?);}
  "chat"=>{
    use burn::module::Module;
    let tuned=storage.root.join("models/instructions.latest.bpk");
@@ -117,6 +119,6 @@ fn run()->Result<(),Box<dyn std::error::Error>>{
      history.push((user,answer));
    }
  }
- _=>println!("Commands: chat, status, burn-check, train-transformer, train-instructions, instruction-prepare, init, sample-corpus, tokenize, prepare, tokenizer-train, remember, recall"),
+ _=>println!("Commands: tool, chat, status, burn-check, train-transformer, train-instructions, instruction-prepare, init, sample-corpus, tokenize, prepare, tokenizer-train, remember, recall"),
  } Ok(())
 }
