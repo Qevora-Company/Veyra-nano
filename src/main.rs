@@ -63,6 +63,7 @@ fn run()->Result<(),Box<dyn std::error::Error>>{
    let config=NanoConfig{vocab_size:p[0],d_model:p[1],d_ff:p[2],n_heads:p[3],n_layers:p[4],max_sequence:p[5],dropout:0.0};
    config.validate().map_err(|e|format!("Invalid model config: {e}"))?;
    if tok.vocab.len()!=config.vocab_size{return Err(format!("Tokenizer/model vocabulary mismatch: tokenizer={}, model={}",tok.vocab.len(),config.vocab_size).into());}
+   let context_limit=config.max_sequence;
    let model=VeyraNano::new(config,&device)?.try_load_file(&checkpoint).map_err(|e|format!("Cannot load model checkpoint: {e:?}"))?;
    let history_path=storage.root.join("conversations/default.log");
    let mut history=veyra_nano::conversation::load(&history_path)?;
@@ -79,13 +80,26 @@ fn run()->Result<(),Box<dyn std::error::Error>>{
      if let Some(note)=user.strip_prefix("/remember "){memory::remember(&storage.root,note)?;println!("Saved locally.");continue;}
      if let Some(q)=user.strip_prefix("/recall "){for note in memory::recall(&storage.root,q)?{println!("Memory: {note}");}continue;}
      let notes=memory::recall(&storage.root,&user)?;
-     let mut prompt=String::new();
      let single_turn=std::env::var_os("VEYRA_SINGLE_TURN").is_some();
-     for (past_user,past_assistant) in history.iter().rev().take(if single_turn{0}else{6}).collect::<Vec<_>>().into_iter().rev(){
-       prompt.push_str("<|user|>\n");prompt.push_str(past_user);prompt.push_str("\n<|assistant|>\n");prompt.push_str(past_assistant);prompt.push_str("<|end|>\n");
+     let current=format!("<|user|>\n{}\n<|assistant|>\n",user);
+     let reserve=(context_limit/4).clamp(1,96);
+     let budget=context_limit.saturating_sub(reserve);
+     if tok.encode(&current).len()>budget {
+       println!("Veyra: Your message exceeds my current context window. Please shorten it.");
+       continue;
      }
-     if !notes.is_empty(){prompt.push_str("Relevant saved notes: ");prompt.push_str(&notes.join(" | "));prompt.push('\n');}
-     prompt.push_str("<|user|>\n");prompt.push_str(&user);prompt.push_str("\n<|assistant|>\n");
+     let mut prompt=current;
+     if !notes.is_empty(){
+       let candidate=format!("Relevant saved notes: {}\n{}",notes.join(" | "),prompt);
+       if tok.encode(&candidate).len()<=budget {prompt=candidate;}
+     }
+     if !single_turn {
+       for (past_user,past_assistant) in history.iter().rev(){
+         let candidate=format!("<|user|>\n{}\n<|assistant|>\n{}<|end|>\n{}",past_user,past_assistant,prompt);
+         if tok.encode(&candidate).len()>budget {break;}
+         prompt=candidate;
+       }
+     }
      let ids=tok.encode(&prompt);
      if ids.is_empty(){println!("Veyra: I couldn't tokenize that input.");continue;}
      let seed=ids.iter().fold(42u64,|h,id|h.wrapping_mul(0x100000001b3).wrapping_add(*id as u64));
@@ -93,7 +107,7 @@ fn run()->Result<(),Box<dyn std::error::Error>>{
      let stops=vec![tok.encode("<|end|>"),tok.encode("<|user|>")];
      let temperature=std::env::var("VEYRA_TEMPERATURE").ok().map(|v|v.parse::<f32>()).transpose()?.unwrap_or(0.8);
      let top_k=std::env::var("VEYRA_TOP_K").ok().map(|v|v.parse::<usize>()).transpose()?.unwrap_or(40);
-     let generated=model.generate_sampled_until(&ids,96,&device,temperature,top_k,seed,&stops).map_err(|e|format!("Generation failed: {e}"))?;
+     let generated=model.generate_sampled_until(&ids,reserve,&device,temperature,top_k,seed,&stops).map_err(|e|format!("Generation failed: {e}"))?;
      let elapsed=generation_started.elapsed().as_secs_f64();
      if std::env::var_os("VEYRA_BENCHMARK").is_some(){eprintln!("generated_tokens={} generation_seconds={:.6} tokens_per_second={:.2}",generated.len(),elapsed,generated.len() as f64/elapsed.max(1e-9));}
      let decoded=tok.decode_generated(&generated).map_err(|e|format!("Generated token decoding failed: {e}"))?;
