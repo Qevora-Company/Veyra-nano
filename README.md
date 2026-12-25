@@ -26,6 +26,22 @@ Use `train-plus.bat` and `chat-plus.bat` the same way. It shares the `learn_this
 `my-kestrel-plus`. It needs several times longer than Kestrel to train, and has not been trained to completion
 by anyone yet, so there are no quality results for it.
 
+## Chat in the command window
+
+Run `talk.bat`. It shows the model's thinking in grey when the model writes some, and `/web` lets it
+search Wikipedia by itself. `/teach` saves a better answer for the next training; answers must fit the
+model's short context. Type `/help` for the rest.
+
+You may paste an answer from another AI only if its terms allow training on it. DeepSeek's terms of use
+(March 2026) allow training other models on its outputs but forbid automated collecting, so copy by hand.
+Many other services forbid this kind of training.
+
+## Speed
+
+`speed.bat` times your CPU and saves the fastest thread count. `gpu-test.bat` (needs Python 3.12) checks
+whether your graphics chip can run Kestrel faster; it has not been run on a real graphics chip, and
+training does not use the graphics chip.
+
 ## Keeping C: free, and using less RAM
 Put the folder on another drive before the first run. The `.bat` files keep the Python environment, downloads,
 caches and temporary files inside it. Python itself and the Windows page file stay wherever you installed them.

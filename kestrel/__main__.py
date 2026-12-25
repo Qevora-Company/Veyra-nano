@@ -227,6 +227,18 @@ def cmd_stream(a):
         print(chat.reply(model, tok, [{"role": "user", "content": a.prompt}], a.tokens))
 
 
+def cmd_talk(a):
+    from .terminal import talk
+
+    talk()
+
+
+def cmd_speed(a):
+    from .speed import measure
+
+    measure()
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="kestrel")
     sub = p.add_subparsers(required=True)
@@ -237,6 +249,8 @@ def main(argv=None):
         return s
 
     command("params", cmd_params)
+    command("talk", cmd_talk)
+    command("speed", cmd_speed)
     s = command("stream", cmd_stream)
     s.add_argument("--directory", required=True, help="where the layer files live; any drive")
     s.add_argument("--export", help="split this model file into layers first")
@@ -314,6 +328,9 @@ def main(argv=None):
     s.add_argument("--bits", type=int, choices=(4, 8), required=True)
     s.add_argument("--out", required=True)
     a = p.parse_args(argv)
+    from .speed import apply_saved
+
+    apply_saved()
     a.fn(a)
 
 

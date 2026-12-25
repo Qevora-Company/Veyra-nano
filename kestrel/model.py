@@ -165,7 +165,7 @@ class Kestrel(nn.Module):
         return F.linear(x, self.embed.weight)
 
     @torch.no_grad()
-    def generate(self, prompt, max_new_tokens, temperature=0.0, top_k=40, stop=(), banned=(), seed=0):
+    def generate(self, prompt, max_new_tokens, temperature=0.0, top_k=40, stop=(), banned=(), seed=0, on_token=None):
         """Greedy when temperature is 0. Returns new ids only, without the stop token."""
         if not prompt:
             raise ValueError("prompt is empty")
@@ -192,6 +192,8 @@ class Kestrel(nn.Module):
             if token in stop:
                 break
             out.append(token)
+            if on_token:
+                on_token(out)
             if cache.length >= limit:
                 break
             step = torch.tensor([[token]], device=device)

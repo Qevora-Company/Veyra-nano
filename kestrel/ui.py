@@ -51,9 +51,7 @@ class App:
                 history[-1] = {"role": "user", "content": f"Facts from Wikipedia: {facts}\nQuestion: {question}"}
                 sources = [{"title": r["title"], "url": r["url"]} for r in found]
         messages = [{"role": "system", "content": synth.SYSTEM}, *history]
-        while len(chat.encode_prompt(tok, messages)) > model.config.max_seq_len - room and len(messages) > 2:
-            del messages[1]
-        if len(chat.encode_prompt(tok, messages)) > model.config.max_seq_len - room:
+        if not chat.fit(tok, messages, model.config.max_seq_len - room):
             return {"reply": "That message is too long for me.", "sources": sources}
         with self.lock:
             return {"reply": chat.reply(model, tok, messages, room), "sources": sources}

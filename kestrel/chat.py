@@ -61,10 +61,19 @@ def encode_prompt(tok, messages):
     return encode_conversation(tok, messages)[0] + [tok.special["<assistant>"]]
 
 
-def reply(model, tok, messages, max_new_tokens=128, temperature=0.0):
+def fit(tok, messages, limit):
+    """Drops the oldest turns until the prompt fits. False if the newest message alone is too long."""
+    while len(encode_prompt(tok, messages)) > limit and len(messages) > 2:
+        del messages[1]
+    return len(encode_prompt(tok, messages)) <= limit
+
+
+def reply(model, tok, messages, max_new_tokens=128, temperature=0.0, on_text=None):
+    """on_text, if given, receives the whole answer so far after each new token."""
     banned = [tok.special[n] for n in ("<pad>", "<bos>", "<system>", "<user>", "<assistant>", "<tool_result>", "</tool_result>")]
     ids = model.generate(encode_prompt(tok, messages), max_new_tokens, temperature=temperature,
-                         stop=(tok.special["<eos>"],), banned=banned)
+                         stop=(tok.special["<eos>"],), banned=banned,
+                         on_token=on_text and (lambda ids: on_text(decode_assistant(tok, ids))))
     return decode_assistant(tok, ids)
 
 

@@ -8,3 +8,5 @@ learn_this/
 .venv/
 my-kestrel-plus/
 .cache/
+.venv-gpu/
+speed.json
