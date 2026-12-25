@@ -44,6 +44,8 @@ PRESETS = {
     "micro": ModelConfig(),
     # For an 8th-gen i5 with 16 GB RAM, CPU only (about 16M parameters).
     "laptop": ModelConfig(8192, 384, 8, 6, 2, 1024, 512, gradient_checkpointing=False),
+    # Veyra Kestrel Plus: the larger family member that still trains on a 16 GB CPU-only PC.
+    "plus": ModelConfig(8192, 512, 12, 8, 4, 1408, 512),
     # The rest are design targets. None has been trained.
     "small": ModelConfig(32000, 512, 12, 8, 4, 1408, 2048),
     "base-1b": ModelConfig(64000, 2048, 24, 16, 4, 5504, 8192, gradient_checkpointing=True),

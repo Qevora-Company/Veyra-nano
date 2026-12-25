@@ -193,7 +193,7 @@ def cmd_assist(a):
 def cmd_learn(a):
     from .learn import learn
 
-    learn(a.folders, a.home, a.preset, a.steps, a.tune_steps)
+    learn(a.folders, a.home, a.preset, a.steps, a.tune_steps, a.batch)
 
 
 def main(argv=None):
@@ -212,6 +212,7 @@ def main(argv=None):
     s.add_argument("--preset", choices=PRESETS, default="laptop")
     s.add_argument("--steps", type=int, default=3000)
     s.add_argument("--tune-steps", type=int, default=1000)
+    s.add_argument("--batch", type=int, default=8)
     s = command("prepare", cmd_prepare)
     s.add_argument("--out", required=True)
     s.add_argument("--exclude", nargs="*", help="benchmark JSONL files whose text must not be trained on")

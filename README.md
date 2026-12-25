@@ -6,14 +6,6 @@ sandboxed agent runtime. It is separate from Veyra Nano and shares no code or we
 **The trained `micro` checkpoint is a 2.4M-parameter pipeline proof. It cannot write working software.**
 See [docs/results.md](docs/results.md) for what was measured.
 
-## Kestrel Plus: good answers today (Windows)
-Install [Ollama](https://ollama.com), then double-click `kestrel-plus.bat`. It downloads Qwen2.5-Coder 7B
-(Apache-2.0) once and runs it with Qevora's instructions from `Modelfile`. It is **Qwen's model, not Kestrel's
-own weights**; keep that credit and its license if you share it. Not yet tried on a real PC.
-
-On an older CPU it will be slow. For speed, change `qwen2.5-coder:7b` to `qwen2.5-coder:1.5b` in both files
-(weaker answers), then run `ollama rm veyra-kestrel-plus` and start it again.
-
 ## Train it on your own PC (Windows)
 1. Install Python 3.10+ and download this branch.
 2. Make a folder named `learn_this` next to `train.bat` and put your own code and text files in it
@@ -27,6 +19,12 @@ With an empty folder it learns from Python's standard library. To teach reasonin
 
 The `laptop` model has about 16M parameters and runs on the CPU. It learns patterns from your files;
 it will not become a general assistant.
+
+## Veyra Kestrel Plus
+The larger model in the family (about 39M parameters), also built and trained from scratch here.
+Use `train-plus.bat` and `chat-plus.bat` the same way. It shares the `learn_this` folder and saves to
+`my-kestrel-plus`. It needs several times longer than Kestrel to train, and has not been trained to completion
+by anyone yet, so there are no quality results for it.
 
 ## Developer quick start
 
@@ -43,19 +41,6 @@ python -m kestrel agent --model runs/sft/best.pt --tokenizer data/code/tokenizer
 
 Add `--resume` to continue an interrupted run with the same settings. For several processes, launch the same
 command with `torchrun --nproc_per_node=N -m kestrel ...`.
-
-## Real coding and UI help (not Kestrel)
-Kestrel cannot do this yet. You can run the same agent on an existing open model on your own PC: install
-[Ollama](https://ollama.com), then
-
-```powershell
-ollama pull qwen2.5-coder:7b
-python -m kestrel assist --local-model qwen2.5-coder:7b
-python -m kestrel agent --local-model qwen2.5-coder:7b --workspace C:\path\to\repo --task "..." --allow-unsandboxed
-```
-
-On Windows there is no sandbox: approving a command runs it directly on your PC, so read each prompt.
-Expect slow answers on a CPU. This has been tested against a stand-in server, not a real model.
 
 ## Agent safety
 Reads are automatic; writes, commands and network need your approval; deletion and arbitrary git commands are
