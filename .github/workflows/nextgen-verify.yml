@@ -1,0 +1,29 @@
+name: Nextgen source verification
+on:
+  push:
+    branches: [veyra-nano-nextgen]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate Python dataset scripts
+        run: python -m compileall -q scripts
+      - name: Compile Rust
+        run: cargo check --all-targets
+      - name: Test Rust
+        run: cargo test --lib --bins
+      - name: Verify source was not overwritten
+        run: git diff --exit-code -- src build.rs Cargo.toml
