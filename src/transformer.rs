@@ -20,7 +20,12 @@ impl Default for NanoConfig {
 }
 impl NanoConfig {
     pub fn from_env(vocab_size: usize) -> Result<Self,String> {
-        let mut c=Self{vocab_size,..Self::default()};
+        let mut c=match std::env::var("VEYRA_PROFILE").as_deref() {
+            Ok("nano") => Self{vocab_size,d_model:512,d_ff:2048,n_heads:8,n_layers:12,max_sequence:2048,dropout:0.05},
+            Ok("compact") => Self{vocab_size,d_model:256,d_ff:1024,n_heads:4,n_layers:8,max_sequence:1024,dropout:0.05},
+            Ok("smoke") | Err(_) => Self{vocab_size,..Self::default()},
+            Ok(other) => return Err(format!("Unknown VEYRA_PROFILE: {other}")),
+        };
         fn dimension(name:&str,default:usize)->Result<usize,String>{match std::env::var(name){Ok(v)=>v.parse().map_err(|_|format!("Invalid integer for {name}")),Err(std::env::VarError::NotPresent)=>Ok(default),Err(e)=>Err(e.to_string())}}
         c.d_model=dimension("VEYRA_WIDTH",c.d_model)?;c.d_ff=dimension("VEYRA_FF",c.d_ff)?;c.n_heads=dimension("VEYRA_HEADS",c.n_heads)?;c.n_layers=dimension("VEYRA_LAYERS",c.n_layers)?;c.max_sequence=dimension("VEYRA_CONTEXT",c.max_sequence)?;
         c.validate()?;Ok(c)
@@ -29,6 +34,7 @@ impl NanoConfig {
         if self.vocab_size < 256 { return Err("vocab_size must be at least 256".into()); }
         if self.d_model == 0 || self.d_ff == 0 || self.n_layers == 0 || self.max_sequence < 2 { return Err("dimensions, layers and context must be positive".into()); }
         if self.n_heads == 0 || self.d_model % self.n_heads != 0 { return Err("d_model must be divisible by n_heads".into()); }
+        if self.d_model % 2 != 0 { return Err("positional encoding requires even model width".into()); }
         if !(0.0..1.0).contains(&self.dropout) { return Err("dropout must be in [0, 1)".into()); }
         Ok(())
     }
@@ -61,7 +67,7 @@ impl VeyraNano {
     /// Input [batch, sequence] token IDs; output [batch, sequence, vocabulary] logits.
     pub fn forward(&self, tokens: Tensor<2, Int>) -> Result<Tensor<3>, String> {
         let [batch, seq] = tokens.dims();
-        if seq == 0 || seq > self.max_sequence { return Err(format!("sequence length {seq} outside 1..={}", self.max_sequence)); }
+        if batch == 0 || seq == 0 || seq > self.max_sequence { return Err(format!("sequence length {seq} outside 1..={}", self.max_sequence)); }
         let device = tokens.device();
         let x = self.position.forward(self.token_embedding.forward(tokens));
         let mask = generate_autoregressive_mask(batch, seq, &device);
@@ -70,7 +76,7 @@ impl VeyraNano {
     }
     /// Project only the final hidden state during inference, avoiding sequence-wide vocabulary logits.
     fn forward_last(&self,tokens:Tensor<2,Int>)->Result<Tensor<3>,String>{
-        let [batch,seq]=tokens.dims();if seq==0||seq>self.max_sequence{return Err("invalid inference context".into());}
+        let [batch,seq]=tokens.dims();if batch==0||seq==0||seq>self.max_sequence{return Err("invalid inference context".into());}
         let device=tokens.device();let x=self.position.forward(self.token_embedding.forward(tokens));
         let mask=generate_autoregressive_mask(batch,seq,&device);
         let hidden=self.blocks.forward(TransformerEncoderInput::new(x).mask_attn(mask));
@@ -89,7 +95,6 @@ impl VeyraNano {
         if !temperature.is_finite() || temperature <= 0.0 { return Err("temperature must be finite and positive".into()); }
         if prompt.is_empty() { return Err("prompt must contain at least one token".into()); }
         if prompt.iter().any(|&id|id as usize>=self.vocab_size){return Err("prompt token outside model vocabulary".into());}
-        if prompt.iter().any(|id| *id as usize >= self.vocab_size) { return Err("prompt token outside vocabulary".into()); }
         let mut state = if seed == 0 { 0x9e3779b97f4a7c15 } else { seed };
         let mut context: Vec<u32> = prompt.iter().rev().take(self.max_sequence).cloned().collect();
         context.reverse();
@@ -99,7 +104,8 @@ impl VeyraNano {
             let input = Tensor::<2, Int>::from_data(TensorData::new(ids, [1, context.len()]), device);
             let last = self.forward_last(input)?;
             let mut values = last.into_data().to_vec::<f32>().map_err(|e| format!("{e:?}"))?;
-            for id in generated.iter().rev().take(64) { let v=&mut values[*id as usize]; if *v>0.0 {*v/=1.05;} else {*v*=1.05;} }
+            let recent: std::collections::HashSet<u32> = generated.iter().rev().take(64).copied().collect();
+            for id in recent { let v=&mut values[id as usize]; if *v>0.0 {*v/=1.05;} else {*v*=1.05;} }
             let mut ranked: Vec<usize> = (0..values.len()).filter(|i|values[*i].is_finite()).collect();
             if ranked.is_empty(){return Err("no finite generation logits".into());}
             ranked.sort_by(|a,b| values[*b].total_cmp(&values[*a]));
