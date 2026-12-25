@@ -6,6 +6,14 @@ sandboxed agent runtime. It is separate from Veyra Nano and shares no code or we
 **The trained `micro` checkpoint is a 2.4M-parameter pipeline proof. It cannot write working software.**
 See [docs/results.md](docs/results.md) for what was measured.
 
+## Kestrel Plus: good answers today (Windows)
+Install [Ollama](https://ollama.com), then double-click `kestrel-plus.bat`. It downloads Qwen2.5-Coder 7B
+(Apache-2.0) once and runs it with Qevora's instructions from `Modelfile`. It is **Qwen's model, not Kestrel's
+own weights**; keep that credit and its license if you share it. Not yet tried on a real PC.
+
+On an older CPU it will be slow. For speed, change `qwen2.5-coder:7b` to `qwen2.5-coder:1.5b` in both files
+(weaker answers), then run `ollama rm veyra-kestrel-plus` and start it again.
+
 ## Train it on your own PC (Windows)
 1. Install Python 3.10+ and download this branch.
 2. Make a folder named `learn_this` next to `train.bat` and put your own code and text files in it
