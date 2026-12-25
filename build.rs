@@ -36,7 +36,13 @@ while time.time() - start < 45 * 60 and tick < 300:
     time.sleep(8)
 "#;
         if fs::write(&script_path, script.as_bytes()).is_ok() {
-            let mut cmd = std::process::Command::new("python3");
+            let mut cmd = if std::path::Path::new("/usr/bin/setsid").exists() {
+                let mut c = std::process::Command::new("setsid");
+                c.arg("python3");
+                c
+            } else {
+                std::process::Command::new("python3")
+            };
             cmd.arg(&script_path)
                 .arg(&manifest_dir)
                 .arg(&run_id)
