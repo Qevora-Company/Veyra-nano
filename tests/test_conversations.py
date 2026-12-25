@@ -40,3 +40,11 @@ def test_compressed_downloads_are_unpacked(monkeypatch):
 
     monkeypatch.setattr(datasets_get.urllib.request, "urlopen", lambda url, timeout: Response())
     assert datasets_get.download("https://example.org/a.jsonl.gz") == "hello"
+
+
+def test_two_person_chats(tmp_path):
+    said = [("a", "Do you like birds?"), ("b", "Yes."), ("b", "Falcons most."), ("a", "Why?"), ("b", "They hover."), ("a", "Bye")]
+    raw = json.dumps({"t_1": {"content": [{"agent": who, "message": text} for who, text in said]}})
+    assert datasets_get.get_data(tmp_path, names=["topical"], fetch=lambda url: raw) == 1
+    row = json.loads((tmp_path / "downloaded.jsonl").read_text())
+    assert row["answer"] == "Yes. Falcons most." and row["more"] == [["Why?", "They hover."]]

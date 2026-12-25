@@ -42,7 +42,8 @@ Many other services forbid this kind of training.
 
 To talk more freely (not only practised phrases), run `get-data.bat` and then `train.bat`, and run
 `train.bat` again on later nights; each run continues from the last. `get-data` includes OpenAssistant's
-volunteer-written conversations (Apache-2.0). A model this small will still be far from a large assistant.
+volunteer-written conversations (Apache-2.0) and Amazon's Topical-Chat, chats between two
+people (CDLA-Sharing-1.0). A model this small will still be far from a large assistant.
 
 Run `self-learn.bat` and leave it open. It learns from `learn_this`, the pages in `websites.txt` and the
 answers you approved with `/good` or `/teach`, then tests the new model and keeps the old one if the new
