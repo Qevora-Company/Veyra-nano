@@ -209,6 +209,47 @@ pub fn train_sft_example(
     Ok((updated, loss_value))
 }
 
+
+/// Pairwise preference optimization with a supervised anchor (reference-free).
+/// Uses mean response log-probability, excluding prompt tokens.
+pub fn train_preference_pair(
+    model: VeyraNano, optimizer: &mut ModuleOptimizer,
+    chosen: &[u32], rejected: &[u32], prompt_len: usize,
+    device: &Device, learning_rate: f64, beta: f64,
+) -> Result<(VeyraNano, f32), String> {
+    if !learning_rate.is_finite() || learning_rate <= 0.0 || !beta.is_finite() || beta <= 0.0 {
+        return Err("invalid preference hyperparameters".into());
+    }
+    if prompt_len == 0 || prompt_len >= chosen.len() || prompt_len >= rejected.len()
+        || chosen[..prompt_len] != rejected[..prompt_len] || chosen == rejected {
+        return Err("preference pair requires shared prompt and distinct responses".into());
+    }
+    let response_loss = |tokens: &[u32]| -> Result<Tensor<1>, String> {
+        let seq = tokens.len()-1;
+        if seq > model.max_sequence { return Err("preference sequence exceeds context".into()); }
+        let inputs = Tensor::<2, Int>::from_data(TensorData::new(tokens[..seq].iter().map(|v| *v as i64).collect::<Vec<_>>(), [1,seq]),device);
+        let targets = Tensor::<2, Int>::from_data(TensorData::new(tokens[1..].iter().map(|v| *v as i64).collect::<Vec<_>>(), [1,seq]),device);
+        let logits = model.forward(inputs)?;
+        let vocab = logits.dims()[2];
+        if tokens.iter().any(|id| *id as usize >= vocab) { return Err("invalid token id".into()); }
+        let start = prompt_len-1;
+        let n = seq-start;
+        Ok(CrossEntropyLossConfig::new().init(device).forward(
+            logits.slice([0..1,start..seq,0..vocab]).reshape([n,vocab]),
+            targets.slice([0..1,start..seq]).reshape([n])).mean())
+    };
+    let good = response_loss(chosen)?;
+    let bad = response_loss(rejected)?;
+    // Stable softplus(beta * (good NLL - bad NLL)).
+    let z = (good.clone()-bad)*beta;
+    let pair_loss = (z.clone().abs().neg().exp()+1.0).log() + z.clamp_min(0.0);
+    let loss = good + pair_loss;
+    let value = loss.clone().into_scalar::<f32>();
+    if !value.is_finite() { return Err("non-finite preference loss".into()); }
+    let gradients = GradientsParams::from_grads(loss.backward(), &model);
+    Ok((optimizer.step(learning_rate,model,gradients),value))
+}
+
 /// Production optimizer configuration for Nano pretraining and instruction tuning.
 pub fn adamw_optimizer() -> ModuleOptimizer {
     AdamWConfig::new().with_weight_decay(0.1).with_grad_clipping(Some(GradientClippingConfig::Norm(1.0))).init()
