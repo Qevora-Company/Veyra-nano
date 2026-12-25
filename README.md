@@ -8,8 +8,9 @@ See [docs/results.md](docs/results.md) for what was measured.
 
 ## Train it on your own PC (Windows)
 1. Install Python 3.10+ and download this branch.
-2. Double-click `train.bat` once. It creates the `learn_this` folder.
-3. Put your own code and text files in `learn_this` (only material you may use) and run `train.bat` again.
+2. Make a folder named `learn_this` next to `train.bat` and put your own code and text files in it
+   (only material you may use).
+3. Double-click `train.bat`. The first run also installs PyTorch and starts training straight away.
 4. Double-click `chat.bat` to talk to it.
 
 Stop with Ctrl+C whenever you like; the next run continues. It prints a time estimate for your machine.
