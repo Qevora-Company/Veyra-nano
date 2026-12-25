@@ -72,9 +72,10 @@ def estimate(model, steps, batch):
 
 
 def encode_pair(tok, item):
-    return chat.encode_conversation(tok, [{"role": "system", "content": synth.SYSTEM},
-                                          {"role": "user", "content": item["question"]},
-                                          {"role": "assistant", "content": item["answer"]}])
+    messages = [{"role": "system", "content": synth.SYSTEM}]
+    for question, answer in [[item["question"], item["answer"]], *item.get("more", [])]:
+        messages += [{"role": "user", "content": question}, {"role": "assistant", "content": answer}]
+    return chat.encode_conversation(tok, messages)
 
 
 def user_examples(path, tok, limit):
@@ -85,6 +86,9 @@ def user_examples(path, tok, limit):
                 continue
             item = json.loads(line)
             encoded = encode_pair(tok, item)
+            while len(encoded[0]) - 1 > limit and item.get("more"):
+                item = {**item, "more": item["more"][:-1]}  # keep the turns that fit
+                encoded = encode_pair(tok, item)
             if len(encoded[0]) - 1 > limit:
                 skipped += 1
             else:
