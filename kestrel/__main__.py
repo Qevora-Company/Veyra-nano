@@ -99,6 +99,8 @@ def cmd_eval(a):
         report["unseen_length"] = evaluate.reasoning(model, tok, synth.long_addition(50))
     if a.humaneval:
         report["humaneval"] = evaluate.humaneval(model, tok, evaluate.load_jsonl(a.humaneval), a.limit)
+    if a.gsm8k:
+        report["gsm8k"] = evaluate.gsm8k(model, tok, evaluate.load_jsonl(a.gsm8k), a.limit)
     if a.mbpp:
         report["mbpp"] = evaluate.mbpp(model, tok, evaluate.load_jsonl(a.mbpp), a.limit)
     emit(report, a.out)
@@ -196,6 +198,25 @@ def cmd_learn(a):
     learn(a.folders, a.home, a.preset, a.steps, a.tune_steps, a.batch)
 
 
+def cmd_get_data(a):
+    from .datasets_get import get_data
+
+    for home in a.home:
+        get_data(home)
+
+
+def cmd_learn_web(a):
+    from .web import learn_list
+
+    print(f"saved {learn_list(a.list, a.folder)} page(s); run training to learn them")
+
+
+def cmd_browser(a):
+    from .ui import serve
+
+    serve(a.port, not a.no_open)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="kestrel")
     sub = p.add_subparsers(required=True)
@@ -206,6 +227,14 @@ def main(argv=None):
         return s
 
     command("params", cmd_params)
+    s = command("get-data", cmd_get_data)
+    s.add_argument("--home", nargs="+", default=["my-kestrel", "my-kestrel-plus"])
+    s = command("learn-web", cmd_learn_web)
+    s.add_argument("list", nargs="?", default="websites.txt")
+    s.add_argument("--folder", default="learn_this")
+    s = command("browser", cmd_browser)
+    s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--no-open", action="store_true")
     s = command("learn", cmd_learn)
     s.add_argument("--folders", nargs="+", default=["learn_this"])
     s.add_argument("--home", default="my-kestrel")
@@ -247,6 +276,7 @@ def main(argv=None):
     e.add_argument("--reasoning", type=int)
     e.add_argument("--humaneval")
     e.add_argument("--mbpp")
+    e.add_argument("--gsm8k", help="GSM8K test.jsonl (never used for training)")
     e.add_argument("--limit", type=int)
     e.add_argument("--out")
     g = sub.choices["generate"]

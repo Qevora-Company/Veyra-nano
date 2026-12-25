@@ -1,0 +1,7 @@
+# One https address per line, then run learn-web.bat. Only add pages you are allowed to learn from.
+https://en.wikipedia.org/wiki/Python_(programming_language)
+https://en.wikipedia.org/wiki/JavaScript
+https://en.wikipedia.org/wiki/HTML
+https://en.wikipedia.org/wiki/CSS
+https://en.wikipedia.org/wiki/Algorithm
+https://en.wikipedia.org/wiki/Mathematics

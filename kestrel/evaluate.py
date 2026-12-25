@@ -2,10 +2,11 @@
 import gzip
 import json
 import math
+import re
 import tempfile
 from pathlib import Path
 
-from . import chat
+from . import chat, synth
 from .agent import sandbox
 
 
@@ -34,6 +35,25 @@ def reasoning(model, tok, examples, max_new_tokens=128):
             samples.append({"id": e["id"], "expected": e["answer"], "got": answer[:80], "correct": good})
     return {"categories": {k: {"correct": c, "total": n} for k, (c, n) in scores.items()},
             "correct": sum(c for c, _ in scores.values()), "total": sum(n for _, n in scores.values()), "samples": samples}
+
+
+def last_number(text):
+    found = re.findall(r"-?\d+(?:\.\d+)?", text.replace(",", ""))
+    return found[-1] if found else None
+
+
+def gsm8k(model, tok, problems, limit=None, max_new_tokens=256):
+    """Held-out math word problems: the final number must match."""
+    problems = problems[:limit]
+    passed = 0
+    for p in problems:
+        messages = [{"role": "system", "content": synth.SYSTEM}, {"role": "user", "content": p["question"]}]
+        try:
+            answer = final_answer(chat.reply(model, tok, messages, max_new_tokens))
+        except ValueError:  # question longer than the model context counts as failed
+            continue
+        passed += last_number(answer) == last_number(p["answer"].split("####")[-1])
+    return {"passed": passed, "total": len(problems)}
 
 
 def run_program(source, timeout=10):

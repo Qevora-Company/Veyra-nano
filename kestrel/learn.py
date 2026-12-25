@@ -11,7 +11,7 @@ from pathlib import Path
 
 import torch
 
-from . import chat, synth
+from . import chat, identity, synth
 from .config import PRESETS, ModelConfig
 from .data import SECRET, read_texts, stdlib_files, tokenize_to_file
 from .model import Kestrel
@@ -71,16 +71,20 @@ def estimate(model, steps, batch):
     print(f"about {x.numel() / seconds:.0f} tokens/second; {steps} steps is roughly {steps * seconds / 3600:.1f} hours")
 
 
+def encode_pair(tok, item):
+    return chat.encode_conversation(tok, [{"role": "system", "content": synth.SYSTEM},
+                                          {"role": "user", "content": item["question"]},
+                                          {"role": "assistant", "content": item["answer"]}])
+
+
 def user_examples(path, tok, limit):
     rows, skipped = [], 0
     if Path(path).exists():
-        for line in Path(path).read_text(encoding="utf-8-sig").splitlines():
+        for line in Path(path).read_text(encoding="utf-8-sig").split("\n"):
             if not line.strip():
                 continue
             item = json.loads(line)
-            encoded = chat.encode_conversation(tok, [{"role": "system", "content": synth.SYSTEM},
-                                                     {"role": "user", "content": item["question"]},
-                                                     {"role": "assistant", "content": item["answer"]}])
+            encoded = encode_pair(tok, item)
             if len(encoded[0]) - 1 > limit:
                 skipped += 1
             else:
@@ -100,6 +104,7 @@ def learn(folders, home, preset="laptop", steps=3000, tune_steps=1000, batch=8):
         # A handful of files would only be memorised (or be shorter than one training window).
         print("Under 1 MB of your own files, so adding Python's standard library as starter material.")
         texts += starter_texts()
+    texts += collect([home / "corpus"])  # downloaded conversations (see get-data)
     digest = sha256_bytes(json.dumps([texts, preset, steps]).encode())[:16]
 
     tokenizer_path = home / "tokenizer.json"
@@ -158,9 +163,15 @@ def learn(folders, home, preset="laptop", steps=3000, tune_steps=1000, batch=8):
 
     print("reasoning practice...")
     tuned = load_model(run / "final.pt")
-    encoded = [chat.encode_conversation(tok, r["messages"]) for r in synth.generate(min(12000, tune_steps * batch), "train")]
     mine = user_examples(home / "examples.jsonl", tok, config.max_seq_len)
-    encoded += mine * max(1, len(encoded) // (4 * len(mine))) if mine else []  # yours get about a fifth
+    mine += user_examples(home / "downloaded.jsonl", tok, config.max_seq_len)
+    name = "Veyra Kestrel Plus" if preset == "plus" else "Veyra Kestrel"
+    lessons = [encode_pair(tok, row) for row in identity.conversations(name)]
+    practice = synth.generate(max(8, min(12000, tune_steps * batch, max(2000, len(mine)))), "train")
+    encoded = [chat.encode_conversation(tok, r["messages"]) for r in practice]
+    encoded += mine + lessons * max(1, min(30, len(encoded) // (8 * len(lessons))))
+    # Long enough to see every example at least once.
+    tune_steps = max(tune_steps, len(encoded) // batch)
     data = Examples(encoded, config.max_seq_len)
     tune = work / f"tune-{data.fingerprint()[:8]}"
     train(tuned, data, settings(tune_steps, 5e-4), tune, resume=bool(checkpoints(tune)))

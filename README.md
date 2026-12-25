@@ -26,6 +26,17 @@ Use `train-plus.bat` and `chat-plus.bat` the same way. It shares the `learn_this
 `my-kestrel-plus`. It needs several times longer than Kestrel to train, and has not been trained to completion
 by anyone yet, so there are no quality results for it.
 
+## Talking, reasoning and the internet
+| Double-click | What it does |
+|---|---|
+| `get-data.bat` | Downloads human-written conversations (Dolly, CC BY-SA 3.0) and worked math (GSM8K, MIT) |
+| `learn-web.bat` | Saves the pages listed in `websites.txt` for training |
+| `browser.bat` | Opens Kestrel Browser: chat, Wikipedia search, page reader, "Learn this page" |
+
+For the best result run `get-data.bat`, then `learn-web.bat`, then `train.bat` or `train-plus.bat`.
+New material is only learned when you train. The model does not look things up by itself while chatting.
+No other AI model is used. If you share weights trained on these sources, follow their licenses.
+
 ## Developer quick start
 
 ```bash
