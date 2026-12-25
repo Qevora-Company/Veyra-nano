@@ -36,6 +36,15 @@ You may paste an answer from another AI only if its terms allow training on it. 
 (March 2026) allow training other models on its outputs but forbid automated collecting, so copy by hand.
 Many other services forbid this kind of training.
 
+## Talking and self-learning
+
+`talk.bat` knows simple small talk. It only handles wording close to what it practised.
+
+Run `self-learn.bat` and leave it open. It learns from `learn_this`, the pages in `websites.txt` and the
+answers you approved with `/good` or `/teach`, then tests the new model and keeps the old one if the new
+one scores worse. The first round takes hours. It looks for new material every 10 minutes; reopen
+`talk.bat` to use a new model. It never learns from answers you did not approve.
+
 ## Speed
 
 `speed.bat` times your CPU and saves the fastest thread count. `gpu-test.bat` (needs Python 3.12) checks

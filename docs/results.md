@@ -40,3 +40,14 @@ comparison, file reading). INT4: 120/120.
 - Coding ability is unchanged: none. The HumanEval result above is from the pretrained model.
 
 The earlier tables describe the first tuned checkpoint.
+
+## Update: small talk (current `kestrel-chat.pt`)
+1,500 further tuning steps on the sums above mixed with hand-written talk lessons (`identity.py`).
+
+| Test | Result |
+|---|---|
+| Held-out problems of the trained kinds | 120 / 120 (INT4 120/120) |
+| Talk phrases it practised, including lower-case and unpunctuated forms | 157 / 157 (INT4 157/157) |
+| Ten new wordings ("how are you today?", "tell me a joke", ...) | about 2 sensible |
+
+It has memorised the phrases; it does not hold a free conversation.

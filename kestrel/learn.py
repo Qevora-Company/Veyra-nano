@@ -94,7 +94,7 @@ def user_examples(path, tok, limit):
     return rows
 
 
-def learn(folders, home, preset="laptop", steps=3000, tune_steps=1000, batch=8):
+def learn(folders, home, preset="laptop", steps=3000, tune_steps=1000, batch=8, out="chat.pt"):
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
     for folder in folders:
@@ -166,7 +166,7 @@ def learn(folders, home, preset="laptop", steps=3000, tune_steps=1000, batch=8):
     mine = user_examples(home / "examples.jsonl", tok, config.max_seq_len)
     mine += user_examples(home / "downloaded.jsonl", tok, config.max_seq_len)
     name = "Veyra Kestrel Plus" if preset == "plus" else "Veyra Kestrel"
-    lessons = [encode_pair(tok, row) for row in identity.conversations(name)]
+    lessons = [encode_pair(tok, row) for row in identity.variations(name)]
     practice = synth.generate(max(8, min(12000, tune_steps * batch, max(2000, len(mine)))), "train")
     encoded = [chat.encode_conversation(tok, r["messages"]) for r in practice]
     encoded += mine + lessons * max(1, min(30, len(encoded) // (8 * len(lessons))))
@@ -175,7 +175,8 @@ def learn(folders, home, preset="laptop", steps=3000, tune_steps=1000, batch=8):
     data = Examples(encoded, config.max_seq_len)
     tune = work / f"tune-{data.fingerprint()[:8]}"
     train(tuned, data, settings(tune_steps, 5e-4), tune, resume=bool(checkpoints(tune)))
-    save_model(tuned, home / "chat.pt")
+    save_model(tuned, home / out)
     state["done"] = True
     atomic_write(state_path, json.dumps(state).encode())
-    print(f"done. Talk to it with chat.bat, or: python -m kestrel chat --model {home}/chat.pt --tokenizer {home}/tokenizer.json")
+    if out == "chat.pt":
+        print(f"saved {home / out}. Talk to it with talk.bat.")

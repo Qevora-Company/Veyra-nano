@@ -239,6 +239,12 @@ def cmd_speed(a):
     measure()
 
 
+def cmd_self_learn(a):
+    from .selflearn import run
+
+    run()
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="kestrel")
     sub = p.add_subparsers(required=True)
@@ -250,6 +256,7 @@ def main(argv=None):
 
     command("params", cmd_params)
     command("talk", cmd_talk)
+    command("self-learn", cmd_self_learn)
     command("speed", cmd_speed)
     s = command("stream", cmd_stream)
     s.add_argument("--directory", required=True, help="where the layer files live; any drive")
