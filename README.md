@@ -50,6 +50,13 @@ answers you approved with `/good` or `/teach`, then tests the new model and keep
 one scores worse. The first round takes hours. It looks for new material every 10 minutes; reopen
 `talk.bat` to use a new model. It never learns from answers you did not approve.
 
+## Learning from a teacher model on your PC
+
+Install [Ollama](https://ollama.com), run `ollama pull qwen2.5:1.5b`, then run `teacher.bat` together with
+`self-learn.bat`. The teacher writes questions and answers, and Kestrel trains on them. Its weights stay
+separate: nothing is copied from the teacher's files. Teacher answers can be wrong. Use only teachers whose
+license allows this. Kestrel does not collect answers from chat websites.
+
 ## Speed
 
 `speed.bat` times your CPU and saves the fastest thread count. `gpu-test.bat` (needs Python 3.12) checks

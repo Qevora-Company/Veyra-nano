@@ -245,6 +245,12 @@ def cmd_self_learn(a):
     run()
 
 
+def cmd_teacher(a):
+    from .teacher import run
+
+    run(a.model, a.home, a.count)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="kestrel")
     sub = p.add_subparsers(required=True)
@@ -257,6 +263,10 @@ def main(argv=None):
     command("params", cmd_params)
     command("talk", cmd_talk)
     command("self-learn", cmd_self_learn)
+    s = command("teacher", cmd_teacher)
+    s.add_argument("--model", default="qwen2.5:1.5b", help="an Ollama model whose license allows training on it")
+    s.add_argument("--home", default="my-kestrel")
+    s.add_argument("--count", type=int, default=0, help="0 means until stopped")
     command("speed", cmd_speed)
     s = command("stream", cmd_stream)
     s.add_argument("--directory", required=True, help="where the layer files live; any drive")

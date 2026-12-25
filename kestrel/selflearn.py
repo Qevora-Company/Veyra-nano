@@ -21,7 +21,7 @@ from .web import learn_list
 def signature(folder, home, websites):
     """Changes whenever there is something new to learn."""
     parts = []
-    for path in (Path(home, "examples.jsonl"), Path(websites)):
+    for path in (Path(home, "examples.jsonl"), Path(home, "teacher.jsonl"), Path(websites)):
         parts.append(sha256_bytes(path.read_bytes()) if path.is_file() else "")
     for path in sorted(Path(folder).rglob("*")):
         if path.is_file() and "web" not in path.relative_to(folder).parts:
