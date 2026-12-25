@@ -7,3 +7,4 @@ my-kestrel/
 learn_this/
 .venv/
 my-kestrel-plus/
+.cache/

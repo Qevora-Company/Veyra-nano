@@ -217,6 +217,16 @@ def cmd_browser(a):
     serve(a.port, not a.no_open)
 
 
+def cmd_stream(a):
+    from .stream import StreamingKestrel, export
+
+    if a.export:
+        print(f"wrote {export(a.export, a.directory)} layers to {a.directory}")
+    if a.prompt:
+        model, tok = StreamingKestrel(a.directory, a.layers_in_ram), Tokenizer.load(a.tokenizer)
+        print(chat.reply(model, tok, [{"role": "user", "content": a.prompt}], a.tokens))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="kestrel")
     sub = p.add_subparsers(required=True)
@@ -227,6 +237,13 @@ def main(argv=None):
         return s
 
     command("params", cmd_params)
+    s = command("stream", cmd_stream)
+    s.add_argument("--directory", required=True, help="where the layer files live; any drive")
+    s.add_argument("--export", help="split this model file into layers first")
+    s.add_argument("--prompt")
+    s.add_argument("--tokenizer")
+    s.add_argument("--layers-in-ram", type=int, default=0)
+    s.add_argument("--tokens", type=int, default=64)
     s = command("get-data", cmd_get_data)
     s.add_argument("--home", nargs="+", default=["my-kestrel", "my-kestrel-plus"])
     s = command("learn-web", cmd_learn_web)

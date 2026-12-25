@@ -14,10 +14,11 @@ PAGE = Path(__file__).with_name("ui.html")
 
 
 def find_model(root="."):
+    """Returns (name, model, tokenizer, home) for the best trained model, or None."""
     for home, name in (("my-kestrel-plus", "Veyra Kestrel Plus"), ("my-kestrel", "Veyra Kestrel")):
         model, tokenizer = Path(root, home, "chat.pt"), Path(root, home, "tokenizer.json")
         if model.exists() and tokenizer.exists():
-            return name, load_model(model), Tokenizer.load(tokenizer)
+            return name, load_model(model), Tokenizer.load(tokenizer), Path(root, home)
     return None
 
 
@@ -32,18 +33,41 @@ class App:
     def chat(self, body):
         if not self.loaded:
             return {"reply": "There is no trained model yet. Run train.bat first. Search and reading already work."}
-        _, model, tok = self.loaded
+        model, tok = self.loaded[1], self.loaded[2]
         history = [{"role": m["role"], "content": str(m["content"])} for m in body["messages"] if m.get("role") in ("user", "assistant")]
         if not history:
             raise ValueError("no message")
         room = min(256, model.config.max_seq_len // 2)
+        sources = []
+        if body.get("web"):
+            question = history[-1]["content"]
+            try:
+                found = web.search(question[:200], self.get)[:2]
+            except (OSError, ValueError, KeyError) as error:
+                found = []
+                sources = [{"title": f"web search failed: {error}", "url": ""}]
+            if found:
+                facts = " ".join(f"{r['title']}: {r['snippet']}" for r in found)[:400]
+                history[-1] = {"role": "user", "content": f"Facts from Wikipedia: {facts}\nQuestion: {question}"}
+                sources = [{"title": r["title"], "url": r["url"]} for r in found]
         messages = [{"role": "system", "content": synth.SYSTEM}, *history]
         while len(chat.encode_prompt(tok, messages)) > model.config.max_seq_len - room and len(messages) > 2:
             del messages[1]
         if len(chat.encode_prompt(tok, messages)) > model.config.max_seq_len - room:
-            return {"reply": "That message is too long for me."}
+            return {"reply": "That message is too long for me.", "sources": sources}
         with self.lock:
-            return {"reply": chat.reply(model, tok, messages, room)}
+            return {"reply": chat.reply(model, tok, messages, room), "sources": sources}
+
+    def feedback(self, body):
+        """Keep an answer the person approved or corrected, to be learned at the next training."""
+        question, answer = str(body["question"]).strip(), str(body["answer"]).strip()
+        if not question or not answer:
+            raise ValueError("both a question and an answer are needed")
+        if not self.loaded:
+            raise ValueError("there is no trained model yet")
+        with self.lock, open(self.loaded[3] / "examples.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"question": question, "answer": answer}) + "\n")
+        return {"saved": True}
 
     def search(self, body):
         return {"results": web.search(str(body["query"]), self.get)}
@@ -59,7 +83,7 @@ class App:
 def make_server(app, port=8765):
     token = secrets.token_urlsafe(24)
     routes = {"/api/status": app.status, "/api/chat": app.chat, "/api/search": app.search,
-              "/api/read": app.read, "/api/learn": app.learn}
+              "/api/read": app.read, "/api/feedback": app.feedback, "/api/learn": app.learn}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):

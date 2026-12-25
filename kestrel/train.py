@@ -107,7 +107,10 @@ def collate(pairs):
 
 
 def summed_loss(model, x, y):
-    logits = model(x)
+    # bfloat16 on NVIDIA cards that support it; CPU training is unchanged. Not yet run on a GPU.
+    use = x.is_cuda and torch.cuda.is_bf16_supported()
+    with torch.autocast("cuda", dtype=torch.bfloat16, enabled=use):
+        logits = model(x)
     return F.cross_entropy(logits.flatten(0, 1).float(), y.flatten(), ignore_index=-100, reduction="sum")
 
 

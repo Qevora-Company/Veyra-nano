@@ -23,6 +23,7 @@ button:disabled{opacity:.5}
 .me{background:var(--bg);margin-left:15%}
 .hit{margin-bottom:14px}.hit a{color:var(--accent);cursor:pointer;font-weight:600}.hit div{color:var(--muted)}
 h3{margin:0 0 6px}
+.source{color:var(--muted);font-size:13px}.rate{margin-top:6px;display:flex;gap:6px}.rate button{padding:3px 8px;font-size:13px}
 </style>
 </head>
 <body>
@@ -30,6 +31,7 @@ h3{margin:0 0 6px}
 <main>
 <section aria-label="Chat">
   <div class="scroll" id="chat"></div>
+  <label style="padding:0 12px;color:var(--muted)"><input type="checkbox" id="useWeb" style="flex:none"> Search Wikipedia for my question</label>
   <form id="chatForm"><input id="message" placeholder="Talk to Kestrel" autocomplete="off"><button>Send</button></form>
 </section>
 <section aria-label="Internet">
@@ -61,12 +63,28 @@ $("chatForm").onsubmit = async ev => {
   history.push({role: "user", content: text});
   const waiting = add($("chat"), "div", "thinking...", "msg");
   try {
-    const {reply} = await api("chat", {messages: history});
-    waiting.textContent = reply || "(no answer)";
+    const {reply, sources} = await api("chat", {messages: history, web: $("useWeb").checked});
+    const thought = reply.match(/<think>([\s\S]*?)<\/think>/);
+    waiting.textContent = (thought ? reply.replace(thought[0], "") : reply) || "(no answer)";
+    if (thought) add(waiting, "div", "Reasoning: " + thought[1], "source");
+    for (const s of sources || []) add(waiting, "div", s.title + (s.url ? " - " + s.url : ""), "source");
+    if (reply) rate(waiting, text, reply);
     history.push({role: "assistant", content: reply});
   } catch (e) { waiting.textContent = "Error: " + e.message; history.pop(); }
   $("chat").scrollTop = $("chat").scrollHeight;
 };
+function rate(box, question, reply) {
+  const bar = add(box, "div", "", "rate");
+  const save = async answer => {
+    try { await api("feedback", {question, answer}); bar.textContent = "Saved. Run training to learn it."; }
+    catch (e) { bar.textContent = "Error: " + e.message; }
+  };
+  add(bar, "button", "\u{1F44D} Good").onclick = () => save(reply);
+  add(bar, "button", "\u{1F44E} Correct it").onclick = () => {
+    const better = prompt("What should the answer have been?");
+    if (better && better.trim()) save(better);
+  };
+}
 async function openPage(url) {
   const box = $("web");
   box.textContent = "loading...";

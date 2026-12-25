@@ -26,12 +26,22 @@ Use `train-plus.bat` and `chat-plus.bat` the same way. It shares the `learn_this
 `my-kestrel-plus`. It needs several times longer than Kestrel to train, and has not been trained to completion
 by anyone yet, so there are no quality results for it.
 
+## Keeping C: free, and using less RAM
+Put the folder on another drive before the first run. The `.bat` files keep the Python environment, downloads,
+caches and temporary files inside it. Python itself and the Windows page file stay wherever you installed them.
+
+`python -m kestrel stream` runs a model one layer at a time from any drive (much slower, less RAM):
+
+    python -m kestrel stream --export my-kestrel\chat.pt --directory D:\layers --tokenizer my-kestrel\tokenizer.json --prompt "Hello"
+
+Today's Kestrel models are small enough to fit in RAM, so you do not need this yet.
+
 ## Talking, reasoning and the internet
 | Double-click | What it does |
 |---|---|
 | `get-data.bat` | Downloads human-written conversations (Dolly, CC BY-SA 3.0) and worked math (GSM8K, MIT) |
 | `learn-web.bat` | Saves the pages listed in `websites.txt` for training |
-| `browser.bat` | Opens Kestrel Browser: chat, Wikipedia search, page reader, "Learn this page" |
+| `browser.bat` | Opens Kestrel Browser: chat, Wikipedia search, page reader, "Learn this page", Wikipedia-assisted answers, thumbs up/down |
 
 For the best result run `get-data.bat`, then `learn-web.bat`, then `train.bat` or `train-plus.bat`.
 New material is only learned when you train. The model does not look things up by itself while chatting.

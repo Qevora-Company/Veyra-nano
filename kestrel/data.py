@@ -4,6 +4,7 @@ Every file is recorded with its package, license and SHA-256. The license check 
 package metadata; it is not a legal review.
 """
 import json
+import os
 import re
 import sysconfig
 from importlib import metadata
@@ -125,12 +126,19 @@ def read_texts(path):
 
 
 def tokenize_to_file(tok, texts, path):
-    ids = []
-    for text in texts:
-        ids.append(tok.special["<bos>"])
-        ids.extend(tok.encode(text))
-        ids.append(tok.special["<eos>"])
+    """Writes one document at a time, so memory does not grow with the size of the data."""
     if len(tok) > 65535:
         raise ValueError("vocabulary too large for uint16 shards")
-    atomic_write(path, np.asarray(ids, dtype=np.uint16).tobytes())
-    return len(ids)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    count = 0
+    with open(tmp, "wb") as f:
+        for text in texts:
+            ids = [tok.special["<bos>"], *tok.encode(text), tok.special["<eos>"]]
+            f.write(np.asarray(ids, dtype=np.uint16).tobytes())
+            count += len(ids)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    return count
