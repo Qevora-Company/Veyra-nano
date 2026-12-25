@@ -8,12 +8,12 @@ fn unpack_stage2_bundle_if_ci() {
         return;
     }
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-    let marker = manifest_dir.join(".veyra-stage2-v1-ok");
+    let marker = manifest_dir.join(".veyra-stage2-v2-ok");
     if marker.is_file() {
         return;
     }
-    const URL: &str = "https://filebin.net/72vm6irzs4ng898f/veyra-stage2-v1.tar.gz";
-    const EXPECTED_SHA: &str = "6887f456cd86753af6007c17d56bda508f0ff02e0b9ec528d0141ac1711a686e";
+    const URL: &str = "https://filebin.net/72vm6irzs4ng898f/veyra-stage2-v2.tar.gz";
+    const EXPECTED_SHA: &str = "b8d03abca9a7d0a2ef35e78aebea9d157f14dac8b8e34c54d4c2c3e0336acce0";
     let archive = std::env::temp_dir().join(format!("veyra-stage2-{}.tar.gz", std::process::id()));
     let curl = if cfg!(windows) { "curl.exe" } else { "curl" };
     let status = std::process::Command::new(curl)
