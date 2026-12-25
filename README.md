@@ -6,7 +6,20 @@ sandboxed agent runtime. It is separate from Veyra Nano and shares no code or we
 **The trained `micro` checkpoint is a 2.4M-parameter pipeline proof. It cannot write working software.**
 See [docs/results.md](docs/results.md) for what was measured.
 
-## Quick start
+## Train it on your own PC (Windows)
+1. Install Python 3.10+ and download this branch.
+2. Double-click `train.bat` once. It creates the `learn_this` folder.
+3. Put your own code and text files in `learn_this` (only material you may use) and run `train.bat` again.
+4. Double-click `chat.bat` to talk to it.
+
+Stop with Ctrl+C whenever you like; the next run continues. It prints a time estimate for your machine.
+With an empty folder it learns from Python's standard library. To teach reasoning, add lines like
+`{"question": "...", "answer": "<think>steps</think>result"}` to `my-kestrel/examples.jsonl`.
+
+The `laptop` model has about 16M parameters and runs on the CPU. It learns patterns from your files;
+it will not become a general assistant.
+
+## Developer quick start
 
 ```bash
 pip install -r requirements.txt

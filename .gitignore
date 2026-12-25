@@ -3,3 +3,6 @@ data/
 __pycache__/
 *.tmp*
 .pytest_cache/
+my-kestrel/
+learn_this/
+.venv/

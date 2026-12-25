@@ -127,6 +127,7 @@ def cmd_chat(a):
     model, tok = load_model(a.model), Tokenizer.load(a.tokenizer)
     print("Veyra Kestrel 0.1.0 (experimental; expect wrong answers). /exit to quit.")
     history = [{"role": "system", "content": synth.SYSTEM}]
+    room = min(192, model.config.max_seq_len // 2)
     for line in sys.stdin:
         line = line.strip()
         if line == "/exit":
@@ -134,13 +135,13 @@ def cmd_chat(a):
         if not line:
             continue
         history.append({"role": "user", "content": line})
-        while len(chat.encode_prompt(tok, history)) > model.config.max_seq_len - 64 and len(history) > 2:
+        while len(chat.encode_prompt(tok, history)) > model.config.max_seq_len - room and len(history) > 2:
             del history[1]
-        if len(chat.encode_prompt(tok, history)) > model.config.max_seq_len - 64:
+        if len(chat.encode_prompt(tok, history)) > model.config.max_seq_len - room:
             history.pop()
             print("That message is too long for this model's context.")
             continue
-        answer = chat.reply(model, tok, history, 64)
+        answer = chat.reply(model, tok, history, room)
         history.append({"role": "assistant", "content": answer})
         print(answer)
 
@@ -189,6 +190,12 @@ def cmd_assist(a):
         print(answer)
 
 
+def cmd_learn(a):
+    from .learn import learn
+
+    learn(a.folders, a.home, a.preset, a.steps, a.tune_steps)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="kestrel")
     sub = p.add_subparsers(required=True)
@@ -199,6 +206,12 @@ def main(argv=None):
         return s
 
     command("params", cmd_params)
+    s = command("learn", cmd_learn)
+    s.add_argument("--folders", nargs="+", default=["learn_this"])
+    s.add_argument("--home", default="my-kestrel")
+    s.add_argument("--preset", choices=PRESETS, default="laptop")
+    s.add_argument("--steps", type=int, default=3000)
+    s.add_argument("--tune-steps", type=int, default=1000)
     s = command("prepare", cmd_prepare)
     s.add_argument("--out", required=True)
     s.add_argument("--exclude", nargs="*", help="benchmark JSONL files whose text must not be trained on")

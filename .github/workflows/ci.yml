@@ -17,3 +17,5 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: python -m pytest -q -rs tests
+      - name: Learn command smoke test (tiny settings)
+        run: python -m kestrel learn --preset micro --steps 12 --tune-steps 8
