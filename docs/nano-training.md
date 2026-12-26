@@ -95,3 +95,26 @@ candidates include hashes and metrics and can be tried via `VEYRA_HOME`
 pointing to the candidate; restore the original path to roll back. The candidate
 does not copy private conversation histories. NLL is not a test of reasoning,
 natural responses or instruction following. Those remain separate release gates.
+
+### Phase 4–5 evaluation foundation
+
+`Veyra.exe ask "first question" "follow-up question"` generates deterministic
+neural answers using the same bounded, role-delimited history as interactive
+chat, returns JSON, and does not read or write chat history. This is not a
+retrieval/keyword fallback.
+
+Maintain a private JSONL task benchmark with categories covering typos, slang,
+unseen arithmetic and multi-turn facts. Each line looks like
+`{"category":"context","turns":["My name is Iris.","Who am I?"],"expected":[null,["Iris","Your name is Iris"]]}`.
+Use different names/questions from the training set; never include this benchmark
+in tokenizer training, teacher requests, replay or instruction training.
+
+```powershell
+python scripts/evaluate_behavior.py ./Veyra.exe ./veyra-data ./private-benchmark.jsonl ./behavior-report.json --min-accuracy 0.75
+```
+
+Exact matching is deliberately conservative and cannot judge all paraphrases.
+To reject teacher updates that reduce task accuracy, add
+`--behavior ./private-benchmark.jsonl` to `learn_teacher.py`. Review per-category
+results and require an independent, larger human-checked evaluation before
+calling any checkpoint capable.

@@ -76,6 +76,39 @@ storage.root.join("models/instructions.latest.bpk")
 
 
  "tool"=>{let request=args.collect::<Vec<_>>().join(" ");println!("{}",local_tools::execute(&storage.root,&request)?);}
+ "ask"=>{
+   let tuned=storage.root.join("models/instructions.latest.bpk");
+   let (checkpoint,config_path)=if tuned.exists(){(tuned,storage.root.join("models/instructions-config.txt"))}else{(storage.root.join("models/nano.latest.bpk"),storage.root.join("models/nano-config.txt"))};
+   if !checkpoint.is_file(){return Err(format!("No trained model checkpoint found at {}. Veyra cannot chat until real weights are trained and installed.",checkpoint.display()).into());}
+   let tokenizer_path=storage.root.join("tokenizers/bpe.bin");
+   if !tokenizer_path.is_file(){return Err(format!("Tokenizer is missing: {}",tokenizer_path.display()).into());}
+   let device=Device::flex();
+   let tok=BpeTokenizer::load(&tokenizer_path)?;
+   let cfg=std::fs::read_to_string(&config_path).map_err(|e|format!("Cannot read model config {}: {e}",config_path.display()))?;
+   let p:Vec<usize>=cfg.split_whitespace().map(str::parse).collect::<Result<_,_>>()?;
+   if p.len()!=6{return Err("Invalid saved Nano config: expected six dimensions".into());}
+   let config=NanoConfig{vocab_size:p[0],d_model:p[1],d_ff:p[2],n_heads:p[3],n_layers:p[4],max_sequence:p[5],dropout:0.0};
+   config.validate().map_err(|e|format!("Invalid model config: {e}"))?;
+   if tok.vocab.len()!=config.vocab_size{return Err(format!("Tokenizer/model vocabulary mismatch: tokenizer={}, model={}",tok.vocab.len(),config.vocab_size).into());}
+   let context_limit=config.max_sequence;
+   let model=VeyraNano::new(config,&device)?.try_load_file(&checkpoint).map_err(|e|format!("Cannot load model checkpoint: {e:?}"))?;
+   let questions:Vec<String>=args.collect();
+   if questions.is_empty()||questions.iter().any(|q|q.trim().is_empty()){return Err("Usage: ask \"first turn\" [\"follow-up turn\"]".into());}
+   let reserve=(context_limit/4).clamp(1,96);
+   let budget=context_limit.saturating_sub(reserve);
+   let stops=vec![tok.encode("<|end|>"),tok.encode("<|user|>"),tok.encode("<|assistant|>")];
+   let mut history=Vec::new();
+   let mut answers=Vec::new();
+   for user in questions {
+      let ids=veyra_nano::conversation::build_prompt(&tok,&user,&history,budget,&[])?;
+      let generated=model.generate_sampled_until(&ids,reserve,&device,0.0,1,42,&stops)?;
+      let decoded=tok.decode_generated(&generated)?;
+      let answer=decoded.split("<|end|>").next().unwrap_or("").split("<|user|>").next().unwrap_or("").split("<|assistant|>").next().unwrap_or("").trim().to_owned();
+      history.push((user,answer.clone()));
+      answers.push(answer);
+   }
+   println!("{}",serde_json::json!({"answers":answers}));
+ }
  "chat"=>{
    use burn::module::Module;
    let tuned=storage.root.join("models/instructions.latest.bpk");
@@ -109,42 +142,29 @@ storage.root.join("models/instructions.latest.bpk")
      if let Some(q)=user.strip_prefix("/recall "){for note in memory::recall(&storage.root,q)?{println!("Memory: {note}");}continue;}
      let notes=memory::recall(&storage.root,&user)?;
      let single_turn=std::env::var_os("VEYRA_SINGLE_TURN").is_some();
-     let current=format!("<|user|>\n{}\n<|assistant|>\n",user);
      let reserve=(context_limit/4).clamp(1,96);
      let budget=context_limit.saturating_sub(reserve);
-     if tok.encode(&current).len()>budget {
-       println!("Veyra: Your message exceeds my current context window. Please shorten it.");
-       continue;
-     }
-     let mut prompt=current;
-     if !notes.is_empty(){
-       let candidate=format!("Relevant saved notes: {}\n{}",notes.join(" | "),prompt);
-       if tok.encode(&candidate).len()<=budget {prompt=candidate;}
-     }
-     if !single_turn {
-       for (past_user,past_assistant) in history.iter().rev(){
-         let candidate=format!("<|user|>\n{}\n<|assistant|>\n{}<|end|>\n{}",past_user,past_assistant,prompt);
-         if tok.encode(&candidate).len()>budget {break;}
-         prompt=candidate;
-       }
-     }
-     let ids=tok.encode(&prompt);
+     let prior=if single_turn {&[][..]}else{history.as_slice()};
+     let ids=match veyra_nano::conversation::build_prompt(&tok,&user,prior,budget,&notes){
+       Ok(ids)=>ids,
+       Err(error)=>{println!("Veyra: {error}. Please shorten the message.");continue;}
+     };
      if ids.is_empty(){println!("Veyra: I couldn't tokenize that input.");continue;}
      let seed=ids.iter().fold(42u64,|h,id|h.wrapping_mul(0x100000001b3).wrapping_add(*id as u64));
      let generation_started=std::time::Instant::now();
-     let stops=vec![tok.encode("<|end|>"),tok.encode("<|user|>")];
+     let stops=vec![tok.encode("<|end|>"),tok.encode("<|user|>"),tok.encode("<|assistant|>")];
      let temperature=std::env::var("VEYRA_TEMPERATURE").ok().map(|v|v.parse::<f32>()).transpose()?.unwrap_or(0.8);
      let top_k=std::env::var("VEYRA_TOP_K").ok().map(|v|v.parse::<usize>()).transpose()?.unwrap_or(40);
      let generated=model.generate_sampled_until(&ids,reserve,&device,temperature,top_k,seed,&stops).map_err(|e|format!("Generation failed: {e}"))?;
      let elapsed=generation_started.elapsed().as_secs_f64();
      if std::env::var_os("VEYRA_BENCHMARK").is_some(){eprintln!("generated_tokens={} generation_seconds={:.6} tokens_per_second={:.2}",generated.len(),elapsed,generated.len() as f64/elapsed.max(1e-9));}
      let decoded=tok.decode_generated(&generated).map_err(|e|format!("Generated token decoding failed: {e}"))?;
-     let answer=decoded.split("<|end|>").next().unwrap_or("").split("<|user|>").next().unwrap_or("").trim().to_string();
+     let answer=decoded.split("<|end|>").next().unwrap_or("").split("<|user|>").next().unwrap_or("").split("<|assistant|>").next().unwrap_or("").trim().to_string();
      println!("Veyra: {}",answer.trim());
      veyra_nano::conversation::append(&history_path,&user,&answer)?;
      history.push((user,answer));
    }
  }
- _=>return Err("Unknown command. Commands: tool, chat, status, burn-check, train-transformer, train-instructions, instruction-prepare, init, sample-corpus, tokenize, prepare, tokenizer-train, eval-instructions, remember, recall".into()),
+ _=>return Err("Unknown command. Commands: tool, ask, chat, status, burn-check, train-transformer, train-instructions, instruction-prepare, init, sample-corpus, tokenize, prepare, tokenizer-train, eval-instructions, remember, recall".into()),
  } Ok(())
 }

@@ -63,7 +63,7 @@ def gate(baseline, candidate, max_regression):
             and candidate["retention"]["response_nll"] <= baseline["retention"]["response_nll"] + max_regression)
 
 def learn(exe, home, teacher, candidate, retention, epochs=1, lr=0.00005,
-          max_regression=0.02, replay=None):
+          max_regression=0.02, replay=None, behavior=None):
     home, candidate, exe = home.resolve(), candidate.resolve(), exe.resolve()
     if (epochs < 1 or not math.isfinite(lr) or lr <= 0
         or not math.isfinite(max_regression) or max_regression < 0
@@ -106,6 +106,21 @@ def learn(exe, home, teacher, candidate, retention, epochs=1, lr=0.00005,
             require_disjoint(frozen_replay, frozen_retention)
             training = data/"mixed.train.tsv"
             training.write_text(train.read_text(encoding="utf-8").rstrip()+"\n"+frozen_replay.read_text(encoding="utf-8"),encoding="utf-8")
+        # Optional independent task-level gate, using the neural model's
+        # generated answers rather than teacher-forced likelihood.
+        behavior_path=None
+        if behavior is not None:
+            try:
+                from .evaluate_behavior import evaluate as behavioral_eval
+            except ImportError:
+                from evaluate_behavior import evaluate as behavioral_eval
+            behavior_path=data/"behavior.jsonl"
+            shutil.copyfile(behavior,behavior_path)
+            behavior_prompts={prompt_key(q) for line in behavior_path.read_text(encoding="utf-8").splitlines()
+                              if line.strip() for q in json.loads(line)["turns"]}
+            if behavior_prompts & (prompts(training) | prompts(val) | prompts(frozen_retention)):
+                raise ValueError("Behavior benchmark overlaps another split")
+            behavior_before=behavioral_eval(exe,work,behavior_path)
         splits = {"teacher":val, "retention":frozen_retention}
         before = {k:evaluate(exe,work,p,mode) for k,p in splits.items()}
         call(exe,work,"train-instructions",training,epochs,lr)
@@ -118,13 +133,19 @@ def learn(exe, home, teacher, candidate, retention, epochs=1, lr=0.00005,
             raise RuntimeError("Training produced an unchanged checkpoint")
         after = {k:evaluate(exe,work,p,"tuned") for k,p in splits.items()}
         kept = gate(before,after,max_regression)
+        behavior_report=None
+        if behavior_path is not None:
+            behavior_after=behavioral_eval(exe,work,behavior_path)
+            kept=kept and behavior_after["accuracy"]>=behavior_before["accuracy"]
+            behavior_report={"before":behavior_before,"after":behavior_after,"sha256":digest(behavior_path)}
         if {rel: digest(home/rel) for rel in CHECKPOINTS if (home/rel).is_file()} != initial:
             raise RuntimeError("Live checkpoint changed while candidate trained; rerun from the new baseline")
         report = {"accepted":kept,"baseline":before,"candidate":after,"baseline_mode":mode,
                   "max_retention_nll_regression":max_regression,"epochs":epochs,"lr":lr,
                   "baseline_hashes":initial,"candidate_sha256":final,
                   "evaluation_sha256":{k:digest(v) for k,v in splits.items()},
-                  "note":"Assistant-token NLL only; independent task benchmarks are still required."}
+                  "behavior":behavior_report,
+                  "note":"NLL and optional exact-match gate are not comprehensive language-model quality tests."}
         if not kept:
             # Preserve metrics, discard candidate weights; the original remains active.
             rejected = candidate.with_name(candidate.name+".rejected.json")
@@ -145,12 +166,13 @@ def main():
     p.add_argument("candidate",type=Path)
     p.add_argument("--retention",required=True,type=Path,help="Independent held-out TSV; never used to train")
     p.add_argument("--replay",type=Path,help="Previously approved TRAIN examples to reduce forgetting")
+    p.add_argument("--behavior",type=Path,help="Independent JSONL exact-match benchmark; reject drops in accuracy")
     p.add_argument("--epochs",type=int,default=1)
     p.add_argument("--lr",type=float,default=0.00005)
     p.add_argument("--max-retention-regression",type=float,default=0.02)
     args=p.parse_args()
     report=learn(args.exe,args.home,args.teacher_export,args.candidate,args.retention,
-                 args.epochs,args.lr,args.max_retention_regression,args.replay)
+                 args.epochs,args.lr,args.max_retention_regression,args.replay,args.behavior)
     print(json.dumps(report,indent=2))
     print("Accepted isolated candidate. Set VEYRA_HOME to candidate to trial it; restore original VEYRA_HOME to roll back.")
 

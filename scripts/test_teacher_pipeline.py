@@ -8,6 +8,7 @@ from scripts import learn_teacher as learning
 from scripts import import_teacher_examples as importer
 from scripts import request_teacher as requester
 from scripts.teacher_validation import verify_arithmetic
+from scripts.evaluate_behavior import evaluate as behavior_eval
 
 class TeacherTests(unittest.TestCase):
     def test_gate_fails_for_forgetting_or_no_gain(self):
@@ -38,6 +39,21 @@ class TeacherTests(unittest.TestCase):
         self.assertFalse(verify_arithmetic("What is 2 + 3?", "6"))
         self.assertFalse(verify_arithmetic("Who are you?", "5"))
         self.assertIsNone(importer.convert({"approved":True,"source":"teacher","prompt":"What is 2 + 3?","answer":"6","verification":"exact-integer-v1"}))
+
+    def test_behavior_evaluation_never_sends_expected_answers(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            cases=root/"cases.jsonl"
+            cases.write_text(json.dumps({"category":"multi-turn","turns":["My name is Iris","What is my name?"],
+                                        "expected":[None,["Iris"]]})+"\n",encoding="utf-8")
+            def fake_run(args,**kwargs):
+                self.assertEqual(args[1:],["ask","My name is Iris","What is my name?"])
+                return SimpleNamespace(stdout=json.dumps({"answers":["Okay","Iris."]}))
+            with patch("scripts.evaluate_behavior.subprocess.run",side_effect=fake_run):
+                report=behavior_eval(root/"exe",root,cases)
+                self.assertEqual(report["accuracy"],1)
+                self.assertEqual(report["total"],1)
 
     def test_https_only(self):
         self.assertEqual(requester.endpoint_url("https://example.org/v1/chat/completions"),

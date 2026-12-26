@@ -44,5 +44,9 @@ fn trains_and_evaluates_real_neural_checkpoints() {
     let metric: serde_json::Value = serde_json::from_str(output.trim()).unwrap();
     assert_eq!(metric["examples"].as_u64(),Some(1));
     assert!(metric["response_nll"].as_f64().unwrap().is_finite());
+    let output = cli(&home,&["ask","Hi there!","Who are you?"],&[]);
+    let answers: serde_json::Value=serde_json::from_str(output.trim()).unwrap();
+    assert_eq!(answers["answers"].as_array().unwrap().len(),2);
+    assert!(!home.join("conversations/default.log").exists());
     let _ = fs::remove_dir_all(home);
 }

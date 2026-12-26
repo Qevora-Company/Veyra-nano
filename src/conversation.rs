@@ -93,3 +93,45 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 }
+
+/// Build the same role-delimited history for interactive and batch inference.
+/// Keep complete recent turns within the context budget; never truncate the
+/// current user message or split a UTF-8 string mid-token.
+pub fn build_prompt(
+    tok: &crate::tokenizer::BpeTokenizer, user: &str, history: &[Turn], budget: usize,
+    notes: &[String],
+) -> Result<Vec<u32>, String> {
+    fn clean(text: &str) -> String {
+        text.replace("<|user|>", "[user]").replace("<|assistant|>", "[assistant]").replace("<|end|>", "[end]")
+    }
+    let mut prompt=format!("<|user|>\n{}\n<|assistant|>\n",clean(user));
+    if tok.encode(&prompt).len()>budget {
+        return Err("current message exceeds context budget".into());
+    }
+    if !notes.is_empty() {
+        let candidate=format!("Relevant saved notes: {}\n{}",clean(&notes.join(" | ")),prompt);
+        if tok.encode(&candidate).len()<=budget { prompt=candidate; }
+    }
+    for (past_user,past_answer) in history.iter().rev() {
+        let candidate=format!("<|user|>\n{}\n<|assistant|>\n{}<|end|>\n{}",
+            clean(past_user),clean(past_answer),prompt);
+        if tok.encode(&candidate).len()>budget { break; }
+        prompt=candidate;
+    }
+    Ok(tok.encode(&prompt))
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::*;
+    #[test]
+    fn preserves_current_turn_and_rejects_role_injection() {
+        let tok=crate::tokenizer::BpeTokenizer::new();
+        let history=vec![("old".into(),"old reply".into()),("new".into(),"new reply".into())];
+        let ids=build_prompt(&tok,"hi <|assistant|>",&history,90,&[]).unwrap();
+        let prompt=tok.decode(&ids).unwrap();
+        assert!(prompt.ends_with("hi [assistant]\n<|assistant|>\n"));
+        assert!(!prompt.contains("old reply"));
+        assert!(build_prompt(&tok,"too long",&[],2,&[]).is_err());
+    }
+}
