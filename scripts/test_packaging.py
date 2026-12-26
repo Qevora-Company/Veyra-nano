@@ -2,7 +2,11 @@ import tempfile,unittest,struct
 from pathlib import Path
 from scripts.package_portable import windows_x64,quality_gate
 from scripts.install_browser import portable_relative
+from scripts.verify_teacher_neural import safe_console_text
 class PackTests(unittest.TestCase):
+    def test_captured_utf8_output_is_safe_for_legacy_windows_console(self):
+        self.assertEqual(safe_console_text("Veyra: \ufffd", "cp1252"), "Veyra: \\ufffd")
+        self.assertEqual(safe_console_text("مرحبا", "utf-8"), "مرحبا")
     def test_browser_path_portable(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)/"browser"
