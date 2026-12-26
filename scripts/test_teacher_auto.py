@@ -72,7 +72,7 @@ class AutoTests(unittest.TestCase):
                 new=json.loads(state.read_text())
                 self.assertEqual(new["active"],old["active"])
                 self.assertEqual(len(new["seen"]),160)
-                self.assertEqual(calls,[base,auto.state_dir(base)/old["active"]])
+                self.assertEqual(calls,[base.resolve(),auto.state_dir(base)/old["active"]])
                 self.assertIsNone(auto.cycle(exe,base,inbox,retention,behavior))
                 self.assertEqual((base/auto.CHECKPOINTS[1]).read_bytes(),b"original")
             behavior.write_text('{"category":"new","turns":["Different question"],"expected":[["answer"]]}\n',encoding="utf-8")
