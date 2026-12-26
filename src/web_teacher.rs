@@ -112,7 +112,7 @@ fn saved_prompts(path:&Path)->Result<HashSet<String>,Box<dyn std::error::Error>>
 }
 
 // Explicit line terminator preserves paragraphs and code blocks.
-fn read_answer(input:&mut impl BufRead)->io::Result<Option<String>>{
+fn read_block(input:&mut impl BufRead,limit:usize)->io::Result<Option<String>>{
     let mut answer=String::new();
     loop{
         let mut line=String::new();
@@ -123,10 +123,12 @@ fn read_answer(input:&mut impl BufRead)->io::Result<Option<String>>{
             "/skip"=>return Ok(Some(String::new())),
             _=>{}
         }
-        if answer.len()+line.len()>8000{return Err(io::Error::new(io::ErrorKind::InvalidData,"Teacher answer exceeds 8000 bytes"));}
+        if answer.len()+line.len()>limit{return Err(io::Error::new(io::ErrorKind::InvalidData,"Teacher answer exceeds input limit"));}
         answer.push_str(&line);
     }
 }
+
+fn read_answer(input:&mut impl BufRead)->io::Result<Option<String>>{read_block(input,8000)}
 
 fn collect(provider:Provider, prompts:Vec<Prompt>,output:&Path,input:&mut impl BufRead,display:&mut impl Write,auto_math:bool)->Result<usize,Box<dyn std::error::Error>>{
     let mut seen=saved_prompts(output)?;
@@ -168,13 +170,94 @@ fn collect(provider:Provider, prompts:Vec<Prompt>,output:&Path,input:&mut impl B
     Ok(count)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BatchAnswer { id:usize, answer:String }
+
+fn parse_batch(text:&str,size:usize)->Result<Vec<BatchAnswer>,Box<dyn std::error::Error>>{
+    let text=text.trim();
+    let json=if let Some(rest)=text.strip_prefix("```json"){
+        rest.trim().strip_suffix("```").ok_or("Incomplete JSON code fence")?.trim()
+    }else if let Some(rest)=text.strip_prefix("```"){
+        rest.trim().strip_suffix("```").ok_or("Incomplete JSON code fence")?.trim()
+    }else{text};
+    let mut answers:Vec<BatchAnswer>=serde_json::from_str(json)?;
+    if answers.len()!=size{return Err("Batch must contain one answer per requested ID".into());}
+    answers.sort_by_key(|a|a.id);
+    for (index,row) in answers.iter().enumerate(){
+        if row.id!=index+1||!safe_text(&row.answer,8000){return Err("Invalid or duplicate batch answer ID or answer".into());}
+    }
+    Ok(answers)
+}
+
+fn collect_batch(provider:Provider,prompts:Vec<Prompt>,output:&Path,input:&mut impl BufRead,display:&mut impl Write,auto_math:bool)->Result<usize,Box<dyn std::error::Error>>{
+    let seen=saved_prompts(output)?;
+    let remaining:Vec<_>=prompts.into_iter().filter(|row|!seen.contains(&normalize(&row.prompt))).collect();
+    if let Some(parent)=output.parent(){if !parent.as_os_str().is_empty(){fs::create_dir_all(parent)?;}}
+    let mut out=OpenOptions::new().create(true).append(true).open(output)?;
+    let mut count=0;
+    for rows in remaining.chunks(12){
+        let request:Vec<_>=rows.iter().enumerate().map(|(i,p)|serde_json::json!({"id":i+1,"question":p.prompt})).collect();
+        writeln!(display,"\nWebsite: {}\nCopy this entire request manually to the website:",provider.url())?;
+        writeln!(display,"Answer every question independently, naturally and accurately. For arithmetic questions requiring an exact integer return just that integer as a string. Return ONLY a JSON array of objects with integer id and string answer; do not add fields. Questions:")?;
+        writeln!(display,"{}\nPaste the JSON response. Type /done on its own line, /skip, or /quit.",serde_json::to_string(&request)?)?;
+        display.flush()?;
+        let Some(raw)=read_block(input,120_000)? else {break};
+        if raw.is_empty(){continue;}
+        let answers=match parse_batch(&raw,rows.len()){
+            Ok(answers)=>answers,
+            Err(e)=>{writeln!(display,"Batch rejected: {}. Rerun this command to retry unsaved questions.",crate::terminal::clean(&e.to_string()))?;continue;}
+        };
+        let mut deterministic=HashSet::new();
+        let mut reviewable=HashSet::new();
+        for (row,answer) in rows.iter().zip(answers.iter()){
+            writeln!(display,"\n[{}] {}\n{}",answer.id,crate::terminal::clean(&row.prompt),crate::terminal::clean(&answer.answer))?;
+            match arithmetic(&row.prompt){
+                Some(value) if answer.answer.trim()!=value.to_string()=>{writeln!(display,"Incorrect exact arithmetic: blocked.")?;},
+                Some(_) if auto_math=>{deterministic.insert(answer.id);writeln!(display,"Verified exact arithmetic.")?;},
+                _=>{reviewable.insert(answer.id);writeln!(display,"Independent review required.")?;}
+            }
+        }
+        write!(display,"Type APPROVE followed by reviewed IDs (e.g. APPROVE 1 3), or Enter to approve none: ")?;
+        display.flush()?;
+        let mut reply=String::new();
+        if input.read_line(&mut reply)?==0{break;}
+        let mut words=reply.split_whitespace();
+        let mut human=HashSet::new();
+        if words.next()==Some("APPROVE"){
+            for word in words{
+                let id=word.parse::<usize>().map_err(|_|"Invalid reviewed ID; no batch examples saved")?;
+                if !reviewable.contains(&id){return Err("Only reviewable IDs may be approved; no batch examples saved".into());}
+                human.insert(id);
+            }
+        }
+        for (row,answer) in rows.iter().zip(answers){
+            let (approved,verification)=if deterministic.contains(&answer.id){(true,"exact-integer-v1")}
+                else if human.contains(&answer.id){(true,"human-reviewed")}else{(false,"pending-review")};
+            let example=Example{prompt:row.prompt.clone(),answer:answer.answer,source:format!("website:{}",provider.name()),
+                category:row.category.clone(),approved,verification:verification.into(),website:provider.url().into()};
+            // Rejected or unreviewed answers are not marked as consumed:
+            // a later session may fetch a corrected answer for that question.
+            if approved{
+                serde_json::to_writer(&mut out,&example)?;
+                writeln!(out)?;
+                count+=1;
+            }
+        }
+        out.flush()?;
+        out.sync_data()?;
+        writeln!(display,"Saved approved examples; cumulative session total: {count}.")?;
+    }
+    Ok(count)
+}
+
 pub fn run(home:&Path,args:Vec<String>)->Result<(),Box<dyn std::error::Error>>{
-    if args.len()<3{return Err("Usage: teacher-web deepseek|qwen prompts.jsonl output.jsonl --allow-provider-training [--auto-verify-arithmetic] [--no-open]".into());}
+    if args.len()<3{return Err("Usage: teacher-web deepseek|qwen prompts.jsonl output.jsonl --allow-provider-training [--batch] [--auto-verify-arithmetic] [--no-open]".into());}
     let provider=Provider::parse(&args[0])?;
     let input=Path::new(&args[1]);
     let output=Path::new(&args[2]);
     let flags=&args[3..];
-    if flags.iter().any(|f|!matches!(f.as_str(),"--allow-provider-training"|"--auto-verify-arithmetic"|"--no-open")){return Err("Unknown teacher-web option".into());}
+    if flags.iter().any(|f|!matches!(f.as_str(),"--allow-provider-training"|"--auto-verify-arithmetic"|"--no-open"|"--batch")){return Err("Unknown teacher-web option".into());}
     if !flags.iter().any(|v|v=="--allow-provider-training"){return Err("Confirm your provider permits use of website outputs for training; pass --allow-provider-training only if permitted".into());}
     let canonical=input.canonicalize()?;
     if output.exists()&&output.canonicalize()?==canonical{return Err("Input and output must differ".into());}
@@ -182,7 +265,12 @@ pub fn run(home:&Path,args:Vec<String>)->Result<(),Box<dyn std::error::Error>>{
     if !flags.iter().any(|v|v=="--no-open"){
         if let Err(error)=open_provider(provider,home){eprintln!("Browser could not open: {error}. Open {} manually.",provider.url());}
     }
-    let count=collect(provider,prompts,output,&mut io::stdin().lock(),&mut io::stdout().lock(),flags.iter().any(|v|v=="--auto-verify-arithmetic"))?;
+    let auto_math=flags.iter().any(|v|v=="--auto-verify-arithmetic");
+    let count=if flags.iter().any(|v|v=="--batch"){
+        collect_batch(provider,prompts,output,&mut io::stdin().lock(),&mut io::stdout().lock(),auto_math)?
+    }else{
+        collect(provider,prompts,output,&mut io::stdin().lock(),&mut io::stdout().lock(),auto_math)?
+    };
     println!("Saved {count} website responses to {}. Only approved examples enter training.",output.display());
     Ok(())
 }
@@ -196,6 +284,25 @@ mod tests{
         assert_eq!(arithmetic("What is 3 + -5?"),Some(-2));
         assert_eq!(arithmetic("What is 20 / 4?"),None);
         assert_eq!(arithmetic("What is 10000000 + 1?"),None);
+    }
+    #[test]fn batch_ids_and_human_review(){
+        assert!(parse_batch(r#"[{"id":1,"answer":"A"},{"id":1,"answer":"B"}]"#,2).is_err());
+        assert!(parse_batch(r#"[{"id":1,"answer":"<|user|>"}]"#,1).is_err());
+        let root=std::env::temp_dir().join(format!("veyra-web-batch-{}",std::process::id()));
+        let _=fs::remove_dir_all(&root);
+        let out=root.join("teacher.jsonl");
+        let prompts=vec![Prompt{prompt:"What is 2 + 3?".into(),category:general()},
+                         Prompt{prompt:"Explain rainfall.".into(),category:general()},
+                         Prompt{prompt:"What is 5 + 4?".into(),category:general()}];
+        let mut input=io::Cursor::new(concat!(
+            r#"[{"id":3,"answer":"8"},{"id":2,"answer":"Water falls from clouds."},{"id":1,"answer":"5"}]"#,
+            "\n/done\nAPPROVE 2\n").as_bytes());
+        assert_eq!(collect_batch(Provider::DeepSeek,prompts,&out,&mut input,&mut Vec::new(),true).unwrap(),2);
+        let rows:Vec<Example>=fs::read_to_string(&out).unwrap().lines().map(|l|serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(rows[0].verification,"exact-integer-v1");
+        assert_eq!(rows[1].verification,"human-reviewed");
+        assert!(rows.iter().all(|r|r.approved));
+        let _=fs::remove_dir_all(root);
     }
     #[test]fn website_export_resume_and_approval(){
         let root=std::env::temp_dir().join(format!("veyra-web-teacher-{}",std::process::id()));

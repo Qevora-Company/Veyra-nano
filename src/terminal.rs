@@ -78,6 +78,7 @@ impl Terminal {
         println!("  [4] Website teacher (DeepSeek / Qwen)");
         println!("  [5] Training guide");
         println!("  [6] Test neural backend");
+        println!("  [7] Automatic learning from reviewed website data");
         println!("  [0] Exit\n");
     }
 
@@ -153,7 +154,7 @@ impl Terminal {
         println!("\nTraining instructions: {}", clean(&exe_dir.join("docs/nano-training.md").display().to_string()));
         println!("Trainer: scripts/train_local.py (Python 3.12 recommended)");
         println!("Run: python scripts/train_local.py --help");
-        println!("For website examples, select option 4. Training is a separate evaluated step.");
+        println!("For website examples, select option 4. Run teacher-auto to train automatically from reviewed exports.");
     }
 
     pub fn help(&self) {
@@ -165,6 +166,7 @@ impl Terminal {
         println!("  burn-check | gpu-check Validate selected runtime backend");
         println!("  teacher-web            Collect reviewed website examples");
         println!("  teacher-web-learn      Collect and evaluate a candidate checkpoint");
+        println!("  teacher-auto           Automatically learn from approved website exports");
         println!("  train-transformer      Pretrain language model weights");
         println!("  train-instructions     Supervised instruction tuning");
         println!("  train-preferences      Pairwise preference training");

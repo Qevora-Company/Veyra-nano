@@ -357,6 +357,31 @@ fn walk_corpus(
     Ok(scored)
 }
 
+/// Configurable microbatching increases device utilization without loading
+/// the corpus into memory. One optimizer update uses all tokens in the batch.
+pub fn pretraining_batch_size()->Result<usize,String>{
+    let batch=std::env::var("VEYRA_BATCH_SIZE").ok().map(|v|v.parse::<usize>())
+        .transpose().map_err(|_|"Invalid VEYRA_BATCH_SIZE")?.unwrap_or(1);
+    if !(1..=32).contains(&batch){return Err("VEYRA_BATCH_SIZE must be 1..=32".into());}
+    Ok(batch)
+}
+
+fn update_windows(model:&mut Option<VeyraNano>, optimizer:&mut ModuleOptimizer,
+    windows:&mut Vec<Vec<u32>>, device:&Device,lr:f64)->Result<(f64,usize),String>{
+    if windows.is_empty(){return Ok((0.0,0));}
+    let n=windows[0].len()-1;
+    if windows.iter().any(|w|w.len()!=n+1){return Err("Mixed sequence lengths in microbatch".into());}
+    let batch=windows.len();
+    let inputs=windows.iter().flat_map(|w|w[..n].iter().map(|v|*v as i64)).collect::<Vec<_>>();
+    let targets=windows.iter().flat_map(|w|w[1..].iter().map(|v|*v as i64)).collect::<Vec<_>>();
+    let input=Tensor::<2,Int>::from_data(TensorData::new(inputs,[batch,n]),device);
+    let target=Tensor::<2,Int>::from_data(TensorData::new(targets,[batch,n]),device);
+    let (updated,loss)=train_batch(model.take().ok_or("missing training model")?,optimizer,input,target,lr)?;
+    *model=Some(updated);
+    windows.clear();
+    Ok((loss as f64*(batch*n) as f64,batch*n))
+}
+
 pub fn train_token_file(
     model: VeyraNano, path: &std::path::Path, tok: &crate::tokenizer::BpeTokenizer,
     device: &Device, seq: usize, epochs: usize, lr: f64, checkpoint_base: &std::path::Path,
@@ -364,31 +389,54 @@ pub fn train_token_file(
     if seq < 2 || seq > model.max_sequence || epochs == 0 {
         return Err("invalid training sequence length or epochs".into());
     }
+    let batch_size=pretraining_batch_size()?;
     let mut model = Some(model);
     let mut optimizer = adamw_optimizer();
     let mut history = Vec::new();
     for epoch in 0..epochs {
+        let started=std::time::Instant::now();
         let mut total = 0.0f64;
         let mut steps = 0usize;
-        let count = walk_corpus(path, tok, seq, |window| {
-            let n = window.len() - 1;
-            let input = Tensor::<2, Int>::from_data(TensorData::new(window[..n].iter().map(|v| *v as i64).collect::<Vec<_>>(), [1,n]), device);
-            let target = Tensor::<2, Int>::from_data(TensorData::new(window[1..].iter().map(|v| *v as i64).collect::<Vec<_>>(), [1,n]), device);
-            let (updated, loss) = train_batch(model.take().ok_or("missing training model")?, &mut optimizer, input, target, lr)?;
-            model = Some(updated);
-            total += loss as f64 * n as f64;
-            steps += 1;
-            if steps == 1 || steps % 100 == 0 { eprintln!("epoch {}/{} | batch {} | loss {:.5}", epoch+1, epochs, steps, loss); }
-            Ok(())
-        })?;
-        let mean = (total / count as f64) as f32;
-        if !mean.is_finite() { return Err("non-finite epoch loss".into()); }
+        let mut trained_tokens=0usize;
+        let mut pending=Vec::<Vec<u32>>::with_capacity(batch_size);
+        {
+            let mut flush=|pending:&mut Vec<Vec<u32>>|->Result<(),String>{
+                if pending.is_empty(){return Ok(());}
+                let (weighted,n)=update_windows(&mut model,&mut optimizer,pending,device,lr)?;
+                total+=weighted;
+                trained_tokens+=n;
+                steps+=1;
+                if steps==1||steps%100==0{
+                    eprintln!("epoch {}/{} | update {} | tokens {} | loss {:.5} | {:.1} tokens/s",
+                        epoch+1,epochs,steps,trained_tokens,weighted/n as f64,
+                        trained_tokens as f64/started.elapsed().as_secs_f64().max(1e-6));
+                }
+                Ok(())
+            };
+            let count=walk_corpus(path,tok,seq,|window|{
+                // The final partial window has a different sequence length;
+                // flush the full microbatch instead of padding fake targets.
+                if pending.first().is_some_and(|w|w.len()!=window.len()){flush(&mut pending)?;}
+                pending.push(window.to_vec());
+                if pending.len()==batch_size{flush(&mut pending)?;}
+                Ok(())
+            })?;
+            flush(&mut pending)?;
+            drop(flush);
+            if trained_tokens!=count{return Err("Training token accounting mismatch".into());}
+        }
+        let mean=(total/trained_tokens as f64) as f32;
+        if !mean.is_finite(){return Err("non-finite epoch loss".into());}
         history.push(mean);
-        let trained = model.as_ref().ok_or("missing trained model")?;
-        trained.clone().save_file(checkpoint_base.with_extension(format!("epoch-{epoch}.bpk"))).map_err(|e| format!("model checkpoint: {e:?}"))?;
-        optimizer.to_record().save(checkpoint_base.with_extension(format!("optimizer-{epoch}"))).map_err(|e| format!("optimizer checkpoint: {e:?}"))?;
+        eprintln!("epoch {} complete | updates={} | trained_tokens={} | tokens_per_second={:.1}",
+            epoch+1,steps,trained_tokens,trained_tokens as f64/started.elapsed().as_secs_f64().max(1e-6));
+        let trained=model.as_ref().ok_or("missing trained model")?;
+        trained.clone().save_file(checkpoint_base.with_extension(format!("epoch-{epoch}.bpk"))).map_err(|e|format!("model checkpoint: {e:?}"))?;
+        optimizer.to_record().save(checkpoint_base.with_extension(format!("optimizer-{epoch}"))).map_err(|e|format!("optimizer checkpoint: {e:?}"))?;
+        // Save latest after each full epoch rather than only when all epochs
+        // finish. Resume currently starts that corpus again with fresh AdamW.
+        trained.clone().save_file(checkpoint_base.with_extension("latest.bpk")).map_err(|e|format!("latest checkpoint: {e:?}"))?;
     }
-    model.ok_or("missing trained model")?.save_file(checkpoint_base.with_extension("latest.bpk")).map_err(|e| format!("latest checkpoint: {e:?}"))?;
     Ok(history)
 }
 

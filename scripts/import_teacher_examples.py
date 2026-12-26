@@ -3,9 +3,9 @@ import argparse
 import json
 from pathlib import Path
 try:
-    from .teacher_validation import verify_arithmetic
+    from .teacher_validation import verify_arithmetic, arithmetic_answer
 except ImportError:
-    from teacher_validation import verify_arithmetic
+    from teacher_validation import verify_arithmetic, arithmetic_answer
 
 def convert(row):
     if row.get("approved") is not True:
@@ -14,12 +14,12 @@ def convert(row):
     if not isinstance(source, str) or not source.strip():
         raise ValueError("teacher provenance required")
     prompt, answer = row["prompt"].strip(), row["answer"].strip()
-    if row.get("verification")=="exact-integer-v1" and not verify_arithmetic(prompt,answer):
-        return None
     if not prompt or not answer:
         raise ValueError("empty example")
     if any(marker in text for text in (prompt, answer) for marker in ("<|user|>", "<|assistant|>", "<|end|>")):
         raise ValueError("reserved role marker")
+    if (row.get("verification")=="exact-integer-v1" or arithmetic_answer(prompt) is not None) and not verify_arithmetic(prompt,answer):
+        return None
     return {"messages":[{"role":"user","content":prompt},{"role":"assistant","content":answer}],
             "source":source,"category":row.get("category","general")}
 

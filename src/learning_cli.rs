@@ -43,7 +43,7 @@ pub fn web_then_learn(home:&Path,args:Vec<String>)->Result<(),Box<dyn std::error
     let mut i=4;
     while i<args.len(){
         match args[i].as_str(){
-          "--allow-provider-training"|"--auto-verify-arithmetic"|"--no-open"=>{collection.push(args[i].clone());i+=1;},
+          "--allow-provider-training"|"--auto-verify-arithmetic"|"--no-open"|"--batch"=>{collection.push(args[i].clone());i+=1;},
           "--retention"|"--replay"|"--behavior"|"--epochs"|"--lr"|"--max-retention-regression"=>{
              if i+1>=args.len(){return Err(format!("Missing value for {}",args[i]).into());}
              training.extend_from_slice(&args[i..i+2]);i+=2;
@@ -56,4 +56,70 @@ pub fn web_then_learn(home:&Path,args:Vec<String>)->Result<(),Box<dyn std::error
     if !home.join("models/nano.latest.bpk").is_file(){return Err("Train a base checkpoint before teacher learning. Use teacher-web to collect examples without a checkpoint.".into());}
     crate::web_teacher::run(home,collection)?;
     teacher(home,training)
+}
+
+/// The state directory is always a sibling of the portable data directory.
+/// Candidates are immutable and only a validated relative round can be active.
+fn teacher_dir(home:&Path)->Result<PathBuf,Box<dyn std::error::Error>>{
+    let home=home.canonicalize()?;
+    let mut name=home.file_name().ok_or("Model home must not be a filesystem root")?.to_os_string();
+    name.push("-teacher");
+    Ok(home.with_file_name(name))
+}
+
+fn hash_file(path:&Path)->Result<String,Box<dyn std::error::Error>>{
+    use sha2::{Digest,Sha256};
+    use std::io::Read;
+    let mut file=std::fs::File::open(path)?;
+    let mut sha=Sha256::new();
+    let mut buffer=[0u8;64*1024];
+    loop{
+        let n=file.read(&mut buffer)?;
+        if n==0{break;}
+        sha.update(&buffer[..n]);
+    }
+    Ok(format!("{:x}",sha.finalize()))
+}
+
+pub fn active_home(home:&Path)->Result<PathBuf,Box<dyn std::error::Error>>{
+    if std::env::var_os("VEYRA_BASE_ONLY").is_some(){return Ok(home.to_path_buf());}
+    let directory=teacher_dir(home)?;
+    let state_path=directory.join("state.json");
+    if !state_path.is_file(){return Ok(home.to_path_buf());}
+    if directory.is_symlink(){return Err("Invalid teacher state symlink".into());}
+    let state:serde_json::Value=serde_json::from_str(&std::fs::read_to_string(state_path)?)?;
+    if state["version"].as_u64()!=Some(1){return Err("Invalid automatic teacher state version".into());}
+    if state["active"].is_null(){return Ok(home.to_path_buf());}
+    let name=state["active"].as_str().ok_or("Invalid active teacher pointer")?;
+    if !name.starts_with("round-")||name.len()!=38||!name[6..].bytes().all(|b|b.is_ascii_hexdigit()){
+        return Err("Invalid active teacher checkpoint name".into());
+    }
+    let candidate=directory.join(name);
+    if candidate.is_symlink()||candidate.canonicalize()?.parent()!=Some(directory.canonicalize()?.as_path()){
+        return Err("Active checkpoint must remain inside the portable teacher directory".into());
+    }
+    // Ensure it still corresponds to this base, including tokenizer/config.
+    let hashes=state["identity"]["base_hashes"].as_object().ok_or("Missing automatic teacher baseline")?;
+    for rel in ["tokenizers/bpe.bin","models/nano-config.txt","models/nano.latest.bpk",
+                "models/instructions.latest.bpk","models/instructions-config.txt"]{
+        let path=home.join(rel);
+        match hashes.get(rel).and_then(|v|v.as_str()){
+            Some(expected) if path.is_file()&&hash_file(&path)?==expected=>{},
+            None if !path.exists()=>{},
+            _=>return Err("Base model changed; set VEYRA_BASE_ONLY=1 to chat with the base checkpoint".into())
+        }
+    }
+    let report:serde_json::Value=serde_json::from_str(&std::fs::read_to_string(candidate.join("teacher-evaluation.json"))?)?;
+    if report["accepted"].as_bool()!=Some(true)
+        || report["candidate_sha256"].as_str()!=Some(hash_file(&candidate.join("models/instructions.latest.bpk"))?.as_str()){
+        return Err("Accepted teacher checkpoint is missing or changed; set VEYRA_BASE_ONLY=1 to use original weights".into());
+    }
+    Ok(candidate)
+}
+
+pub fn automatic(home:&Path,args:Vec<String>)->Result<(),Box<dyn std::error::Error>>{
+    if args.is_empty()||!args.iter().any(|a|a=="--retention")||!args.iter().any(|a|a=="--behavior"){
+        return Err("Usage: teacher-auto inbox --retention heldout.tsv --behavior private.jsonl [--replay train.tsv] [--watch]".into());
+    }
+    run_script(home,"teacher_auto.py",&args)
 }

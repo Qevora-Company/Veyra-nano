@@ -269,3 +269,61 @@ If installation or platform dependencies fail, the normal installed browser
 and manually selected VEYRA_BROWSER_EXE remain available. No unattended
 website posting or extraction is performed. The installer requires network
 access and applicable distribution terms and has not been run in CI.
+
+## Continuous website teacher learning (no API)
+
+Veyra's Rust/Burn Transformer performs the actual forward pass, causal
+next-token training, backpropagation and AdamW updates. Python coordinates
+files and evaluation; the chat runtime does not look up a question/answer table.
+A smoke model is not suitable for conversation. Full language pretraining on
+diverse licensed text and multi-turn instruction tuning are prerequisites.
+Training from scratch is compute-intensive: use a GPU training machine when
+available, verify its driver/backend with burn-check, and measure tokens/s.
+
+Pretrain with `scripts/train_local.py` as documented above. For larger devices
+set `--batch-size 4 --backend wgpu` (adjust to actual memory and measurements).
+An AdamW update now uses a real microbatch of sequences; the terminal prints
+actual trained tokens and throughput. Each completed epoch saves a latest
+checkpoint; interrupted training can resume weights with a fresh optimizer,
+not an exact dataloader/optimizer resume. Do not mistake NLL for intelligence.
+
+DeepSeek's [Terms of Use](https://cdn.deepseek.com/policies/en-US/deepseek-terms-of-use.html)
+permit training other models using allowed outputs while restricting automated
+website extraction. Veyra therefore uses manual website interaction, not
+browser scraping, session interception, background clicking, or APIs.
+Use only prompts you have permission to share and independently verify answers.
+
+1. Launch `Veyra.exe`, choose 4, select DeepSeek, and supply your reviewed prompt
+   JSONL (at most 100 distinct prompts per session). The batch collector sends
+   up to 12 reviewed questions in one copy/paste request, verifies exact integer
+   arithmetic, and saves only accepted examples. The small shipped prompt file
+   is a workflow fixture; use a real approved training prompt collection.
+2. Use a separate held-out TSV and private generated-answer JSONL benchmark.
+   Neither must share training questions. Include reasoning, typo tolerance,
+   contextual turns and conversational questions.
+3. Choose 7 or use PowerShell (Python 3.11+ for orchestration):
+
+```powershell
+.\Veyra.exe teacher-auto .\veyra-data\datasets\teacher-inbox --retention .\heldout.tsv --behavior .\private-behavior.jsonl --watch
+```
+
+The watcher waits for at least 32 distinct reviewed responses by default,
+deduplicates across rounds, rejects contradictory/incorrect or overlapping
+examples, and trains a separate candidate using the last accepted weights.
+It requires improvement on new held-out teacher data, bounded retention loss,
+and no drop in any scored behavior category. Optional `--replay train.tsv`
+mixes previous approved training data. If a round fails its quality gate, the
+last accepted model remains active. Rejected batches are recorded, not blindly
+retrained forever. The original model and candidates stay under sibling
+portable directories; reopening chat loads the last accepted model, retaining
+the same conversation/memory storage. To use original weights instead:
+
+```powershell
+$env:VEYRA_BASE_ONLY = "1"
+.\Veyra.exe chat
+Remove-Item Env:VEYRA_BASE_ONLY
+```
+
+The watcher cannot create a capable base model from a few small teacher
+batches. No production weights or general conversation quality are claimed until
+large-corpus training and independently scored benchmarks actually pass.

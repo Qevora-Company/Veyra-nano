@@ -33,7 +33,7 @@ fn launcher(root:std::path::PathBuf,exe_dir:&std::path::Path)->Result<(),Box<dyn
      "2" if has_demo=>dispatch(vec!["chat".into()],demo.clone()),
      "3"=>dispatch(vec!["status".into()],root.clone()),
      "4"=>{
-       println!("Website teacher uses your browser, not an API. Copy prompts and paste reviewed answers.");
+       println!("Website teacher uses your browser, not an API. Copy a batch request and paste answers for review.");
        let Some(provider)=term.input("Provider (deepseek / qwen, Enter to cancel): ")? else {return Ok(())};
        if provider.is_empty(){continue;}
        if !matches!(provider.as_str(),"deepseek"|"qwen"){println!("Choose deepseek or qwen.");continue;}
@@ -43,11 +43,25 @@ fn launcher(root:std::path::PathBuf,exe_dir:&std::path::Path)->Result<(),Box<dyn
        let input=if path.is_empty(){prompts}else{std::path::PathBuf::from(path.trim_matches('"'))};
        let Some(consent)=term.input("Confirm provider permits using its responses for training. Type ALLOW: ")? else {return Ok(())};
        if consent!="ALLOW"{println!("Website session cancelled.");continue;}
-       let output=root.join("datasets").join(format!("{provider}-website.jsonl"));
-       dispatch(vec!["teacher-web".into(),provider,input.to_string_lossy().into_owned(),output.to_string_lossy().into_owned(),"--allow-provider-training".into()],root.clone())
+       let output=root.join("datasets").join("teacher-inbox").join(format!("{provider}-website.jsonl"));
+       dispatch(vec!["teacher-web".into(),provider,input.to_string_lossy().into_owned(),output.to_string_lossy().into_owned(),"--allow-provider-training".into(),"--batch".into(),"--auto-verify-arithmetic".into()],root.clone())
      },
      "5"=>{term.guide(exe_dir);Ok(())},
      "6"=>dispatch(vec!["burn-check".into()],root.clone()),
+     "7"=>{
+       if !root.join("models/nano.latest.bpk").is_file(){println!("Pretrain the local model on a real corpus first. See option 5.");continue;}
+       let Some(retention)=term.input("Independent held-out TSV path (Enter to cancel): ")? else {return Ok(())};
+       if retention.is_empty(){continue;}
+       let Some(behavior)=term.input("Independent behavior benchmark JSONL path (Enter to cancel): ")? else {return Ok(())};
+       if behavior.is_empty(){continue;}
+       let Some(watch)=term.input("Watch for future reviewed exports continuously? Type YES or Enter for one round: ")? else {return Ok(())};
+       let inbox=root.join("datasets/teacher-inbox");
+       let mut command=vec!["teacher-auto".into(),inbox.to_string_lossy().into_owned(),
+           "--retention".into(),retention.trim_matches('"').to_owned(),
+           "--behavior".into(),behavior.trim_matches('"').to_owned()];
+       if watch=="YES"{command.push("--watch".into());}
+       dispatch(command,root.clone())
+     },
      _=>{println!("Select one of the numbered options.");continue;}
    };
    if let Err(error)=result{eprintln!("Error: {}",terminal::clean(&error.to_string()));}
@@ -60,7 +74,12 @@ fn dispatch(args:Vec<String>,root:std::path::PathBuf)->Result<(),Box<dyn std::er
  match cmd.as_str(){
  "version"|"--version"=>{println!("Veyra Nano {} | Qevora | Rust local runtime",env!("CARGO_PKG_VERSION"));}
  "help"|"--help"|"-h"=>terminal::Terminal::new().help(),
- "status"|"doctor"=>terminal::Terminal::new().status(&storage.root),
+ "status"|"doctor"=>{
+   let term=terminal::Terminal::new();
+   term.status(&storage.root);
+   let selected=learning_cli::active_home(&storage.root)?;
+   if selected!=storage.root{println!("Accepted teacher checkpoint: {}",terminal::clean(&selected.display().to_string()));}
+ },
  "burn-check"|"gpu-check"=>{let (device,backend)=burn_runtime::select_device(true)?;if cmd=="gpu-check"&&backend=="Flex CPU"{return Err("Select VEYRA_BACKEND=intel or wgpu before gpu-check".into());}let started=std::time::Instant::now();let loss=burn_runtime::autodiff_smoke_test_on(&device)?;println!("Burn autodiff OK; backend={backend}; smoke loss={loss}; seconds={:.3}",started.elapsed().as_secs_f64());}
  "init"=>{let s=Storage::open(args.next().map(std::path::PathBuf::from).unwrap_or(storage.root))?;println!("Initialized {}",s.root.display());}
  "sample-corpus"=>{let dir=storage.root.join("datasets");std::fs::create_dir_all(&dir)?;let path=dir.join("corpus.txt");let sample=[
@@ -163,10 +182,11 @@ storage.root.join("models/instructions.latest.bpk")
  "instruction-prepare"=>{let input=std::path::PathBuf::from(args.next().ok_or("Usage: instruction-prepare pairs.tsv [output.txt]")?);let output=args.next().map(std::path::PathBuf::from).unwrap_or(storage.root.join("datasets/instructions.txt"));let count=veyra_nano::instruction::prepare_tsv(&input,&output)?;println!("Prepared {count} supervised prompt/response examples at {}.",output.display());println!("Next: tokenizer-train on the TRAIN split only, then train-transformer on the formatted instruction stream. This prepares SFT data; it does not itself tune or guarantee model quality.");}
  "tokenizer-train"=>{let input=args.next().ok_or("Usage: tokenizer-train corpus.txt [merge-count]")?;if storage.root.join("models/nano.latest.bpk").exists()||storage.root.join("models/instructions.latest.bpk").exists(){return Err("Refusing to change tokenizer for an existing checkpoint; choose a fresh VEYRA_HOME".into());}let budget=std::env::var("VEYRA_TOKENIZER_SAMPLE_BYTES").ok().map(|v|v.parse::<usize>()).transpose()?.unwrap_or(1024*1024);let docs=veyra_nano::tokenizer::sample_corpus(std::path::Path::new(&input),budget)?;println!("Tokenizer fit bytes: {}",docs.iter().map(|s|s.len()).sum::<usize>());let merges=args.next().unwrap_or("2000".into()).parse::<usize>()?;let tok=BpeTokenizer::train(&docs,merges,2);let dir=storage.root.join("tokenizers");std::fs::create_dir_all(&dir)?;tok.save(&dir.join("bpe.bin"))?;println!("Saved BPE tokenizer with {} tokens.",tok.vocab.len());}
  "tokenize"=>{let tok=BpeTokenizer::load(&storage.root.join("tokenizers/bpe.bin"))?;println!("{:?}",tok.encode(&args.collect::<Vec<_>>().join(" ")));},
- "train-transformer"=>{let train_path=std::path::PathBuf::from(args.next().ok_or("Usage: train-transformer train.txt [epochs] [sequence-length] [validation.txt]")?);let epochs=args.next().unwrap_or("1".into()).parse::<usize>()?;let seq=args.next().unwrap_or("64".into()).parse::<usize>()?;let validation_path=args.next();let tok=BpeTokenizer::load(&storage.root.join("tokenizers/bpe.bin"))?;let (device,backend)=burn_runtime::select_device(true)?;let config=NanoConfig::from_env(tok.vocab.len())?;let base=storage.root.join("models/nano");let resume=std::env::var_os("VEYRA_RESUME_WEIGHTS").is_some();let model=VeyraNano::new(config.clone(),&device)?;let model=if resume{let saved=std::fs::read_to_string(storage.root.join("models/nano-config.txt"))?;let expected=format!("{} {} {} {} {} {}",tok.vocab.len(),config.d_model,config.d_ff,config.n_heads,config.n_layers,config.max_sequence);if saved.trim()!=expected{return Err("Resume architecture differs from checkpoint".into());}model.try_load_file(base.with_extension("latest.bpk")).map_err(|e|format!("Resume checkpoint: {e:?}"))?}else{model};if resume{println!("Continuing from saved weights with a fresh optimizer");}println!("Starting Veyra Nano training: parameters={} corpus_bytes={} sequence={} epochs={} backend={backend}",model.parameter_count(),std::fs::metadata(&train_path)?.len(),seq,epochs);io::stdout().flush()?;let lr=std::env::var("VEYRA_PRETRAIN_LR").ok().map(|v|v.parse::<f64>()).transpose()?.unwrap_or(1e-4);let losses=train_token_file(model,&train_path,&tok,&device,seq,epochs,lr,&base)?;std::fs::write(storage.root.join("models/nano-config.txt"),format!("{} {} {} {} {} {}",tok.vocab.len(),config.d_model,config.d_ff,config.n_heads,config.n_layers,config.max_sequence))?;for (i,loss) in losses.iter().enumerate(){println!("epoch={} train_loss={:.5}",i+1,loss);}if let Some(validation_path)=validation_path{let (inference_device,_)=burn_runtime::select_device(false)?;let mut eval_config=config.clone();eval_config.dropout=0.0;let eval_model=VeyraNano::new(eval_config,&inference_device)?.try_load_file(base.with_extension("latest.bpk")).map_err(|e|format!("Validation checkpoint: {e:?}"))?;let val_loss=evaluate_token_file(&eval_model,std::path::Path::new(&validation_path),&tok,&inference_device,seq)?;println!("validation_loss={:.5} perplexity={:.5}",val_loss,val_loss.exp());}println!("Saved Burn checkpoints under {}",base.display());}
+ "train-transformer"=>{let train_path=std::path::PathBuf::from(args.next().ok_or("Usage: train-transformer train.txt [epochs] [sequence-length] [validation.txt]")?);let epochs=args.next().unwrap_or("1".into()).parse::<usize>()?;let seq=args.next().unwrap_or("64".into()).parse::<usize>()?;let validation_path=args.next();let tok=BpeTokenizer::load(&storage.root.join("tokenizers/bpe.bin"))?;let (device,backend)=burn_runtime::select_device(true)?;let config=NanoConfig::from_env(tok.vocab.len())?;let base=storage.root.join("models/nano");let resume=std::env::var_os("VEYRA_RESUME_WEIGHTS").is_some();if !resume&&base.with_extension("latest.bpk").is_file(){return Err("A base checkpoint already exists. Choose a fresh VEYRA_HOME or set VEYRA_RESUME_WEIGHTS=1 to continue training.".into());}let model=VeyraNano::new(config.clone(),&device)?;let model=if resume{let saved=std::fs::read_to_string(storage.root.join("models/nano-config.txt"))?;let expected=format!("{} {} {} {} {} {}",tok.vocab.len(),config.d_model,config.d_ff,config.n_heads,config.n_layers,config.max_sequence);if saved.trim()!=expected{return Err("Resume architecture differs from checkpoint".into());}model.try_load_file(base.with_extension("latest.bpk")).map_err(|e|format!("Resume checkpoint: {e:?}"))?}else{model};if resume{println!("Continuing from saved weights with a fresh optimizer");}println!("Starting Veyra Nano training: parameters={} corpus_bytes={} sequence={} epochs={} backend={backend}",model.parameter_count(),std::fs::metadata(&train_path)?.len(),seq,epochs);io::stdout().flush()?;let lr=std::env::var("VEYRA_PRETRAIN_LR").ok().map(|v|v.parse::<f64>()).transpose()?.unwrap_or(1e-4);println!("Pretraining microbatch size: {}",veyra_nano::transformer::pretraining_batch_size()?);std::fs::write(storage.root.join("models/nano-config.txt"),format!("{} {} {} {} {} {}",tok.vocab.len(),config.d_model,config.d_ff,config.n_heads,config.n_layers,config.max_sequence))?;let losses=train_token_file(model,&train_path,&tok,&device,seq,epochs,lr,&base)?;for (i,loss) in losses.iter().enumerate(){println!("epoch={} train_loss={:.5}",i+1,loss);}if let Some(validation_path)=validation_path{let (inference_device,_)=burn_runtime::select_device(false)?;let mut eval_config=config.clone();eval_config.dropout=0.0;let eval_model=VeyraNano::new(eval_config,&inference_device)?.try_load_file(base.with_extension("latest.bpk")).map_err(|e|format!("Validation checkpoint: {e:?}"))?;let val_loss=evaluate_token_file(&eval_model,std::path::Path::new(&validation_path),&tok,&inference_device,seq)?;println!("validation_loss={:.5} perplexity={:.5}",val_loss,val_loss.exp());}println!("Saved Burn checkpoints under {}",base.display());}
 
  "research-import"=>{let input=args.next().ok_or("Usage: research-import approved.jsonl")?;println!("Imported {} cited research entries",knowledge::import(&storage.root,std::path::Path::new(&input))?);}
  "teacher-web"=>{web_teacher::run(&storage.root,args.collect())?;}
+ "teacher-auto"=>{learning_cli::automatic(&storage.root,args.collect())?;}
  "teacher-web-learn"=>{learning_cli::web_then_learn(&storage.root,args.collect())?;}
  "learn-teacher"=>{learning_cli::teacher(&storage.root,args.collect())?;}
  "learn-preferences"=>{learning_cli::preferences(&storage.root,args.collect())?;}
@@ -176,10 +196,11 @@ storage.root.join("models/instructions.latest.bpk")
 
  "tool"=>{let request=args.collect::<Vec<_>>().join(" ");println!("{}",local_tools::execute(&storage.root,&request)?);}
  "ask"=>{
-   let tuned=storage.root.join("models/instructions.latest.bpk");
-   let (checkpoint,config_path)=if tuned.exists(){(tuned,storage.root.join("models/instructions-config.txt"))}else{(storage.root.join("models/nano.latest.bpk"),storage.root.join("models/nano-config.txt"))};
+   let model_home=learning_cli::active_home(&storage.root)?;
+   let tuned=model_home.join("models/instructions.latest.bpk");
+   let (checkpoint,config_path)=if tuned.exists(){(tuned,model_home.join("models/instructions-config.txt"))}else{(model_home.join("models/nano.latest.bpk"),model_home.join("models/nano-config.txt"))};
    if !checkpoint.is_file(){return Err(format!("No trained model checkpoint found at {}. Veyra cannot chat until real weights are trained and installed.",checkpoint.display()).into());}
-   let tokenizer_path=storage.root.join("tokenizers/bpe.bin");
+   let tokenizer_path=model_home.join("tokenizers/bpe.bin");
    if !tokenizer_path.is_file(){return Err(format!("Tokenizer is missing: {}",tokenizer_path.display()).into());}
    let (device,_backend)=burn_runtime::select_device(false)?;
    let tok=BpeTokenizer::load(&tokenizer_path)?;
@@ -210,10 +231,11 @@ storage.root.join("models/instructions.latest.bpk")
  }
  "chat"=>{
    use burn::module::Module;
-   let tuned=storage.root.join("models/instructions.latest.bpk");
-   let (checkpoint,config_path)=if tuned.exists(){(tuned,storage.root.join("models/instructions-config.txt"))}else{(storage.root.join("models/nano.latest.bpk"),storage.root.join("models/nano-config.txt"))};
+   let model_home=learning_cli::active_home(&storage.root)?;
+   let tuned=model_home.join("models/instructions.latest.bpk");
+   let (checkpoint,config_path)=if tuned.exists(){(tuned,model_home.join("models/instructions-config.txt"))}else{(model_home.join("models/nano.latest.bpk"),model_home.join("models/nano-config.txt"))};
    if !checkpoint.is_file(){return Err(format!("No trained model checkpoint found at {}. Veyra cannot chat until real weights are trained and installed.",checkpoint.display()).into());}
-   let tokenizer_path=storage.root.join("tokenizers/bpe.bin");
+   let tokenizer_path=model_home.join("tokenizers/bpe.bin");
    if !tokenizer_path.is_file(){return Err(format!("Tokenizer is missing: {}",tokenizer_path.display()).into());}
    let (device,backend)=burn_runtime::select_device(false)?;
    let tok=BpeTokenizer::load(&tokenizer_path)?;
@@ -229,7 +251,8 @@ storage.root.join("models/instructions.latest.bpk")
    let history_path=storage.root.join("conversations/default.log");
    let mut history=veyra_nano::conversation::load(&history_path)?;
    let term=terminal::Terminal::new();
-   term.chat_header(&storage.root,&backend,&checkpoint,context_limit,history.len());
+   term.chat_header(&model_home,&backend,&checkpoint,context_limit,history.len());
+   if model_home!=storage.root{println!("Using accepted teacher checkpoint. Original model remains available with VEYRA_BASE_ONLY=1.");}
    let voice_args:Vec<String>=args.collect();
    if voice_args.iter().any(|a|a!="--voice"){return Err("Usage: chat [--voice]".into());}
    let mut voice_enabled=voice_args.iter().any(|a|a=="--voice");
@@ -331,6 +354,6 @@ storage.root.join("models/instructions.latest.bpk")
      history.push((user,answer));
    }
  }
- _=>return Err("Unknown command. Commands: research-import, teacher-web, teacher-web-learn, learn-teacher, learn-preferences, tool, ask, chat, status, burn-check, gpu-check, train-transformer, train-instructions, train-preferences, eval-preferences, instruction-prepare, init, sample-corpus, tokenize, prepare, tokenizer-train, eval-instructions, remember, recall".into()),
+ _=>return Err("Unknown command. Commands: research-import, teacher-web, teacher-auto, teacher-web-learn, learn-teacher, learn-preferences, tool, ask, chat, status, burn-check, gpu-check, train-transformer, train-instructions, train-preferences, eval-preferences, instruction-prepare, init, sample-corpus, tokenize, prepare, tokenizer-train, eval-instructions, remember, recall".into()),
  } Ok(())
 }

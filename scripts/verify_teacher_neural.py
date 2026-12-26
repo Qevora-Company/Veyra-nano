@@ -10,9 +10,11 @@ from pathlib import Path
 try:
     from .learn_teacher import learn, digest
     from .package_portable import windows_x64, checksums
+    from .teacher_auto import cycle, state_dir
 except ImportError:
     from learn_teacher import learn, digest
     from package_portable import windows_x64, checksums
+    from teacher_auto import cycle, state_dir
 
 def safe_console_text(value, encoding=None):
     """Make captured UTF-8 child output printable on legacy Windows consoles."""
@@ -64,6 +66,26 @@ def smoke(exe, export=None):
         assert report["candidate"]["retention"]["examples"]>0
         print(json.dumps(report,indent=2))
         print("Real teacher neural update, held-out evaluation and isolation verified; tiny fixture only.")
+        # CI-only synthetic website export; no website access or scraping.
+        inbox=root/"reviewed-inbox";inbox.mkdir()
+        batch=inbox/"fixture.jsonl"
+        batch.write_text("".join(json.dumps(dict(row,source="website:deepseek"))+"\n" for row in rows),encoding="utf-8")
+        benchmark=root/"behavior.jsonl"
+        benchmark.write_text(json.dumps({"category":"conversation","turns":["What flies in the sky?"],
+            "expected":[["Birds"] ]})+"\n",encoding="utf-8")
+        accepted=cycle(exe,home,inbox,retention,benchmark,min_new=16,epochs=1,lr=0.001)
+        assert isinstance(accepted,bool)
+        state=json.loads((state_dir(home)/"state.json").read_text(encoding="utf-8"))
+        assert len(state["seen"])==30 and bool(state["active"])==accepted
+        assert digest(checkpoint)==before
+        assert cycle(exe,home,inbox,retention,benchmark,min_new=16,epochs=1,lr=0.001) is None
+        if accepted:
+            status=subprocess.run([str(exe),"status"],env=env,check=True,capture_output=True,text=True,encoding="utf-8")
+            assert "Accepted teacher checkpoint:" in status.stdout
+            out=subprocess.run([str(exe),"ask","What flies in the sky?"],env=env,check=True,capture_output=True,text=True,encoding="utf-8")
+            assert len(json.loads(out.stdout)["answers"])==1
+        print("Real automatic teacher cycle, deduplication, checkpoint selection and rollback gate verified.")
+
         if export is not None:
             # This is intentionally not a production model; keep smoke weights
             # outside the default veyra-data so nobody mistakes them for a release.

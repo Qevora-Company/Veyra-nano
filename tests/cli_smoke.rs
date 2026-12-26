@@ -24,9 +24,10 @@ fn trains_and_evaluates_real_neural_checkpoints() {
     fs::write(&heldout, "What is 3+5?\t8\n").unwrap();
     cli(&home, &["tokenizer-train", train.to_str().unwrap(), "16"], &[]);
     let small = [("VEYRA_WIDTH","16"),("VEYRA_FF","32"),("VEYRA_HEADS","4"),
-        ("VEYRA_LAYERS","1"),("VEYRA_CONTEXT","128"),("VEYRA_DROPOUT","0")];
+        ("VEYRA_LAYERS","1"),("VEYRA_CONTEXT","128"),("VEYRA_DROPOUT","0"),("VEYRA_BATCH_SIZE","3")];
     let output = cli(&home, &["train-transformer",train.to_str().unwrap(),"1","16",val.to_str().unwrap()], &small);
     assert!(output.contains("validation_loss="));
+    assert!(output.contains("Pretraining microbatch size: 3"));
     let base = home.join("models/nano.latest.bpk");
     let base_bytes = fs::read(&base).unwrap();
     assert!(!base_bytes.is_empty());

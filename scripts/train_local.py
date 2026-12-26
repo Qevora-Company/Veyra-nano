@@ -41,7 +41,7 @@ def run(args):
     exe,home,corpus,manifest,conversations,benchmark=[p.resolve() for p in (args.exe,args.home,args.corpus,args.license_manifest,args.conversations,args.benchmark)]
     if home.exists():raise FileExistsError("Select a fresh VEYRA_HOME; this driver never overwrites existing models")
     if home in corpus.parents or corpus in home.parents or home==corpus:raise ValueError("Corpus and output must be separate")
-    if args.epochs<1 or args.sft_epochs<1 or args.sequence<2 or args.merges<0:raise ValueError("Invalid training dimensions")
+    if args.epochs<1 or args.sft_epochs<1 or args.sequence<2 or args.merges<0 or not 1<=args.batch_size<=32:raise ValueError("Invalid training dimensions")
     sources=licensed_files(corpus,manifest)
     scripts=Path(__file__).resolve().parent
     home.mkdir(parents=True)
@@ -58,7 +58,7 @@ def run(args):
         for message in json.loads(line)["messages"]:
             if message["role"]=="user" and prompt_key(message["content"]) in questions:
                 raise ValueError("Behavior benchmark overlaps instruction data")
-    env=dict(os.environ,VEYRA_HOME=str(home),VEYRA_BACKEND=args.backend,VEYRA_PROFILE=args.profile)
+    env=dict(os.environ,VEYRA_HOME=str(home),VEYRA_BACKEND=args.backend,VEYRA_PROFILE=args.profile,VEYRA_BATCH_SIZE=str(args.batch_size))
     env.pop("VEYRA_RESUME_WEIGHTS",None)
     env.pop("VEYRA_RESUME_INSTRUCTIONS",None)
     for key in ("VEYRA_WIDTH","VEYRA_FF","VEYRA_HEADS","VEYRA_LAYERS","VEYRA_CONTEXT","VEYRA_DROPOUT"):
@@ -84,7 +84,7 @@ def run(args):
     report={"sources":sources,"corpus_split":json.loads((prepared/"manifest.json").read_text(encoding="utf-8")),
             "conversation_sha256":sha(conversations),"benchmark_sha256":sha(benchmark),
             "base_instruction_nll":before,"tuned_instruction_nll":after,"behavior":behavior,
-            "profile":args.profile,"backend":args.backend,
+            "profile":args.profile,"backend":args.backend,"batch_size":args.batch_size,
             "weights_sha256":sha(home/"models/instructions.latest.bpk"),
             "note":"Exact-match evaluation is limited; no claim of release readiness."}
     (home/"training-report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
@@ -101,6 +101,7 @@ def main():
     p.add_argument("--sft-epochs",type=int,default=1)
     p.add_argument("--sft-lr",type=float,default=0.0001)
     p.add_argument("--sequence",type=int,default=128)
+    p.add_argument("--batch-size",type=int,default=1,help="Microbatch sequences per AdamW update (1–32; increase only if RAM/VRAM permits)")
     p.add_argument("--context",type=int)
     p.add_argument("--merges",type=int,default=2000)
     p.add_argument("--tokenizer-bytes",type=int,default=1048576)

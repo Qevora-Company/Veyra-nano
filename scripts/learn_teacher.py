@@ -136,7 +136,15 @@ def learn(exe, home, teacher, candidate, retention, epochs=1, lr=0.00005,
         behavior_report=None
         if behavior_path is not None:
             behavior_after=behavioral_eval(exe,work,behavior_path)
-            kept=kept and behavior_after["accuracy"]>=behavior_before["accuracy"]
+            # Never hide degradation in reasoning, spelling or context behind
+            # improvements on unrelated questions.
+            categories_before=behavior_before["categories"]
+            categories_after=behavior_after["categories"]
+            category_gate=(categories_before.keys()==categories_after.keys() and
+                all(categories_after[k]["total"]==v["total"] and
+                    categories_after[k]["correct"]>=v["correct"]
+                    for k,v in categories_before.items()))
+            kept=kept and behavior_after["accuracy"]>=behavior_before["accuracy"] and category_gate
             behavior_report={"before":behavior_before,"after":behavior_after,"sha256":digest(behavior_path)}
         if {rel: digest(home/rel) for rel in CHECKPOINTS if (home/rel).is_file()} != initial:
             raise RuntimeError("Live checkpoint changed while candidate trained; rerun from the new baseline")
