@@ -22,6 +22,46 @@ def safe_console_text(value, encoding=None):
     return str(value).encode(encoding, errors="backslashreplace").decode(encoding)
 
 
+def verify_api(exe,env):
+    import socket
+    import time
+    import urllib.request
+    import urllib.error
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1",0))
+        port=sock.getsockname()[1]
+    key="ci-test-key-unique-0001"
+    server=subprocess.Popen([str(exe),"serve",str(port)],
+                            env=dict(env,VEYRA_API_KEY=key),stdout=subprocess.DEVNULL)
+    base=f"http://127.0.0.1:{port}"
+    def req(route,body=None,authorized=True):
+        headers={"Authorization":f"Bearer {key}"} if authorized else {}
+        if body is not None:headers["Content-Type"]="application/json"
+        with urllib.request.urlopen(urllib.request.Request(base+route,
+              data=json.dumps(body).encode() if body is not None else None,headers=headers),timeout=20) as r:
+            return json.load(r)
+    try:
+        for _ in range(100):
+            if server.poll() is not None:raise RuntimeError("Local API failed to start")
+            try:
+                assert req("/health")["status"]=="ready"
+                break
+            except (OSError,urllib.error.URLError):time.sleep(0.1)
+        else:raise RuntimeError("Local API startup timeout")
+        try:
+            req("/health",authorized=False)
+            raise AssertionError("Unauthenticated request was accepted")
+        except urllib.error.HTTPError as e:assert e.code==401
+        result=req("/v1/chat/completions",{"model":"veyra-nano","messages":[
+            {"role":"system","content":"Be brief."},{"role":"user","content":"Rain?"}],"max_tokens":4})
+        assert result["usage"]["completion_tokens"]>0
+        assert isinstance(result["choices"][0]["message"]["content"],str)
+        assert req("/v1/models")["data"][0]["id"]=="veyra-nano"
+        print("Authenticated local neural API verified")
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+
 def smoke(exe, export=None):
     exe=exe.resolve()
     # Fix compute size to exercise checkpoint/training paths even on CI CPUs.
@@ -41,6 +81,7 @@ def smoke(exe, export=None):
         for args in (["tokenizer-train",str(corpus),"16"],
                      ["train-transformer",str(corpus),"1","16",str(val)]):
             subprocess.run([str(exe),*args],env=env,check=True)
+        verify_api(exe,env)
         teacher=root/"teacher.jsonl"
         rows=[{"prompt":f"What is {i} + 2?","answer":str(i+2),"approved":True,
                "verification":"exact-integer-v1","source":"CI deterministic test fixture"}

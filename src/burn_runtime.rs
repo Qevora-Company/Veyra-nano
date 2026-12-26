@@ -5,11 +5,17 @@ fn configured_device(choice: &str, index: usize) -> Result<(Device, String), Str
     if choice == "cpu" || choice == "flex" {
         return Ok((Device::flex(), "Flex CPU".into()));
     }
+    if choice == "cuda" {
+        #[cfg(feature = "cuda")]
+        { return Ok((Device::cuda(index), format!("CUDA GPU {index}"))); }
+        #[cfg(not(feature = "cuda"))]
+        { return Err("CUDA support requires cargo build --features cuda; use the CPU/WGPU portable build otherwise".into()); }
+    }
     let kind = match choice {
         "wgpu" => DeviceKind::DefaultDevice,
         "intel" | "integrated" => DeviceKind::IntegratedGpu(index),
         "discrete" | "intel-discrete" => DeviceKind::DiscreteGpu(index),
-        _ => return Err("VEYRA_BACKEND must be cpu, wgpu, integrated, discrete, intel or intel-discrete".into()),
+        _ => return Err("VEYRA_BACKEND must be cpu, wgpu, integrated, discrete, intel, intel-discrete or cuda".into()),
     };
     // Explicit initialization returns adapter failures rather than silently
     // substituting a random backend. The user can opt back into Flex.

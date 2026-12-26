@@ -5,7 +5,15 @@ import json
 from pathlib import Path
 
 def examples(messages):
-    if not isinstance(messages, list) or len(messages) < 2 or len(messages) % 2:
+    if not isinstance(messages, list):
+        raise ValueError("expected messages list")
+    system = ""
+    if messages and messages[0].get("role") == "system":
+        system = messages[0]["content"].strip()
+        if not system or any(m in system for m in ("<|system|>", "<|user|>", "<|assistant|>", "<|end|>")):
+            raise ValueError("invalid system message")
+        messages = messages[1:]
+    if len(messages) < 2 or len(messages) % 2:
         raise ValueError("expected complete alternating user/assistant turns")
     history = []
     for i in range(0, len(messages), 2):
@@ -15,9 +23,9 @@ def examples(messages):
         user, answer = u["content"].strip(), a["content"].strip()
         if not user or not answer:
             raise ValueError("empty message")
-        if any(marker in x for x in (user, answer) for marker in ("<|user|>", "<|assistant|>", "<|end|>")):
+        if any(marker in x for x in (user, answer) for marker in ("<|user|>", "<|assistant|>", "<|end|>", "<|system|>")):
             raise ValueError("reserved role marker in message")
-        prompt = "".join(history) + user
+        prompt = (f"<|system|>\n{system}<|end|>\n<|user|>\n" if system else "") + "".join(history) + user
         # Existing Rust TSV trainer expands escaped newlines in prompts.
         # Flatten response whitespace because its TSV format is single-line.
         yield prompt.replace("\t", " ").replace("\r", "").replace("\n", "\\n") + "\t" + " ".join(answer.split())
@@ -42,7 +50,7 @@ def main():
                 messages = json.loads(line)["messages"]
                 rows = list(examples(messages))
                 # Group conversations sharing the same opening prompt.
-                key = " ".join(messages[0]["content"].casefold().split())
+                key = " ".join(next(m["content"] for m in messages if m["role"] == "user").casefold().split())
                 digest = hashlib.sha256(key.encode()).digest()
                 fingerprint = hashlib.sha256("\n".join(rows).encode()).digest()
                 if fingerprint in seen:

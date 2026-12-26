@@ -1,0 +1,22 @@
+[
+  {
+    "repo": "HuggingFaceFW/fineweb-edu",
+    "config": "sample-10BT",
+    "split": "train",
+    "text_field": "text",
+    "revision": "main",
+    "license": "ODC-BY 1.0 (database); underlying content rights require review",
+    "source": "https://huggingface.co/datasets/HuggingFaceFW/fineweb-edu",
+    "training_permitted": false
+  },
+  {
+    "repo": "HuggingFaceTB/smollm-corpus",
+    "config": "cosmopedia-v2",
+    "split": "train",
+    "text_field": "text",
+    "revision": "main",
+    "license": "ODC-BY 1.0; review dataset terms and intended use",
+    "source": "https://huggingface.co/datasets/HuggingFaceTB/smollm-corpus",
+    "training_permitted": false
+  }
+]

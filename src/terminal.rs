@@ -162,6 +162,9 @@ impl Terminal {
         println!("  menu                   Interactive launcher");
         println!("  chat [--voice]         Local neural conversation");
         println!("  ask \"message\" [...]    JSON output for automated evaluations");
+        println!("  serve [port]            Authenticated local neural chat API");
+        println!("  image --help            Optional local Diffusers image generator");
+        println!("  VEYRA_SYSTEM_PROMPT      Optional system instruction for chat/ask/API");
         println!("  status | doctor        Inspect local files and configuration");
         println!("  burn-check | gpu-check Validate selected runtime backend");
         println!("  teacher-web            Collect reviewed website examples");

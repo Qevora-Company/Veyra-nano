@@ -82,3 +82,7 @@ Use `Veyra.exe teacher-web deepseek examples/website-teacher-prompts.jsonl teach
 A production release requires passing causal-mask and gradient tests, tiny-corpus overfit and checkpoint reload tests, meaningful pretraining, held-out evaluations, a documented model card, portable-path tests, and successful Windows EXE launch tests.
 
 Model-generated code must never execute directly on the host. Any future coding execution feature must use a restricted sandbox without secrets or unrestricted network/filesystem access.
+
+## Kaggle GPU training and local API
+
+See [Kaggle training notebook](notebooks/veyra-nano-kaggle.ipynb) and [training, API and optional diffusion image guide](docs/kaggle-training.md). Large-scale pretrained weights are not included in development builds.

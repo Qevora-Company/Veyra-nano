@@ -101,11 +101,22 @@ pub fn build_prompt(
     tok: &crate::tokenizer::BpeTokenizer, user: &str, history: &[Turn], budget: usize,
     notes: &[String],
 ) -> Result<Vec<u32>, String> {
+    build_prompt_with_system(tok,user,history,budget,notes,"")
+}
+
+/// A caller-supplied system instruction stays at the front of the prompt,
+/// before any optional history. It is model input, not a security boundary.
+pub fn build_prompt_with_system(
+    tok: &crate::tokenizer::BpeTokenizer, user: &str, history: &[Turn], budget: usize,
+    notes: &[String], system: &str,
+) -> Result<Vec<u32>, String> {
     fn clean(text: &str) -> String {
-        text.replace("<|user|>", "[user]").replace("<|assistant|>", "[assistant]").replace("<|end|>", "[end]")
+        text.replace("<|user|>", "[user]").replace("<|assistant|>", "[assistant]").replace("<|end|>", "[end]").replace("<|system|>", "[system]")
     }
     let mut prompt=format!("<|user|>\n{}\n<|assistant|>\n",clean(user));
-    if tok.encode(&prompt).len()>budget {
+    let prefix=if system.trim().is_empty(){String::new()}else{format!("<|system|>\n{}<|end|>\n",clean(system.trim()))};
+    let fits=|candidate:&str| tok.encode(&format!("{prefix}{candidate}")).len()<=budget;
+    if !fits(&prompt) {
         return Err("current message exceeds context budget".into());
     }
     if !notes.is_empty() {
@@ -114,16 +125,16 @@ pub fn build_prompt(
         for note in notes {
             included.push(clean(note));
             let candidate=format!("Relevant saved notes: {}\n{}",included.join(" | "),current);
-            if tok.encode(&candidate).len()<=budget {prompt=candidate;}else{included.pop();}
+            if fits(&candidate) {prompt=candidate;}else{included.pop();}
         }
     }
     for (past_user,past_answer) in history.iter().rev() {
         let candidate=format!("<|user|>\n{}\n<|assistant|>\n{}<|end|>\n{}",
             clean(past_user),clean(past_answer),prompt);
-        if tok.encode(&candidate).len()>budget { break; }
+        if !fits(&candidate) { break; }
         prompt=candidate;
     }
-    Ok(tok.encode(&prompt))
+    Ok(tok.encode(&format!("{prefix}{prompt}")))
 }
 
 #[cfg(test)]

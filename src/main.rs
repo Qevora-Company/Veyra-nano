@@ -5,6 +5,7 @@ mod voice;
 mod learning_cli;
 mod knowledge;
 mod terminal;
+mod local_api;
 use veyra_nano::burn_runtime;
 use burn::prelude::*;
 use veyra_nano::transformer::{NanoConfig,VeyraNano,train_token_file,evaluate_token_file,train_sft_example,adamw_optimizer};
@@ -195,6 +196,16 @@ storage.root.join("models/instructions.latest.bpk")
 
 
  "tool"=>{let request=args.collect::<Vec<_>>().join(" ");println!("{}",local_tools::execute(&storage.root,&request)?);}
+ "image"=>{
+   let exe=std::env::current_exe()?;
+   let script=std::env::var_os("VEYRA_SCRIPTS_DIR").map(std::path::PathBuf::from)
+       .unwrap_or_else(||exe.parent().unwrap_or(std::path::Path::new(".")).join("scripts")).join("generate_image.py");
+   if !script.is_file(){return Err("Image script missing; set VEYRA_SCRIPTS_DIR to the packaged scripts folder".into());}
+   let python=std::env::var_os("VEYRA_PYTHON").unwrap_or_else(||if cfg!(windows){"python".into()}else{"python3".into()});
+   let status=std::process::Command::new(python).arg(script).args(args).status()?;
+   if !status.success(){return Err("Optional diffusion image generation failed".into());}
+ }
+ "serve"=>{let port=args.next().unwrap_or("8765".into()).parse::<u16>()?;if args.next().is_some(){return Err("Usage: serve [port]".into());}local_api::serve(&storage.root,port)?;}
  "ask"=>{
    let model_home=learning_cli::active_home(&storage.root)?;
    let tuned=model_home.join("models/instructions.latest.bpk");
@@ -216,14 +227,14 @@ storage.root.join("models/instructions.latest.bpk")
    if questions.is_empty()||questions.iter().any(|q|q.trim().is_empty()){return Err("Usage: ask \"first turn\" [\"follow-up turn\"]".into());}
    let reserve=(context_limit/4).clamp(1,96);
    let budget=context_limit.saturating_sub(reserve);
-   let stops=vec![tok.encode("<|end|>"),tok.encode("<|user|>"),tok.encode("<|assistant|>")];
+   let stops=vec![tok.encode("<|end|>"),tok.encode("<|user|>"),tok.encode("<|assistant|>"),tok.encode("<|system|>")];
    let mut history=Vec::new();
    let mut answers=Vec::new();
    for user in questions {
-      let ids=veyra_nano::conversation::build_prompt(&tok,&user,&history,budget,&[])?;
+      let ids=veyra_nano::conversation::build_prompt_with_system(&tok,&user,&history,budget,&[],&std::env::var("VEYRA_SYSTEM_PROMPT").unwrap_or_default())?;
       let generated=model.generate_sampled_until(&ids,reserve,&device,0.0,1,42,&stops)?;
       let decoded=tok.decode_generated(&generated)?;
-      let answer=decoded.split("<|end|>").next().unwrap_or("").split("<|user|>").next().unwrap_or("").split("<|assistant|>").next().unwrap_or("").trim().to_owned();
+      let answer=decoded.split("<|end|>").next().unwrap_or("").split("<|user|>").next().unwrap_or("").split("<|assistant|>").next().unwrap_or("").split("<|system|>").next().unwrap_or("").trim().to_owned();
       history.push((user,answer.clone()));
       answers.push(answer);
    }
@@ -305,14 +316,14 @@ storage.root.join("models/instructions.latest.bpk")
      let reserve=(context_limit/4).clamp(1,96);
      let budget=context_limit.saturating_sub(reserve);
      let prior=if single_turn {&[][..]}else{history.as_slice()};
-     let ids=match veyra_nano::conversation::build_prompt(&tok,&user,prior,budget,&notes){
+     let ids=match veyra_nano::conversation::build_prompt_with_system(&tok,&user,prior,budget,&notes,&std::env::var("VEYRA_SYSTEM_PROMPT").unwrap_or_default()){
        Ok(ids)=>ids,
        Err(error)=>{println!("Veyra: {error}. Please shorten the message.");continue;}
      };
      if ids.is_empty(){println!("Veyra: I couldn't tokenize that input.");continue;}
      let seed=ids.iter().fold(42u64,|h,id|h.wrapping_mul(0x100000001b3).wrapping_add(*id as u64));
      let generation_started=std::time::Instant::now();
-     let stops=vec![tok.encode("<|end|>"),tok.encode("<|user|>"),tok.encode("<|assistant|>")];
+     let stops=vec![tok.encode("<|end|>"),tok.encode("<|user|>"),tok.encode("<|assistant|>"),tok.encode("<|system|>")];
      let temperature=std::env::var("VEYRA_TEMPERATURE").ok().map(|v|v.parse::<f32>()).transpose()?.unwrap_or(0.8);
      let top_k=std::env::var("VEYRA_TOP_K").ok().map(|v|v.parse::<usize>()).transpose()?.unwrap_or(40);
      if term.interactive{println!("Generating locally...");}
@@ -322,7 +333,7 @@ storage.root.join("models/instructions.latest.bpk")
      let elapsed=generation_started.elapsed().as_secs_f64();
      if std::env::var_os("VEYRA_BENCHMARK").is_some(){eprintln!("generated_tokens={} generation_seconds={:.6} tokens_per_second={:.2}",generated.len(),elapsed,generated.len() as f64/elapsed.max(1e-9));}
      let decoded=tok.decode_generated(&generated).map_err(|e|format!("Generated token decoding failed: {e}"))?;
-     let mut answer=decoded.split("<|end|>").next().unwrap_or("").split("<|user|>").next().unwrap_or("").split("<|assistant|>").next().unwrap_or("").trim().to_string();
+     let mut answer=decoded.split("<|end|>").next().unwrap_or("").split("<|user|>").next().unwrap_or("").split("<|assistant|>").next().unwrap_or("").split("<|system|>").next().unwrap_or("").trim().to_string();
      if tools_enabled {
        if let Ok(proposal)=serde_json::from_str::<serde_json::Value>(&answer){
          if matches!(proposal.get("tool").and_then(|v|v.as_str()),Some("calculate"|"list_workspace")){
@@ -335,10 +346,10 @@ storage.root.join("models/instructions.latest.bpk")
                  println!("Tool result: {result}");
                  let mut tool_notes=vec![format!("Verified local tool result: {result}. Explain this result directly.")];
                  tool_notes.extend(notes.iter().cloned());
-                 if let Ok(input)=veyra_nano::conversation::build_prompt(&tok,&user,prior,budget,&tool_notes){
+                 if let Ok(input)=veyra_nano::conversation::build_prompt_with_system(&tok,&user,prior,budget,&tool_notes,&std::env::var("VEYRA_SYSTEM_PROMPT").unwrap_or_default()){
                    let result_tokens=model.generate_sampled_until(&input,reserve,&device,temperature,top_k,seed,&stops)?;
                    let decoded=tok.decode_generated(&result_tokens)?;
-                   answer=decoded.split("<|end|>").next().unwrap_or("").split("<|user|>").next().unwrap_or("").split("<|assistant|>").next().unwrap_or("").trim().to_owned();
+                   answer=decoded.split("<|end|>").next().unwrap_or("").split("<|user|>").next().unwrap_or("").split("<|assistant|>").next().unwrap_or("").split("<|system|>").next().unwrap_or("").trim().to_owned();
                  }else{answer=format!("Tool result: {result}");}
                },
                Err(e)=>{answer=format!("Tool was rejected: {e}");}
@@ -354,6 +365,6 @@ storage.root.join("models/instructions.latest.bpk")
      history.push((user,answer));
    }
  }
- _=>return Err("Unknown command. Commands: research-import, teacher-web, teacher-auto, teacher-web-learn, learn-teacher, learn-preferences, tool, ask, chat, status, burn-check, gpu-check, train-transformer, train-instructions, train-preferences, eval-preferences, instruction-prepare, init, sample-corpus, tokenize, prepare, tokenizer-train, eval-instructions, remember, recall".into()),
+ _=>return Err("Unknown command. Commands: research-import, teacher-web, teacher-auto, teacher-web-learn, learn-teacher, learn-preferences, tool, ask, chat, serve, image, status, burn-check, gpu-check, train-transformer, train-instructions, train-preferences, eval-preferences, instruction-prepare, init, sample-corpus, tokenize, prepare, tokenizer-train, eval-instructions, remember, recall".into()),
  } Ok(())
 }

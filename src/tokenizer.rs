@@ -4,14 +4,64 @@ use std::{collections::HashMap,fs,io,path::Path};
 pub struct BpeTokenizer{pub merges:Vec<(Vec<u8>,Vec<u8>)>,pub vocab:HashMap<Vec<u8>,u32>}
 impl BpeTokenizer{
  pub fn new()->Self{let mut vocab=HashMap::new();for i in 0..=255u32{vocab.insert(vec![i as u8],i);}Self{merges:vec![],vocab}}
+ // Count compact token IDs instead of allocating two byte vectors for every
+ // adjacent pair on each training pass. Preserve the legacy lexical tie-break.
  pub fn train(texts:&[String],merge_count:usize,min_pair_count:usize)->Self{
- let mut t=Self::new();let mut corpus:Vec<Vec<Vec<u8>>>=texts.iter().map(|s|s.as_bytes().iter().map(|b|vec![*b]).collect()).collect();
- for _ in 0..merge_count{let mut counts:HashMap<(Vec<u8>,Vec<u8>),usize>=HashMap::new();for seq in &corpus{for p in seq.windows(2){*counts.entry((p[0].clone(),p[1].clone())).or_default()+=1;}}
- let best=counts.into_iter().filter(|(_,n)|*n>=min_pair_count).max_by(|(pa,ca),(pb,cb)|ca.cmp(cb).then_with(||pb.cmp(pa)));let Some(((a,b),_))=best else{break};let mut merged=a.clone();merged.extend(&b);let id=t.vocab.len() as u32;t.vocab.entry(merged.clone()).or_insert(id);t.merges.push((a.clone(),b.clone()));
- for seq in &mut corpus{let mut out=Vec::new();let mut i=0;while i<seq.len(){if i+1<seq.len()&&seq[i]==a&&seq[i+1]==b{out.push(merged.clone());i+=2;}else{out.push(seq[i].clone());i+=1;}}*seq=out;}
- }t
+  let mut t=Self::new();
+  let mut pieces:Vec<Vec<u8>>=(0..=255u8).map(|b|vec![b]).collect();
+  let mut corpus:Vec<Vec<u32>>=texts.iter().map(|s|s.bytes().map(u32::from).collect()).collect();
+  for _ in 0..merge_count{
+   let mut counts:HashMap<(u32,u32),usize>=HashMap::new();
+   for seq in &corpus{for p in seq.windows(2){*counts.entry((p[0],p[1])).or_default()+=1;}}
+   let best=counts.into_iter().filter(|(_,n)|*n>=min_pair_count).max_by(|(pa,ca),(pb,cb)|{
+    ca.cmp(cb).then_with(||(&pieces[pb.0 as usize],&pieces[pb.1 as usize]).cmp(&(&pieces[pa.0 as usize],&pieces[pa.1 as usize])))
+   });
+   let Some(((a,b),_))=best else{break};
+   let left=pieces[a as usize].clone();let right=pieces[b as usize].clone();
+   let mut merged=left.clone();merged.extend_from_slice(&right);
+   if merged.len()>u16::MAX as usize{break;}
+   let id=if let Some(id)=t.vocab.get(&merged){*id}else{
+    let id=pieces.len() as u32;t.vocab.insert(merged.clone(),id);pieces.push(merged);id
+   };
+   t.merges.push((left,right));
+   for seq in &mut corpus{
+    let mut i=0;let mut dest=0;
+    while i<seq.len(){if i+1<seq.len()&&seq[i]==a&&seq[i+1]==b{seq[dest]=id;i+=2;}else{seq[dest]=seq[i];i+=1;}dest+=1;}
+    seq.truncate(dest);
+   }
+  }
+  t
  }
- pub fn encode(&self,text:&str)->Vec<u32>{let mut seq:Vec<Vec<u8>>=text.as_bytes().iter().map(|b|vec![*b]).collect();for (a,b) in &self.merges{let mut merged=a.clone();merged.extend(b);let mut out=Vec::new();let mut i=0;while i<seq.len(){if i+1<seq.len()&&seq[i]==*a&&seq[i+1]==*b{out.push(merged.clone());i+=2;}else{out.push(seq[i].clone());i+=1;}}seq=out;}seq.iter().map(|x|*self.vocab.get(x).expect("BPE token missing")).collect()}
+ // Apply ranked BPE merges only where eligible adjacent pairs actually occur.
+ // A priority queue avoids rescanning all document bytes for every vocabulary
+ // merge. Positional ordering preserves non-overlapping, left-to-right merges.
+ pub fn encode(&self,text:&str)->Vec<u32>{
+  use std::{cmp::Reverse,collections::BinaryHeap};
+  let mut tokens:Vec<u32>=text.bytes().map(u32::from).collect();
+  let n=tokens.len();if n<2||self.merges.is_empty(){return tokens;}
+  let mut ranks=HashMap::<(u32,u32),(usize,u32)>::new();
+  for (rank,(a,b)) in self.merges.iter().enumerate(){
+   let mut merged=a.clone();merged.extend_from_slice(b);
+   ranks.entry((self.vocab[a],self.vocab[b])).or_insert((rank,self.vocab[&merged]));
+  }
+  let mut next:Vec<usize>=(1..=n).collect();
+  let mut prev:Vec<usize>=(0..n).map(|i|if i==0{n}else{i-1}).collect();
+  // A stale queue entry must match both current token IDs and live adjacency.
+  let mut alive=vec![true;n];
+  let mut queue=BinaryHeap::<Reverse<(usize,usize,usize,u32,u32,u32)>>::new();
+  let offer=|i:usize,j:usize,min_rank:usize,tokens:&[u32],queue:&mut BinaryHeap<Reverse<(usize,usize,usize,u32,u32,u32)>>|{
+   if i>=n||j>=n{return;}
+   let (a,b)=(tokens[i],tokens[j]);
+   if let Some(&(rank,id))=ranks.get(&(a,b)){if rank>=min_rank{queue.push(Reverse((rank,i,j,a,b,id)));}}
+  };
+  for i in 0..n-1{offer(i,i+1,0,&tokens,&mut queue);}
+  while let Some(Reverse((rank,i,j,a,b,id)))=queue.pop(){
+   if !alive[i]||!alive[j]||next[i]!=j||tokens[i]!=a||tokens[j]!=b{continue;}
+   tokens[i]=id;alive[j]=false;let k=next[j];next[i]=k;if k<n{prev[k]=i;}
+   offer(prev[i],i,rank,&tokens,&mut queue);offer(i,k,rank,&tokens,&mut queue);
+  }
+  tokens.into_iter().zip(alive).filter_map(|(id,a)|a.then_some(id)).collect()
+ }
  pub fn decode(&self,ids:&[u32])->Result<String,String>{let mut bytes=Vec::new();for id in ids{let token=self.vocab.iter().find(|(_,v)|**v==*id).map(|(k,_)|k).ok_or_else(||format!("unknown token {id}"))?;bytes.extend(token);}String::from_utf8(bytes).map_err(|e|e.to_string())}
  pub fn decode_generated(&self,ids:&[u32])->Result<String,String>{let mut bytes=Vec::new();for id in ids{let token=self.vocab.iter().find(|(_,v)|**v==*id).map(|(k,_)|k).ok_or_else(||format!("unknown token {id}"))?;bytes.extend(token);}Ok(String::from_utf8_lossy(&bytes).into_owned())}
  pub fn save(&self,path:&Path)->io::Result<()>{let mut out=b"VEYRBPE1".to_vec();out.extend((self.merges.len() as u32).to_le_bytes());for(a,b)in &self.merges{out.extend((a.len() as u16).to_le_bytes());out.extend(a);out.extend((b.len() as u16).to_le_bytes());out.extend(b);}fs::write(path,out)}
@@ -100,4 +150,25 @@ mod corpus_sampling_tests {
         assert!(bytes>4000&&bytes<=8192);
         let _=fs::remove_file(p);
     }
+}
+
+#[cfg(test)]
+mod ranked_encode_tests {
+ use super::*;
+ fn legacy(t:&BpeTokenizer,text:&str)->Vec<u32>{
+  let mut seq:Vec<Vec<u8>>=text.bytes().map(|b|vec![b]).collect();
+  for (a,b) in &t.merges{
+   let mut merged=a.clone();merged.extend(b);let mut out=Vec::new();let mut i=0;
+   while i<seq.len(){if i+1<seq.len()&&seq[i]==*a&&seq[i+1]==*b{out.push(merged.clone());i+=2;}else{out.push(seq[i].clone());i+=1;}}
+   seq=out;
+  }
+  seq.iter().map(|x|t.vocab[x]).collect()
+ }
+ #[test]fn ranked_matches_original_encoding(){
+  let t=BpeTokenizer::train(&["abababa aaa abaaa banana".repeat(50),"hello world مرحبا world 🌍".repeat(30)],400,2);
+  for text in ["","a","ababababab","aaaaaaaaaaa","babanana","hello مرحبا 🌍","unseen typo gramar","hello world hello world"]{
+   assert_eq!(t.encode(text),legacy(&t,text),"{text}");
+   assert_eq!(t.decode(&t.encode(text)).unwrap(),text);
+  }
+ }
 }
