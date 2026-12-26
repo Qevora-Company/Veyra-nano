@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import subprocess
+import shutil
 import tempfile
 from pathlib import Path
 try:
@@ -10,7 +11,7 @@ try:
 except ImportError:
     from learn_teacher import learn, digest
 
-def smoke(exe):
+def smoke(exe, export=None):
     exe=exe.resolve()
     # Fix compute size to exercise checkpoint/training paths even on CI CPUs.
     os.environ.update({"VEYRA_BACKEND":"cpu","VEYRA_WIDTH":"16","VEYRA_FF":"32",
@@ -54,8 +55,33 @@ def smoke(exe):
         assert report["candidate"]["retention"]["examples"]>0
         print(json.dumps(report,indent=2))
         print("Real teacher neural update, held-out evaluation and isolation verified; tiny fixture only.")
+        if export is not None:
+            # This is intentionally not a production model; keep smoke weights
+            # outside the default veyra-data so nobody mistakes them for a release.
+            export=export.resolve()
+            export.mkdir(parents=True,exist_ok=False)
+            source=candidate if report["accepted"] else home
+            smoke_data=export/"smoke-data"
+            for dirname in ("models","tokenizers"):
+                shutil.copytree(source/dirname,smoke_data/dirname)
+            shutil.copy2(exe,export/"Veyra.exe")
+            repo=Path(__file__).resolve().parents[1]
+            for dirname in ("scripts","examples","docs"):
+                shutil.copytree(repo/dirname,export/dirname,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
+            (export/"smoke-evaluation.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+            (export/"README-SMOKE.txt").write_text(
+                "DEVELOPMENT SMOKE BUILD ONLY — NOT A CAPABLE TRAINED AI.\n"
+                "The tiny checkpoint verifies real gradient updates and checkpoint loading; it is NOT trained for useful conversation.\n"
+                "PowerShell: $env:VEYRA_HOME = (Join-Path $PWD 'smoke-data')\n"
+                "Then: .\\Veyra.exe chat\n"
+                "Optional Windows voice: /voice on and /listen.\n"
+                "For actual local training choose a fresh VEYRA_HOME and follow docs/nano-training.md.\n"
+                "Website trainer: .\\Veyra.exe teacher-web deepseek examples/website-teacher-prompts.jsonl teacher.jsonl --allow-provider-training\n",
+                encoding="utf-8")
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe",type=Path)
-    smoke(parser.parse_args().exe)
+    parser.add_argument("--export",type=Path)
+    args=parser.parse_args()
+    smoke(args.exe,args.export)
