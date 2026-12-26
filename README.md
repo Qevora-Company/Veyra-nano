@@ -74,6 +74,14 @@ each time you sign in to Windows. The program is not code-signed, so Windows may
 In `talk.bat`, `/add` saves a question and answer you paste. Days of training will improve a model of this
 size, but it will not reach the level of large assistants.
 
+## Training on a free cloud GPU
+
+`cloud_train.ipynb` is for [Kaggle](https://www.kaggle.com) (free account, phone verification needed).
+Upload it with **New Notebook > File > Import Notebook**, turn on GPU and Internet, then **Save Version >
+Save & Run All**. It can run with your PC off. Download `my-kestrel-plus` from the version's Output tab and
+put it beside `Kestrel.exe`. To continue, add that output as input to the notebook and run it again.
+It has not been run on Kaggle or any GPU yet.
+
 ## Speed
 
 `speed.bat` times your CPU and saves the fastest thread count. `gpu-test.bat` (needs Python 3.12) checks

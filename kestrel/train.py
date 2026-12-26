@@ -107,8 +107,8 @@ def collate(pairs):
 
 
 def summed_loss(model, x, y):
-    # bfloat16 on NVIDIA cards that support it; CPU training is unchanged. Not yet run on a GPU.
-    use = x.is_cuda and torch.cuda.is_bf16_supported()
+    # bfloat16 on NVIDIA cards with native support; older ones (such as the T4) and CPUs use float32.
+    use = x.is_cuda and torch.cuda.get_device_capability()[0] >= 8
     with torch.autocast("cuda", dtype=torch.bfloat16, enabled=use):
         logits = model(x)
     return F.cross_entropy(logits.flatten(0, 1).float(), y.flatten(), ignore_index=-100, reduction="sum")

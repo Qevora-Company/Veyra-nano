@@ -65,10 +65,15 @@ def starter_texts():
     return out
 
 
+def best_device():
+    """An NVIDIA card if there is one (as on free cloud notebooks), else the processor."""
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
 def estimate(model, steps, batch):
     """Time one real training step on this machine."""
     config = model.config
-    x = torch.randint(0, config.vocab_size, (batch, config.max_seq_len))
+    x = torch.randint(0, config.vocab_size, (batch, config.max_seq_len), device=model.embed.weight.device)
     started = time.time()
     (summed_loss(model, x, x) / x.numel()).backward()
     seconds = time.time() - started
@@ -161,6 +166,9 @@ def learn(folders, home, preset="laptop", steps=3000, tune_steps=1000, batch=8, 
         tokenize_to_file(tok, held, work / "val.bin")
     windows = TokenWindows(work / "train.bin", config.max_seq_len)
     held = TokenWindows(work / "val.bin", min(config.max_seq_len, max(8, (work / "val.bin").stat().st_size // 2 - 2)))
+    device = best_device()
+    model.to(device)
+    print(f"training on: {device}")
     print(f"model: {config.parameter_count() / 1e6:.1f}M parameters. Ctrl+C is safe; run again to continue.")
     estimate(model, steps, batch)
 
@@ -171,7 +179,7 @@ def learn(folders, home, preset="laptop", steps=3000, tune_steps=1000, batch=8, 
     train(model, windows, settings(steps, 1e-3), run, held.fixed(32), resume=resume)
 
     print("reasoning practice...")
-    tuned = load_model(run / "final.pt")
+    tuned = load_model(run / "final.pt", device)
     mine = user_examples(home / "examples.jsonl", tok, config.max_seq_len)
     mine += user_examples(home / "downloaded.jsonl", tok, config.max_seq_len)
     mine += user_examples(home / "teacher.jsonl", tok, config.max_seq_len)

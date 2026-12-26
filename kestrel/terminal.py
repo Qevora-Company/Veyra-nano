@@ -11,6 +11,13 @@ from .tokenizer import Tokenizer
 from .train import load_model
 from .ui import find_model
 
+LOGO = r"""
+ _  __  _____   ____  _____  ____   _____  _
+| |/ / | ____| / ___||_   _||  _ \\ | ____|| |
+| ' /  |  _|   \\___ \\  | |  | |_) ||  _|  | |
+| . \\  | |___   ___) | | |  |  _ < | |___ | |___
+|_|\\_\\ |_____| |____/  |_|  |_| \\_\\|_____||_____|
+"""
 HELP = """  /think        show or hide how it thinks
   /web          let Kestrel search Wikipedia by itself (on/off)
   /search words look something up now
@@ -171,9 +178,15 @@ class Terminal:
             self.say("Unknown command. Type /help")
 
     def run(self, read_line):
-        self.say(f"{self.name} 0.1.0 - experimental, expect wrong answers. /help for commands.")
+        def paint(code, text):
+            return f"\033[{code}m{text}\033[0m" if self.colour else text
+
+        size = sum(p.numel() for p in self.model.parameters()) / 1e6
+        self.say(paint("96", LOGO))
+        self.say(paint("1", f"{self.name} 0.1.0") + f"  |  {size:.1f} million parameters  |  runs on this PC")
+        self.say(paint("90", "experimental, expect wrong answers. /help for commands, /exit to leave."))
         while True:
-            self.out.write("\n> ")
+            self.out.write("\n" + paint("92;1", "you > "))
             self.out.flush()
             line = read_line()
             if line is None or line.strip() == "/exit":
