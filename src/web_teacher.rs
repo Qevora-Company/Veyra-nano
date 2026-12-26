@@ -50,9 +50,21 @@ fn arithmetic(prompt:&str)->Option<i64>{
     match op{b'+'=>a.checked_add(b),b'-'=>a.checked_sub(b),b'*'=>a.checked_mul(b),_=>None}
 }
 
+fn browser_executable(home:&Path)->Result<Option<PathBuf>,Box<dyn std::error::Error>>{
+    if let Some(exe)=std::env::var_os("VEYRA_BROWSER_EXE"){return Ok(Some(PathBuf::from(exe).canonicalize()?));}
+    let root=home.join("browser");
+    let config=root.join("executable.txt");
+    if !config.exists(){return Ok(None);}
+    let text=fs::read_to_string(config)?;
+    let relative=Path::new(text.trim());
+    if relative.as_os_str().is_empty()||relative.is_absolute()||relative.components().any(|c|!matches!(c,std::path::Component::Normal(_))){return Err("Invalid portable browser executable locator".into());}
+    let base=root.canonicalize()?;
+    let exe=base.join(relative).canonicalize()?;
+    if !exe.starts_with(&base)||!exe.is_file(){return Err("Portable browser executable is missing or outside browser directory".into());}
+    Ok(Some(exe))
+}
 fn open_provider(provider:Provider,home:&Path)->Result<(),Box<dyn std::error::Error>>{
-    if let Some(exe)=std::env::var_os("VEYRA_BROWSER_EXE"){
-        let exe=PathBuf::from(exe).canonicalize()?;
+    if let Some(exe)=browser_executable(home)?{
         if !exe.is_file(){return Err("VEYRA_BROWSER_EXE must name an installed Chromium-compatible executable".into());}
         let profile=home.join("browser").join(provider.name());
         fs::create_dir_all(&profile)?;

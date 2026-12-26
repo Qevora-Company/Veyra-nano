@@ -1,7 +1,18 @@
 import tempfile,unittest,struct
 from pathlib import Path
 from scripts.package_portable import windows_x64,quality_gate
+from scripts.install_browser import portable_relative
 class PackTests(unittest.TestCase):
+    def test_browser_path_portable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/"browser"
+            binary=root/"runtime"/"chrome.exe"
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b"fixture")
+            self.assertEqual(portable_relative(root,binary),"runtime/chrome.exe")
+            outside=Path(tmp)/"external.exe"
+            outside.write_bytes(b"fixture")
+            with self.assertRaises(ValueError):portable_relative(root,outside)
     def test_pe_header(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/"test.exe"

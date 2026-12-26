@@ -250,3 +250,22 @@ least 75% exact-match accuracy overall and in each required category. Only then
 does it package Veyra.exe, trained checkpoints, tokenizer, scripts and checksums.
 It does not package browser profiles, API credentials, memory, or conversations.
 This gate is conservative and necessary, not sufficient for a production release.
+
+### Optional portable Chromium installation
+
+If you prefer a separate research browser instead of the system browser,
+set VEYRA_PLAYWRIGHT_VERSION to a current supported Playwright 1.x release and run the optional installer:
+
+```powershell
+python scripts/install_browser.py ./veyra-data --playwright-version $env:VEYRA_PLAYWRIGHT_VERSION --confirm-download
+```
+
+This explicitly downloads the chosen Playwright package and its Chromium
+distribution using the official installer, with package files, browser
+binaries, temporary files and browser profiles placed under the selected home.
+The stored executable locator is relative, so moving the data folder between
+drives does not hardcode its old address. No teacher API is required.
+If installation or platform dependencies fail, the normal installed browser
+and manually selected VEYRA_BROWSER_EXE remain available. No unattended
+website posting or extraction is performed. The installer requires network
+access and applicable distribution terms and has not been run in CI.
