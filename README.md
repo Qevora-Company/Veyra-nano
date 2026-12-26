@@ -82,6 +82,17 @@ code and the `get-data` sets. Turn on GPU T4 and Internet, then **Save Version >
 `my-kestrel-plus` from the Output tab and put it beside `Kestrel.exe` to chat (do not train that folder on
 your PC). To continue, add that output as input and run again. It has not been run on Kaggle or any GPU.
 
+## Kestrel Q (built on Qwen2.5)
+
+`Kestrel-Q-chat.bat` (beside `Kestrel.exe`) or `python -m kestrel q`. The first run downloads Qwen2.5-0.5B-Instruct
+(about 1 GB, Apache-2.0) and converts it to run on Kestrel's model code. The knowledge is Qwen's, not a
+from-scratch model. Add `--size 1.5b` for the better, roughly three times larger one. Python code in answers is
+checked for syntax mistakes (not run, and logic mistakes are not found).
+
+`Kestrel-Q-api.bat` or `python -m kestrel q-api` serves `http://127.0.0.1:8001/v1/chat/completions` (OpenAI
+style, no streaming) to programs on this PC; send `Authorization: Bearer <key>` with the key in
+`kestrel-q/api-key.txt`.
+
 ## Speed
 
 `speed.bat` times your CPU and saves the fastest thread count. `gpu-test.bat` (needs Python 3.12) checks

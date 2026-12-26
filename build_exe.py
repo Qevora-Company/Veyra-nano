@@ -13,6 +13,10 @@ out = Path("dist", "Kestrel")
 shutil.copytree("checkpoints", out / "checkpoints", dirs_exist_ok=True)
 shutil.copy("websites.txt", out)
 shutil.copy("README.md", out)
+# Double-click files for Kestrel Q. The API one starts again if it stops.
+(out / "Kestrel-Q-chat.bat").write_bytes(b'@echo off\r\ncd /d "%~dp0"\r\nKestrel.exe q\r\npause\r\n')
+(out / "Kestrel-Q-api.bat").write_bytes(b'@echo off\r\ncd /d "%~dp0"\r\n:again\r\nKestrel.exe q-api\r\n'
+                                        b'timeout /t 10\r\ngoto again\r\n')
 # The starter material is Python's own source code, which is not readable inside a built program.
 starter = out / "starter"
 starter.mkdir(exist_ok=True)

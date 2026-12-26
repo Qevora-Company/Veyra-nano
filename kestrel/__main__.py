@@ -257,6 +257,18 @@ def cmd_cloud(a):
     run(a.home, a.rounds)
 
 
+def cmd_q(a):
+    from .qwen import chat
+
+    chat(a.size)
+
+
+def cmd_q_api(a):
+    from .api import serve
+
+    serve(a.size, a.port)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="kestrel")
     sub = p.add_subparsers(required=True)
@@ -268,6 +280,11 @@ def main(argv=None):
 
     command("params", cmd_params)
     command("talk", cmd_talk)
+    s = command("q", cmd_q)
+    s.add_argument("--size", choices=["0.5b", "1.5b"], default="0.5b")
+    s = command("q-api", cmd_q_api)
+    s.add_argument("--size", choices=["0.5b", "1.5b"], default="0.5b")
+    s.add_argument("--port", type=int, default=8001)
     s = command("cloud", cmd_cloud)
     s.add_argument("--home", default="my-kestrel-plus")
     s.add_argument("--rounds", type=int, default=0, help="0 means until stopped")
