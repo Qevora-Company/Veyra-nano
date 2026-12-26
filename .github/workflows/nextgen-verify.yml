@@ -28,5 +28,13 @@ jobs:
         run: cargo check --all-targets
       - name: Test Rust
         run: cargo test --all-targets
+      - name: Build console for real teacher training check
+        run: cargo build
+      - name: Verify real teacher update and rollback gate
+        shell: bash
+        run: |
+          exe=target/debug/veyra-nano
+          if [[ "$RUNNER_OS" == Windows ]]; then exe="$exe.exe"; fi
+          python scripts/verify_teacher_neural.py "$exe"
       - name: Verify source was not overwritten
         run: git diff --exit-code -- src build.rs Cargo.toml
