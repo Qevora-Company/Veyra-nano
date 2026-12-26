@@ -242,7 +242,7 @@ def cmd_speed(a):
 def cmd_self_learn(a):
     from .selflearn import run
 
-    run()
+    run(nonstop=a.nonstop, plus=a.plus)
 
 
 def cmd_teacher(a):
@@ -262,7 +262,9 @@ def main(argv=None):
 
     command("params", cmd_params)
     command("talk", cmd_talk)
-    command("self-learn", cmd_self_learn)
+    s = command("self-learn", cmd_self_learn)
+    s.add_argument("--nonstop", action="store_true", help="train round after round until the window is closed")
+    s.add_argument("--plus", action="store_true", help="the larger model, in my-kestrel-plus")
     s = command("teacher", cmd_teacher)
     s.add_argument("--model", default="qwen2.5:1.5b", help="an Ollama model whose license allows training on it")
     s.add_argument("--home", default="my-kestrel")

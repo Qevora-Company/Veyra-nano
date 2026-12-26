@@ -18,6 +18,7 @@ HELP = """  /think        show or hide how it thinks
   /learn address save a web page to learn at the next training
   /good         keep the last answer for training
   /teach        give a better answer: paste it, then a line with only .
+  /add          paste a question and a good answer (for example copied from a website you may use)
   /clear        forget this conversation
   /exit         quit"""
 SUM = re.compile(r"\d\s*[-+*/x^=]\s*\d")
@@ -118,6 +119,13 @@ class Terminal:
             f.write(json.dumps(item) + "\n")
         self.say("Saved. Run train.bat to learn it.")
 
+    def paste(self, read_line, what):
+        self.say(f"Type or paste the {what}. Finish with a line that has only a dot.")
+        lines = []
+        while (text := read_line()) is not None and text != ".":
+            lines.append(text)
+        return "\n".join(lines).strip()
+
     def command(self, line, read_line):
         name, _, argument = line.partition(" ")
         argument = argument.strip()
@@ -147,14 +155,16 @@ class Terminal:
                 self.say(f"failed: {error}")
         elif name in ("/good", "/teach") and not self.last:
             self.say("Ask a question first.")
+        elif name == "/add":
+            question = self.paste(read_line, "question")
+            answer = question and self.paste(read_line, "answer")
+            if answer:
+                self.last = (question, answer)
+                self.keep(answer)
         elif name == "/good":
             self.keep(self.last[1])
         elif name == "/teach":
-            self.say("Type or paste the better answer. Finish with a line that has only a dot.")
-            lines = []
-            while (text := read_line()) is not None and text != ".":
-                lines.append(text)
-            answer = "\n".join(lines).strip()
+            answer = self.paste(read_line, "better answer")
             if answer:
                 self.keep(answer)
         else:

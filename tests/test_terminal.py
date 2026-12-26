@@ -57,3 +57,11 @@ def test_speed_choice_is_saved_and_applied(tmp_path, monkeypatch):
         speed.apply_saved()
     finally:
         torch.set_num_threads(before)
+
+
+def test_pasting_a_question_and_answer(tmp_path):
+    _, model, tok, _ = pick_model()
+    t = Terminal(("Test", model, tok, tmp_path), out=io.StringIO())
+    t.run(lines("/add", "What do kestrels eat?", ".", "Mostly voles.", ".", "/exit"))
+    assert json.loads((tmp_path / "examples.jsonl").read_text()) == {
+        "question": "What do kestrels eat?", "answer": "Mostly voles."}

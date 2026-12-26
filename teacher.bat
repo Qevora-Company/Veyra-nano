@@ -13,5 +13,5 @@ if not exist .venv (
 )
 call .venv\Scripts\activate.bat
 python -c "import torch, numpy" 2>nul || pip install torch numpy
-python -m kestrel teacher
+python -m kestrel teacher --home my-kestrel-plus
 pause

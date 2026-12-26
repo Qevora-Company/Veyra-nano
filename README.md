@@ -57,6 +57,16 @@ Install [Ollama](https://ollama.com), run `ollama pull qwen2.5:1.5b`, then run `
 separate: nothing is copied from the teacher's files. Teacher answers can be wrong. Use only teachers whose
 license allows this. Kestrel does not collect answers from chat websites.
 
+## Training for days
+
+1. Run `get-data.bat` once. It includes MBPP, small Python tasks with solutions (CC BY 4.0), so MBPP can
+   no longer be used as an honest test of this model.
+2. Run `train-days.bat` and leave it open. It trains the larger model round after round, testing each one.
+   Closing it is safe; it continues next time. `teacher.bat` can run beside it.
+
+In `talk.bat`, `/add` saves a question and answer you paste. Days of training will improve a model of this
+size, but it will not reach the level of large assistants.
+
 ## Speed
 
 `speed.bat` times your CPU and saves the fastest thread count. `gpu-test.bat` (needs Python 3.12) checks

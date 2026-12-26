@@ -6,6 +6,7 @@ examined and replaces the current one only if it does at least as well.
 """
 import json
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -54,13 +55,13 @@ def exam(model, tok, home, preset="laptop"):
 
 
 def cycle(home="my-kestrel", folder="learn_this", preset="laptop", websites="websites.txt",
-          train=learn, examine=exam, steps=(3000, 1000), more_steps=(300, 600), batch=8, log=print):
+          train=learn, examine=exam, steps=(3000, 1000), more_steps=(300, 600), batch=8, log=print, again=False):
     """One round. Returns "nothing new", "improved" or "kept old"."""
     home = Path(home)
     seen = home / "learned.txt"
     now = signature(folder, home, websites)
     current, candidate = home / "chat.pt", home / "candidate.pt"
-    if current.exists() and seen.exists() and seen.read_text() == now:
+    if not again and current.exists() and seen.exists() and seen.read_text() == now:
         return "nothing new"
     pretrain, tune = more_steps if current.exists() else steps
     train([folder], home, preset, pretrain, tune, batch, out=candidate.name)
@@ -76,11 +77,24 @@ def cycle(home="my-kestrel", folder="learn_this", preset="laptop", websites="web
             os.replace(current, home / "previous.pt")
         os.replace(candidate, current)
     atomic_write(seen, now.encode())
+    drop_old_rounds(home)
     log("the new model is now in use" if better else "the new model did worse, so the old one stays")
     return "improved" if better else "kept old"
 
 
-def run(home="my-kestrel", websites="websites.txt", folder="learn_this", wait=600):
+def drop_old_rounds(home, keep=2):
+    """Days of rounds would fill the drive; only recent checkpoints are needed to continue."""
+    rounds = sorted((p for p in Path(home, "rounds").glob("*") if p.name.isdigit()), key=lambda p: int(p.name))
+    for old in rounds[:-keep]:
+        shutil.rmtree(old, ignore_errors=True)
+
+
+def run(websites="websites.txt", folder="learn_this", wait=600, nonstop=False, plus=False):
+    """nonstop keeps training round after round, even with nothing new, for as long as it is left open."""
+    home, preset = ("my-kestrel-plus", "plus") if plus else ("my-kestrel", "laptop")
+    sizes = dict(steps=(8000, 2000), more_steps=(4000, 2000), batch=4) if plus else {}
+    if nonstop and not plus:
+        sizes = dict(more_steps=(3000, 2000))
     pages = None
     print("self-learning is on. Close this window or press Ctrl+C to stop; it continues next time.")
     while True:
@@ -89,6 +103,6 @@ def run(home="my-kestrel", websites="websites.txt", folder="learn_this", wait=60
             pages = listed
             if listed:
                 learn_list(websites, folder)
-        if cycle(home, folder, websites=websites) == "nothing new":
+        if cycle(home, folder, preset, websites, again=nonstop, **sizes) == "nothing new":
             print(f"nothing new to learn; looking again in {wait // 60} minutes. Chat with talk.bat and use /teach.")
             time.sleep(wait)
