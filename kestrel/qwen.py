@@ -18,7 +18,8 @@ from .model import Kestrel
 SIZES = {"0.5b": "Qwen/Qwen2.5-0.5B-Instruct", "1.5b": "Qwen/Qwen2.5-1.5B-Instruct"}
 FILES = ("config.json", "tokenizer.json", "LICENSE", "model.safetensors")
 CONTEXT = 4096
-SYSTEM = "You are Kestrel Q, a helpful assistant built on Qwen2.5. Answer clearly and simply."
+SYSTEM = ("You are Veyra Kestrel Plus, part of the Veyra model family from the company Qevora. "
+          "Answer clearly and simply.")
 
 
 def download(size, folder, fetch=None):
@@ -128,6 +129,8 @@ def reply(model, tok, messages, max_new_tokens=400, temperature=0.0, on_text=Non
         return tok.encode(text + "<|im_start|>assistant\n", add_special_tokens=False).ids
 
     messages = list(messages)
+    if not messages or messages[0]["role"] != "system":
+        messages.insert(0, {"role": "system", "content": SYSTEM})  # so API callers get the name too
     room = min(max_new_tokens, model.config.max_seq_len // 2)
     ids = prompt()
     while len(ids) > model.config.max_seq_len - room and len(messages) > 2:
@@ -159,7 +162,7 @@ def mistakes(answer):
 
 def chat_loop(model, tok, read_line, write):
     history = [{"role": "system", "content": SYSTEM}]
-    write("Kestrel Q (built on Qwen2.5). /clear forgets, /exit leaves.\n")
+    write("Veyra Kestrel Plus by Qevora. /clear forgets, /exit leaves.\n")
     while True:
         write("\nyou > ")
         line = read_line()
@@ -177,7 +180,7 @@ def chat_loop(model, tok, read_line, write):
                 write(text[shown[0]:])
                 shown[0] = len(text)
 
-            write("Kestrel Q: ")
+            write("Kestrel Plus: ")
             try:
                 answer = reply(model, tok, [*history, {"role": "user", "content": line}], on_text=show)
             except ValueError as error:
