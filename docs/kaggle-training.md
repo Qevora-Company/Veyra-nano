@@ -45,9 +45,10 @@ POST to `http://127.0.0.1:8765/v1/chat/completions` with `Authorization: Bearer 
 
 ## Optional image generation
 
-The language model does **not** learn images by reading text. Use a separately installed, licensed Stable Diffusion Diffusers checkpoint with safetensors (e.g. review [Tiny-SD](https://huggingface.co/segmind/tiny-sd) or another compatible model). Download its required Diffusers files after reviewing the license. Install `torch diffusers transformers accelerate safetensors` in a separate Python environment with appropriate GPU support. The image module is optional and not bundled into Nano's core download.
+The language model does **not** learn images by reading text. Use a separately installed, licensed Stable Diffusion Diffusers checkpoint with safetensors (e.g. review [Stable Diffusion v1.5](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5), CreativeML Open RAIL-M, or another compatible model). Download its required Diffusers files after reviewing the license; the optional downloader selects only its fp16 safetensors components and configuration, not the entire model repository. Install `torch diffusers transformers accelerate safetensors huggingface_hub` in a separate Python environment with appropriate GPU support. The image module is optional and not bundled into Nano's core download.
 
 ```powershell
+.\Veyra.exe image --model .\image-model --download-model --approve-license
 .\Veyra.exe image --model .\image-model --prompt "A mountain observatory at sunrise" --output .\generated\observatory.png --device auto
 ```
 From source, set `VEYRA_SCRIPTS_DIR` to the repository's scripts directory or run `python scripts/generate_image.py --help`. The helper runs diffusion inference locally, not a remote image API. CPU is slower; it needs separate weights and memory. This is an optional external image model, not Veyra's own trained image neural network. Training an image model separately requires licensed captioned images and significantly more compute.

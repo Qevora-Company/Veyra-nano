@@ -1,9 +1,10 @@
 //! Deterministic byte-level BPE tokenizer. Train on the actual corpus before model training.
-use std::{collections::HashMap,fs,io,path::Path};
+use std::{collections::HashMap,fs,io,path::Path,sync::OnceLock};
+type MergeRanks=HashMap<(u32,u32),(usize,u32)>;
 #[derive(Clone,Debug)]
-pub struct BpeTokenizer{pub merges:Vec<(Vec<u8>,Vec<u8>)>,pub vocab:HashMap<Vec<u8>,u32>}
+pub struct BpeTokenizer{pub merges:Vec<(Vec<u8>,Vec<u8>)>,pub vocab:HashMap<Vec<u8>,u32>,rank_cache:OnceLock<MergeRanks>,piece_cache:OnceLock<Vec<Vec<u8>>>}
 impl BpeTokenizer{
- pub fn new()->Self{let mut vocab=HashMap::new();for i in 0..=255u32{vocab.insert(vec![i as u8],i);}Self{merges:vec![],vocab}}
+ pub fn new()->Self{let mut vocab=HashMap::new();for i in 0..=255u32{vocab.insert(vec![i as u8],i);}Self{merges:vec![],vocab,rank_cache:OnceLock::new(),piece_cache:OnceLock::new()}}
  // Count compact token IDs instead of allocating two byte vectors for every
  // adjacent pair on each training pass. Preserve the legacy lexical tie-break.
  pub fn train(texts:&[String],merge_count:usize,min_pair_count:usize)->Self{
@@ -39,11 +40,14 @@ impl BpeTokenizer{
   use std::{cmp::Reverse,collections::BinaryHeap};
   let mut tokens:Vec<u32>=text.bytes().map(u32::from).collect();
   let n=tokens.len();if n<2||self.merges.is_empty(){return tokens;}
-  let mut ranks=HashMap::<(u32,u32),(usize,u32)>::new();
-  for (rank,(a,b)) in self.merges.iter().enumerate(){
-   let mut merged=a.clone();merged.extend_from_slice(b);
-   ranks.entry((self.vocab[a],self.vocab[b])).or_insert((rank,self.vocab[&merged]));
-  }
+  let ranks=self.rank_cache.get_or_init(||{
+   let mut ranks=MergeRanks::new();
+   for (rank,(a,b)) in self.merges.iter().enumerate(){
+    let mut merged=a.clone();merged.extend_from_slice(b);
+    ranks.entry((self.vocab[a],self.vocab[b])).or_insert((rank,self.vocab[&merged]));
+   }
+   ranks
+  });
   let mut next:Vec<usize>=(1..=n).collect();
   let mut prev:Vec<usize>=(0..n).map(|i|if i==0{n}else{i-1}).collect();
   // A stale queue entry must match both current token IDs and live adjacency.
@@ -62,8 +66,18 @@ impl BpeTokenizer{
   }
   tokens.into_iter().zip(alive).filter_map(|(id,a)|a.then_some(id)).collect()
  }
- pub fn decode(&self,ids:&[u32])->Result<String,String>{let mut bytes=Vec::new();for id in ids{let token=self.vocab.iter().find(|(_,v)|**v==*id).map(|(k,_)|k).ok_or_else(||format!("unknown token {id}"))?;bytes.extend(token);}String::from_utf8(bytes).map_err(|e|e.to_string())}
- pub fn decode_generated(&self,ids:&[u32])->Result<String,String>{let mut bytes=Vec::new();for id in ids{let token=self.vocab.iter().find(|(_,v)|**v==*id).map(|(k,_)|k).ok_or_else(||format!("unknown token {id}"))?;bytes.extend(token);}Ok(String::from_utf8_lossy(&bytes).into_owned())}
+ fn decode_bytes(&self,ids:&[u32])->Result<Vec<u8>,String>{
+  let pieces=self.piece_cache.get_or_init(||{
+   let mut pieces=vec![Vec::new();self.vocab.len()];
+   for (piece,id) in &self.vocab{if let Some(slot)=pieces.get_mut(*id as usize){*slot=piece.clone();}}
+   pieces
+  });
+  let mut bytes=Vec::new();
+  for id in ids{let piece=pieces.get(*id as usize).filter(|p|!p.is_empty()).ok_or_else(||format!("unknown token {id}"))?;bytes.extend_from_slice(piece);}
+  Ok(bytes)
+ }
+ pub fn decode(&self,ids:&[u32])->Result<String,String>{String::from_utf8(self.decode_bytes(ids)?).map_err(|e|e.to_string())}
+ pub fn decode_generated(&self,ids:&[u32])->Result<String,String>{Ok(String::from_utf8_lossy(&self.decode_bytes(ids)?).into_owned())}
  pub fn save(&self,path:&Path)->io::Result<()>{let mut out=b"VEYRBPE1".to_vec();out.extend((self.merges.len() as u32).to_le_bytes());for(a,b)in &self.merges{out.extend((a.len() as u16).to_le_bytes());out.extend(a);out.extend((b.len() as u16).to_le_bytes());out.extend(b);}fs::write(path,out)}
  pub fn load(path:&Path)->io::Result<Self>{let d=fs::read(path)?;if d.len()<12||&d[..8]!=b"VEYRBPE1"{return Err(io::Error::new(io::ErrorKind::InvalidData,"invalid BPE tokenizer"));}let mut t=Self::new();let mut p=12;let n=u32::from_le_bytes(d[8..12].try_into().unwrap()) as usize;for _ in 0..n{if p+2>d.len(){return Err(io::ErrorKind::UnexpectedEof.into());}let al=u16::from_le_bytes(d[p..p+2].try_into().unwrap())as usize;p+=2;if p+al+2>d.len(){return Err(io::ErrorKind::UnexpectedEof.into());}let a=d[p..p+al].to_vec();p+=al;let bl=u16::from_le_bytes(d[p..p+2].try_into().unwrap())as usize;p+=2;if p+bl>d.len(){return Err(io::ErrorKind::UnexpectedEof.into());}let b=d[p..p+bl].to_vec();p+=bl;let mut m=a.clone();m.extend(&b);if !t.vocab.contains_key(&a)||!t.vocab.contains_key(&b){return Err(io::Error::new(io::ErrorKind::InvalidData,"unknown merge operand"));}let id=t.vocab.len()as u32;t.vocab.entry(m).or_insert(id);t.merges.push((a,b));}if p!=d.len(){return Err(io::ErrorKind::InvalidData.into());}Ok(t)}
 }

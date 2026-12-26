@@ -187,11 +187,12 @@ def run(args, source_factory=stream, pin=pin_sources, train=train_shard):
             stage.mkdir()
             files = stage / "corpus"
             files.mkdir()
-            if i not in iterators:
-                iterators[i] = source_factory(state["sources"][i], state["cursors"][i])
+            if i not in iterators or iterators[i][0] != state["cursors"][i]:
+                iterators[i] = (state["cursors"][i], source_factory(state["sources"][i], state["cursors"][i]))
             db.execute("SAVEPOINT shard")
-            stats = write_shard(iterators[i], state["sources"][i], db, files,
+            stats = write_shard(iterators[i][1], state["sources"][i], db, files,
                                 args.shard_mib*1024*1024,args.max_rows)
+            iterators[i] = (state["cursors"][i]+stats["consumed"], iterators[i][1])
             if not stats["train"] or not stats["validation"]:
                 db.execute("ROLLBACK TO shard")
                 db.execute("RELEASE shard")
