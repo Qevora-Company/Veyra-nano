@@ -5,6 +5,7 @@ import os
 import subprocess
 import shutil
 import tempfile
+import sys
 from pathlib import Path
 try:
     from .learn_teacher import learn, digest
@@ -12,6 +13,12 @@ try:
 except ImportError:
     from learn_teacher import learn, digest
     from package_portable import windows_x64, checksums
+
+def safe_console_text(value, encoding=None):
+    """Make captured UTF-8 child output printable on legacy Windows consoles."""
+    encoding = encoding or getattr(sys.stdout, "encoding", None) or "utf-8"
+    return str(value).encode(encoding, errors="backslashreplace").decode(encoding)
+
 
 def smoke(exe, export=None):
     exe=exe.resolve()
@@ -84,7 +91,7 @@ def smoke(exe, export=None):
             def run_portable(args, text=None):
                 result=subprocess.run([str(portable),*args],cwd=root,env=portable_env,
                     input=text,text=True,encoding="utf-8",capture_output=True,check=True,timeout=120)
-                print(result.stdout)
+                print(safe_console_text(result.stdout))
                 assert "\x1b" not in result.stdout
                 return result.stdout
             assert "0.1.0" in run_portable(["--version"])
