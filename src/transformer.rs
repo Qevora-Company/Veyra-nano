@@ -28,6 +28,7 @@ impl NanoConfig {
         };
         fn dimension(name:&str,default:usize)->Result<usize,String>{match std::env::var(name){Ok(v)=>v.parse().map_err(|_|format!("Invalid integer for {name}")),Err(std::env::VarError::NotPresent)=>Ok(default),Err(e)=>Err(e.to_string())}}
         c.d_model=dimension("VEYRA_WIDTH",c.d_model)?;c.d_ff=dimension("VEYRA_FF",c.d_ff)?;c.n_heads=dimension("VEYRA_HEADS",c.n_heads)?;c.n_layers=dimension("VEYRA_LAYERS",c.n_layers)?;c.max_sequence=dimension("VEYRA_CONTEXT",c.max_sequence)?;
+        if let Ok(value) = std::env::var("VEYRA_DROPOUT") { c.dropout = value.parse().map_err(|_| "Invalid VEYRA_DROPOUT")?; }
         c.validate()?;Ok(c)
     }
     pub fn validate(&self) -> Result<(), String> {
@@ -92,7 +93,7 @@ impl VeyraNano {
         self.generate_sampled_until(prompt,max_new_tokens,device,temperature,top_k,seed,&[])
     }
     pub fn generate_sampled_until(&self, prompt: &[u32], max_new_tokens: usize, device: &Device, temperature: f32, top_k: usize, seed: u64, stop: &[Vec<u32>]) -> Result<Vec<u32>, String> {
-        if !temperature.is_finite() || temperature <= 0.0 { return Err("temperature must be finite and positive".into()); }
+        if !temperature.is_finite() || temperature < 0.0 { return Err("temperature must be finite and nonnegative".into()); }
         if prompt.is_empty() { return Err("prompt must contain at least one token".into()); }
         if prompt.iter().any(|&id|id as usize>=self.vocab_size){return Err("prompt token outside model vocabulary".into());}
         let mut state = if seed == 0 { 0x9e3779b97f4a7c15 } else { seed };
@@ -111,13 +112,13 @@ impl VeyraNano {
             ranked.sort_by(|a,b| values[*b].total_cmp(&values[*a]));
             ranked.truncate(top_k.max(1).min(ranked.len()));
             let max = ranked.iter().map(|i| values[*i]).fold(f32::NEG_INFINITY, f32::max);
-            let weights: Vec<f32> = ranked.iter().map(|i| ((values[*i]-max)/temperature).exp()).collect();
+            let weights: Vec<f32> = ranked.iter().enumerate().map(|(rank,i)| if temperature == 0.0 { if rank == 0 {1.0} else {0.0} } else { ((values[*i]-max)/temperature).exp() }).collect();
             let total: f32 = weights.iter().sum();
             if !total.is_finite() || total <= 0.0 { return Err("invalid sampling distribution".into()); }
             state ^= state << 13; state ^= state >> 7; state ^= state << 17;
             let mut draw = (state as f64 / u64::MAX as f64) as f32 * total;
             let mut selected = *ranked.last().unwrap();
-            for (i, weight) in ranked.iter().zip(weights.iter()) { draw -= *weight; if draw <= 0.0 { selected = *i; break; } }
+            for (i, weight) in ranked.iter().zip(weights.iter()) { draw -= *weight; if draw <= 0.0 && *weight > 0.0 { selected = *i; break; } }
             let token = selected as u32;
             generated.push(token);
             if stop.iter().any(|s| !s.is_empty() && generated.ends_with(s)){break;}
@@ -175,46 +176,49 @@ pub fn train_batch(
     Ok((updated, loss_value))
 }
 
-/// One supervised instruction update. Prompt positions are excluded from the loss:
-/// the first scored logit predicts the first assistant-response token.
-pub fn train_sft_example(
-    model: VeyraNano,
-    optimizer: &mut ModuleOptimizer,
-    tokens: &[u32],
-    prompt_token_count: usize,
-    device: &Device,
-    learning_rate: f64,
-) -> Result<(VeyraNano, f32), String> {
+/// Assistant-only cross-entropy shared by training and held-out evaluation.
+fn response_loss(model: &VeyraNano, tokens: &[u32], prompt_token_count: usize, device: &Device) -> Result<Tensor<1>, String> {
     if prompt_token_count == 0 || prompt_token_count >= tokens.len() {
         return Err("SFT example must contain a non-empty prompt and response".into());
     }
     if tokens.len() - 1 > model.max_sequence {
         return Err(format!("SFT sequence length {} exceeds model context {}", tokens.len() - 1, model.max_sequence));
     }
-    if learning_rate <= 0.0 || !learning_rate.is_finite() {
-        return Err("learning rate must be finite and positive".into());
+    if tokens.iter().any(|&id| id as usize >= model.vocab_size) {
+        return Err("SFT token outside model vocabulary".into());
     }
-    let input_ids: Vec<i64> = tokens[..tokens.len()-1].iter().map(|v| *v as i64).collect();
-    let target_ids: Vec<i64> = tokens[1..].iter().map(|v| *v as i64).collect();
-    let seq = input_ids.len();
-    let inputs = Tensor::<2, Int>::from_data(TensorData::new(input_ids, [1, seq]), device);
-    let targets = Tensor::<2, Int>::from_data(TensorData::new(target_ids, [1, seq]), device);
+    let seq = tokens.len() - 1;
+    let inputs = Tensor::<2, Int>::from_data(TensorData::new(tokens[..seq].iter().map(|v| *v as i64).collect::<Vec<_>>(), [1, seq]), device);
+    let targets = Tensor::<2, Int>::from_data(TensorData::new(tokens[1..].iter().map(|v| *v as i64).collect::<Vec<_>>(), [1, seq]), device);
     let logits = model.forward(inputs)?;
     let vocab = logits.dims()[2];
-    let response_start = prompt_token_count - 1;
-    let response_logits = logits.slice([0..1, response_start..seq, 0..vocab]);
-    let response_targets = targets.slice([0..1, response_start..seq]);
-    let response_len = seq - response_start;
-    let loss = CrossEntropyLossConfig::new().init(device)
-        .forward(response_logits.reshape([response_len, vocab]), response_targets.reshape([response_len]))
-        .mean();
+    let start = prompt_token_count - 1;
+    let n = seq - start;
+    Ok(CrossEntropyLossConfig::new().init(device).forward(
+        logits.slice([0..1, start..seq, 0..vocab]).reshape([n, vocab]),
+        targets.slice([0..1, start..seq]).reshape([n])).mean())
+}
+
+pub fn evaluate_sft_example(model: &VeyraNano, tokens: &[u32], prompt_len: usize, device: &Device) -> Result<f32, String> {
+    let value = response_loss(model, tokens, prompt_len, device)?.into_scalar::<f32>();
+    if !value.is_finite() { return Err("non-finite evaluation loss".into()); }
+    Ok(value)
+}
+
+/// One real supervised update, excluding the input prompt from the loss.
+pub fn train_sft_example(
+    model: VeyraNano, optimizer: &mut ModuleOptimizer, tokens: &[u32],
+    prompt_token_count: usize, device: &Device, learning_rate: f64,
+) -> Result<(VeyraNano, f32), String> {
+    if !learning_rate.is_finite() || learning_rate <= 0.0 {
+        return Err("learning rate must be finite and positive".into());
+    }
+    let loss = response_loss(&model, tokens, prompt_token_count, device)?;
     let loss_value = loss.clone().into_scalar::<f32>();
     if !loss_value.is_finite() { return Err("non-finite SFT loss".into()); }
     let gradients = GradientsParams::from_grads(loss.backward(), &model);
-    let updated = optimizer.step(learning_rate, model, gradients);
-    Ok((updated, loss_value))
+    Ok((optimizer.step(learning_rate, model, gradients), loss_value))
 }
-
 
 /// Pairwise preference optimization with a supervised anchor (reference-free).
 /// Uses mean response log-probability, excluding prompt tokens.

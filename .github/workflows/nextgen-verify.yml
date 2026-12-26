@@ -24,6 +24,6 @@ jobs:
       - name: Compile Rust
         run: cargo check --all-targets
       - name: Test Rust
-        run: cargo test --lib --bins
+        run: cargo test --all-targets
       - name: Verify source was not overwritten
         run: git diff --exit-code -- src build.rs Cargo.toml

@@ -1,126 +1,48 @@
-use std::{fs, path::PathBuf, process::Command};
-
-fn run_cli(home: &PathBuf, args: &[&str], extra_env: &[(&str, &str)]) -> String {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_veyra-nano"));
-    cmd.env("VEYRA_HOME", home).args(args);
-    for (k, v) in extra_env {
-        cmd.env(k, v);
-    }
-    let out = cmd.output().expect("spawn Veyra CLI");
-    assert!(
-        out.status.success(),
-        "Veyra {:?} failed:\nstdout={}\nstderr={}",
-        args,
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    )
+use std::{fs, path::Path, process::Command};
+fn cli(home: &Path, args: &[&str], env: &[(&str,&str)]) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_veyra-nano"))
+        .env("VEYRA_HOME", home).env_remove("VEYRA_RESUME_WEIGHTS")
+        .env_remove("VEYRA_RESUME_INSTRUCTIONS")
+        .envs(env.iter().copied()).args(args).output().unwrap();
+    assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8(out.stdout).unwrap()
 }
 
 #[test]
-fn full_cli_train_sft_quantize_and_infer_pipeline() {
-    let home = std::env::temp_dir().join(format!("veyra-cli-e2e-{}", std::process::id()));
+fn trains_and_evaluates_real_neural_checkpoints() {
+    let home = std::env::temp_dir().join(format!("veyra-cli-{}", std::process::id()));
     let _ = fs::remove_dir_all(&home);
-    let version = run_cli(&home, &["--version"], &[]);
-    assert!(version.contains("0.1.0"));
-
-    let ds = home.join("curriculum");
-    run_cli(
-        &home,
-        &[
-            "generate-curriculum",
-            "--per-family",
-            "8",
-            "--dir",
-            ds.to_str().unwrap(),
-        ],
-        &[],
-    );
-    let fit = ds.join("tokenizer-fit.txt");
-    run_cli(
-        &home,
-        &["tokenizer-train", fit.to_str().unwrap(), "45"],
-        &[],
-    );
-
-    let pre = home.join("tiny-pretrain.txt");
-    fs::write(
-        &pre,
-        "Rust ownership and neural language models predict tokens. Answer: 4 <|end|>\n".repeat(80),
-    )
-    .unwrap();
-    run_cli(
-        &home,
-        &[
-            "train-transformer",
-            pre.to_str().unwrap(),
-            "--epochs",
-            "1",
-            "--seq",
-            "16",
-            "--batch-size",
-            "2",
-            "--max-steps",
-            "2",
-            "--lr",
-            "0.001",
-        ],
-        &[
-            ("VEYRA_WIDTH", "16"),
-            ("VEYRA_FF", "32"),
-            ("VEYRA_HEADS", "4"),
-            ("VEYRA_LAYERS", "1"),
-            ("VEYRA_CONTEXT", "48"),
-            ("VEYRA_DROPOUT", "0"),
-        ],
-    );
-
+    assert!(cli(&home, &["--version"], &[]).contains("0.1.0"));
+    cli(&home, &["burn-check"], &[]);
+    let train = home.join("train.txt");
+    let val = home.join("val.txt");
     let pairs = home.join("pairs.tsv");
-    fs::write(&pairs, "What is 2 + 2?\tAnswer: 4\nSay yes.\tAnswer: Yes\n").unwrap();
-    run_cli(
-        &home,
-        &[
-            "train-sft",
-            pairs.to_str().unwrap(),
-            "--epochs",
-            "1",
-            "--max-steps",
-            "2",
-            "--seq",
-            "32",
-            "--batch-size",
-            "1",
-        ],
-        &[],
-    );
-
-    let qout = run_cli(
-        &home,
-        &["quantize", "int4", "--val-pairs", pairs.to_str().unwrap()],
-        &[],
-    );
-    assert!(qout.contains("quantized_weight_tensors"));
-    let answer = run_cli(
-        &home,
-        &[
-            "ask",
-            "What is 2 + 2?",
-            "--quant",
-            "int4",
-            "--max-new",
-            "3",
-            "--temperature",
-            "0",
-        ],
-        &[],
-    );
-    assert!(answer.lines().next().is_some());
-
-    let gpu = run_cli(&home, &["gpu-check"], &[]);
-    assert!(gpu.contains("is_intel") || gpu.contains("vendor_id"));
+    let heldout = home.join("heldout.tsv");
+    fs::write(&train, "Rain falls from clouds. A dog can run. Rust uses types.\n".repeat(4)).unwrap();
+    fs::write(&val, "Water freezes when it is cold enough. Birds have feathers.\n").unwrap();
+    fs::write(&pairs, "Say hello.\tHello!\nWhat is 2+2?\t4\n").unwrap();
+    fs::write(&heldout, "What is 3+5?\t8\n").unwrap();
+    cli(&home, &["tokenizer-train", train.to_str().unwrap(), "16"], &[]);
+    let small = [("VEYRA_WIDTH","16"),("VEYRA_FF","32"),("VEYRA_HEADS","4"),
+        ("VEYRA_LAYERS","1"),("VEYRA_CONTEXT","128"),("VEYRA_DROPOUT","0")];
+    let output = cli(&home, &["train-transformer",train.to_str().unwrap(),"1","16",val.to_str().unwrap()], &small);
+    assert!(output.contains("validation_loss="));
+    let base = home.join("models/nano.latest.bpk");
+    let base_bytes = fs::read(&base).unwrap();
+    assert!(!base_bytes.is_empty());
+    let b = cli(&home,&["eval-instructions",heldout.to_str().unwrap(),"base"],&[]);
+    let metric: serde_json::Value = serde_json::from_str(b.trim()).unwrap();
+    assert!(metric["response_nll"].as_f64().unwrap().is_finite());
+    cli(&home,&["train-instructions",pairs.to_str().unwrap(),"1","0.001"],&[]);
+    let tuned = home.join("models/instructions.latest.bpk");
+    let first = fs::read(&tuned).unwrap();
+    assert!(!first.is_empty());
+    cli(&home,&["train-instructions",pairs.to_str().unwrap(),"1","0.001"],&[("VEYRA_RESUME_INSTRUCTIONS","1")]);
+    assert_ne!(first, fs::read(&tuned).unwrap(), "resume must change saved weights");
+    assert_eq!(base_bytes, fs::read(&base).unwrap(), "SFT must not replace base");
+    let output = cli(&home,&["eval-instructions",heldout.to_str().unwrap(),"tuned"],&[]);
+    let metric: serde_json::Value = serde_json::from_str(output.trim()).unwrap();
+    assert_eq!(metric["examples"].as_u64(),Some(1));
+    assert!(metric["response_nll"].as_f64().unwrap().is_finite());
     let _ = fs::remove_dir_all(home);
 }

@@ -54,3 +54,32 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 }
+
+
+// Encode identical assistant-only examples for training and evaluation.
+// Prompt and response are separate BPE segments to preserve the loss boundary.
+pub fn encoded_examples(raw: &str, tok: &crate::tokenizer::BpeTokenizer, context: usize) -> Result<Vec<(Vec<u32>, usize)>, String> {
+    let mut examples = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (i, line) in raw.lines().enumerate() {
+        if line.trim().is_empty() || line.trim_start().starts_with('#') { continue; }
+        let (prompt, response) = line.split_once('\t').ok_or_else(|| format!("line {} must be prompt<TAB>response", i + 1))?;
+        let (prompt, response) = (prompt.trim(), response.trim());
+        if prompt.is_empty() || response.is_empty() { return Err(format!("empty instruction at line {}", i + 1)); }
+        if !seen.insert((prompt, response)) { continue; }
+        if ["<|user|>", "<|assistant|>", "<|end|>"].iter().any(|marker| response.contains(*marker)) {
+            return Err(format!("reserved response marker at line {}", i + 1));
+        }
+        let expanded = prompt.replace("\\n", "\n");
+        let mut ids = tok.encode(&format!("<|user|>\n{}\n<|assistant|>\n", expanded));
+        let prompt_len = ids.len();
+        ids.extend(tok.encode(response));
+        ids.extend(tok.encode("<|end|>"));
+        if prompt_len == 0 || prompt_len >= ids.len() || ids.len() - 1 > context {
+            return Err(format!("instruction at line {} exceeds context or is empty", i + 1));
+        }
+        examples.push((ids, prompt_len));
+    }
+    if examples.is_empty() { return Err("no instruction examples found".into()); }
+    Ok(examples)
+}
