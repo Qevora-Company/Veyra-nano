@@ -50,25 +50,54 @@ pub fn sample_corpus(path: &Path, max_bytes: usize) -> io::Result<Vec<String>> {
     let limit=max_bytes/CHUNK;
     let mut heap=BinaryHeap::<(u64,usize,String)>::new();
     let mut index=0usize;
+    let mut chunk=String::with_capacity(CHUNK);
+    let mut add_chunk=|text:String| {
+        let key=text.bytes().fold(0xcbf29ce484222325u64,|h,b|(h^b as u64).wrapping_mul(0x100000001b3));
+        if heap.len()<limit || heap.peek().is_some_and(|(top,_,_)| key<*top) {
+            if heap.len()==limit { heap.pop(); }
+            heap.push((key,index,text));
+        }
+        index+=1;
+    };
     for line in io::BufReader::new(fs::File::open(path)?).lines() {
-        let line=line?;
+        let mut line=line?;
+        line.push('\n');
         let mut start=0;
         while start<line.len() {
-            let mut end=(start+CHUNK).min(line.len());
+            let mut end=(start+CHUNK-chunk.len()).min(line.len());
             while !line.is_char_boundary(end) { end-=1; }
-            let text=&line[start..end];
-            let key=text.bytes().fold(0xcbf29ce484222325u64,|h,b|(h^b as u64).wrapping_mul(0x100000001b3));
-            if heap.len()<limit || heap.peek().is_some_and(|(top,_,_)| key<*top) {
-                if heap.len()==limit { heap.pop(); }
-                heap.push((key,index,text.to_owned()));
+            if end==start {
+                add_chunk(std::mem::replace(&mut chunk,String::with_capacity(CHUNK)));
+                continue;
             }
-            index+=1;
+            chunk.push_str(&line[start..end]);
             start=end;
+            if chunk.len()==CHUNK {
+                add_chunk(std::mem::replace(&mut chunk,String::with_capacity(CHUNK)));
+            }
         }
     }
+    if !chunk.is_empty() { add_chunk(chunk); }
+    drop(add_chunk);
     let mut values=heap.into_vec();
     values.sort_unstable_by_key(|(_,index,_)|*index);
     let docs:Vec<_>=values.into_iter().map(|(_,_,text)|text).collect();
     if docs.is_empty() { return Err(io::Error::new(io::ErrorKind::InvalidData,"empty tokenizer training corpus")); }
     Ok(docs)
+}
+
+#[cfg(test)]
+mod corpus_sampling_tests {
+    use super::*;
+    #[test]
+    fn sample_budget_covers_short_lines_and_keeps_utf8() {
+        let p=std::env::temp_dir().join(format!("veyra-sample-{}.txt",std::process::id()));
+        fs::write(&p, "مرحبا hello world\n".repeat(700)).unwrap();
+        let a=sample_corpus(&p,8192).unwrap();
+        let b=sample_corpus(&p,8192).unwrap();
+        assert_eq!(a,b);
+        let bytes=a.iter().map(|s|s.len()).sum::<usize>();
+        assert!(bytes>4000&&bytes<=8192);
+        let _=fs::remove_file(p);
+    }
 }

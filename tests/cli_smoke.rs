@@ -1,7 +1,7 @@
 use std::{fs, path::Path, process::Command};
 fn cli(home: &Path, args: &[&str], env: &[(&str,&str)]) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_veyra-nano"))
-        .env("VEYRA_HOME", home).env_remove("VEYRA_RESUME_WEIGHTS")
+        .env("VEYRA_HOME", home).env("VEYRA_BACKEND","cpu").env_remove("VEYRA_RESUME_WEIGHTS")
         .env_remove("VEYRA_RESUME_INSTRUCTIONS")
         .envs(env.iter().copied()).args(args).output().unwrap();
     assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));

@@ -4,12 +4,14 @@ Qevora's Rust-first local language-model research project. This is a development
 
 ## Current implementation
 
-- Burn 0.22.1 tensor runtime with Flex backend.
+- Burn 0.22.1 tensor runtime with Flex CPU and experimental explicit WGPU selection.
 - Decoder-only Transformer language-model path with token embeddings, positional encoding, causal attention mask, Transformer blocks, normalization and vocabulary projection.
 - Byte-level BPE tokenizer training and serialization.
 - UTF-8 corpus cleaning, exact deduplication and deterministic train/validation split.
 - Next-token cross-entropy training with Burn automatic differentiation and AdamW.
-- Epoch model and optimizer checkpoints, plus validation-loss calculation.
+- Streaming corpus training, bounded tokenizer fitting, epoch model and optimizer checkpoints, and held-out next-token / assistant-token evaluation.
+- Optional approved API teacher imports, isolated SFT candidates, retention and optional task-accuracy regression gates.
+- Stateless deterministic multi-turn `ask` and exact-match behavioral evaluation.
 - Local BM25 keyword-retrieval notes.
 - Persistent multi-turn console conversation history stored under `VEYRA_HOME/conversations/`.
 - Console-first Windows CLI; no browser UI is opened.
@@ -59,13 +61,15 @@ Veyra.exe train-instructions datasets\instructions.tsv 1 0.0001
 
 The command requires `veyra-data\models\nano.latest.bpk`, loads those pretrained weights, masks prompt positions out of the loss, trains only on assistant response tokens, and writes `instructions.latest.bpk`. Chat prefers that fine-tuned checkpoint when it exists. This is supervised fine-tuning, not proof of assistant quality; evaluate on held-out examples before relying on it.
 
+See [training workflow](docs/nano-training.md) and [device selection](docs/compute-backend.md) for reproducible commands and limitations.
+
 ## Current limitations
 
 - No pretrained or production-trained Nano weights are included. Training a capable model requires a large, diverse, curated and licensed corpus, significant compute, and measured evaluation.
 - Supervised fine-tuning is implemented with assistant-response-only loss masking and a `train-instructions` command. It still requires a sufficiently trained base checkpoint and a large, reviewed, licensed prompt/response dataset. Preference tuning and verified coding/reasoning capability are not yet available.
 - Memory is BM25 keyword retrieval, not semantic/vector memory.
-- No browser/research integration, voice interface, or automatic continual learning.
-- GPU acceleration on Intel integrated graphics has not been verified; Flex CPU is the current correctness baseline.
+- Optional teacher API requests and a reviewed/arithmetically verified learning workflow are available; browser research, voice and fully autonomous learning across general domains remain unfinished.
+- Intel integrated/discrete WGPU selection is implemented, but actual device testing is required; Flex CPU remains the default.
 - Windows build and runtime smoke tests are being added to CI; do not treat an artifact as a release until those tests pass.
 
 ## Development gates
