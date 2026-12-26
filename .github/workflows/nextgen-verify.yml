@@ -3,6 +3,11 @@ on:
   push:
     branches: [veyra-nano-nextgen]
   workflow_dispatch:
+    inputs:
+      release_profile:
+        description: Build fully optimized release profile instead of fast development profile
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -28,18 +33,24 @@ jobs:
         run: cargo check --all-targets
       - name: Test Rust
         run: cargo test --all-targets
-      - name: Build Linux console
-        if: runner.os != 'Windows'
+      - name: Build console (optimized development profile)
+        if: runner.os != 'Windows' || !inputs.release_profile
         run: cargo build
       - name: Build optimized Windows x64 console
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && inputs.release_profile
         run: cargo build --release
       - name: Verify real teacher update and rollback gate
         shell: bash
+        env:
+          RELEASE_PROFILE: ${{ inputs.release_profile }}
         run: |
           exe=target/debug/veyra-nano
           if [[ "$RUNNER_OS" == Windows ]]; then
-            exe=target/release/veyra-nano.exe
+            if [[ "$RELEASE_PROFILE" == "true" ]]; then
+              exe=target/release/veyra-nano.exe
+            else
+              exe="$exe.exe"
+            fi
             python scripts/verify_teacher_neural.py "$exe" --export "$RUNNER_TEMP/veyra-dev-smoke"
           else
             python scripts/verify_teacher_neural.py "$exe"
