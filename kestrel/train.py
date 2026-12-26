@@ -107,9 +107,9 @@ def collate(pairs):
 
 
 def summed_loss(model, x, y):
-    # bfloat16 on NVIDIA cards with native support; older ones (such as the T4) and CPUs use float32.
-    use = x.is_cuda and torch.cuda.get_device_capability()[0] >= 8
-    with torch.autocast("cuda", dtype=torch.bfloat16, enabled=use):
+    # Mixed precision on NVIDIA cards (float16 on older ones such as the T4); CPUs use float32.
+    kind = torch.bfloat16 if x.is_cuda and torch.cuda.get_device_capability()[0] >= 8 else torch.float16
+    with torch.autocast("cuda", dtype=kind, enabled=x.is_cuda):
         logits = model(x)
     return F.cross_entropy(logits.flatten(0, 1).float(), y.flatten(), ignore_index=-100, reduction="sum")
 
@@ -205,6 +205,8 @@ def train(model, data, settings: Settings, run_dir, validation=None, resume=Fals
     # Extending a run would change the schedule, so every setting must match on resume.
     fingerprint = sha256_bytes(json.dumps([asdict(s), model.config.to_dict(), data.fingerprint()], sort_keys=True).encode())
     step, best, history = 0, None, []
+    # float16 gradients need scaling; this does nothing on CPUs and bfloat16 cards.
+    scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda" and torch.cuda.get_device_capability()[0] < 8)
     if resume:
         path, meta = latest_checkpoint(run, log)
         if meta["fingerprint"] != fingerprint:
@@ -237,7 +239,7 @@ def train(model, data, settings: Settings, run_dir, validation=None, resume=Fals
         for i in range(0, len(mine), s.batch_size):
             x, y = collate(mine[i : i + s.batch_size])
             loss = summed_loss(model, x.to(device), y.to(device))
-            (loss / tokens).backward()
+            scaler.scale(loss / tokens).backward()
             total += loss.item()
         if distributed:
             box = torch.tensor([total], dtype=torch.float64)
@@ -246,10 +248,13 @@ def train(model, data, settings: Settings, run_dir, validation=None, resume=Fals
             for p in model.parameters():
                 dist.all_reduce(p.grad)
         train_loss = total / tokens
+        scaler.unscale_(optimizer)
         norm = torch.nn.utils.clip_grad_norm_(model.parameters(), s.clip).item()
-        if not (math.isfinite(train_loss) and math.isfinite(norm)):
+        # With scaling, an overflowing gradient is expected now and then: that step is skipped.
+        if not (math.isfinite(train_loss) and (math.isfinite(norm) or scaler.is_enabled())):
             raise FloatingPointError(f"non-finite loss or gradient at step {step + 1}; last checkpoint is unchanged")
-        optimizer.step()
+        scaler.step(optimizer)
+        scaler.update()
         step += 1
         record = {"step": step, "lr": rate, "loss": train_loss, "grad_norm": norm}
         evaluate_now = validation is not None and (step % s.eval_every == 0 or step == s.steps)

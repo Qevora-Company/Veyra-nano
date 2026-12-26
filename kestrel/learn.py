@@ -183,7 +183,7 @@ def learn(folders, home, preset="laptop", steps=3000, tune_steps=1000, batch=8, 
     mine = user_examples(home / "examples.jsonl", tok, config.max_seq_len)
     mine += user_examples(home / "downloaded.jsonl", tok, config.max_seq_len)
     mine += user_examples(home / "teacher.jsonl", tok, config.max_seq_len)
-    name = "Veyra Kestrel Plus" if preset == "plus" else "Veyra Kestrel"
+    name = "Veyra Kestrel Plus" if preset in ("plus", "cloud") else "Veyra Kestrel"
     lessons = [encode_pair(tok, row) for row in identity.variations(name)]
     practice = synth.generate(max(8, min(12000, tune_steps * batch, max(2000, len(mine)))), "train")
     encoded = [chat.encode_conversation(tok, r["messages"]) for r in practice]

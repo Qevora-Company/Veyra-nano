@@ -251,6 +251,12 @@ def cmd_teacher(a):
     run(a.model, a.home, a.count)
 
 
+def cmd_cloud(a):
+    from .cloud import run
+
+    run(a.home, a.rounds)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="kestrel")
     sub = p.add_subparsers(required=True)
@@ -262,6 +268,9 @@ def main(argv=None):
 
     command("params", cmd_params)
     command("talk", cmd_talk)
+    s = command("cloud", cmd_cloud)
+    s.add_argument("--home", default="my-kestrel-plus")
+    s.add_argument("--rounds", type=int, default=0, help="0 means until stopped")
     s = command("self-learn", cmd_self_learn)
     s.add_argument("--nonstop", action="store_true", help="train round after round until the window is closed")
     s.add_argument("--plus", action="store_true", help="the larger model, in my-kestrel-plus")
