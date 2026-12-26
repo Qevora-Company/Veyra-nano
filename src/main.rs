@@ -4,6 +4,7 @@ mod web_teacher;
 mod voice;
 mod learning_cli;
 mod knowledge;
+mod terminal;
 use veyra_nano::burn_runtime;
 use burn::prelude::*;
 use veyra_nano::transformer::{NanoConfig,VeyraNano,train_token_file,evaluate_token_file,train_sft_example,adamw_optimizer};
@@ -11,13 +12,55 @@ use veyra_nano::{Storage,dataset,tokenizer::BpeTokenizer};
 use std::io::{self,Write,IsTerminal};
 fn main(){if let Err(e)=run(){eprintln!("Error: {e}");if std::env::args_os().len()==1&&io::stdin().is_terminal(){eprintln!("Press Enter to close.");let mut wait=String::new();let _=io::stdin().read_line(&mut wait);}std::process::exit(1);}}
 fn run()->Result<(),Box<dyn std::error::Error>>{
- let mut args=std::env::args().skip(1);
+ let args:Vec<String>=std::env::args().skip(1).collect();
+ let exe_dir=std::env::current_exe()?.parent().ok_or("Cannot locate executable directory")?.to_path_buf();
+ let root=std::env::var_os("VEYRA_HOME").map(std::path::PathBuf::from).unwrap_or_else(||exe_dir.join("veyra-data"));
+ if args.first().map(String::as_str)==Some("menu") || (args.is_empty() && io::stdin().is_terminal() && io::stdout().is_terminal()){
+   return launcher(root,&exe_dir);
+ }
+ dispatch(args,root)
+}
+fn launcher(root:std::path::PathBuf,exe_dir:&std::path::Path)->Result<(),Box<dyn std::error::Error>>{
+ let term=terminal::Terminal::new();
+ let demo=exe_dir.join("smoke-data");
+ let has_demo=demo.join("model-status.json").is_file();
+ loop {
+   term.menu(&root,has_demo);
+   let Some(choice)=term.input("Select > ")? else {return Ok(())};
+   let result=match choice.as_str(){
+     "0"|"exit"|"/exit"=>return Ok(()),
+     "1"=>dispatch(vec!["chat".into()],root.clone()),
+     "2" if has_demo=>dispatch(vec!["chat".into()],demo.clone()),
+     "3"=>dispatch(vec!["status".into()],root.clone()),
+     "4"=>{
+       println!("Website teacher uses your browser, not an API. Copy prompts and paste reviewed answers.");
+       let Some(provider)=term.input("Provider (deepseek / qwen, Enter to cancel): ")? else {return Ok(())};
+       if provider.is_empty(){continue;}
+       if !matches!(provider.as_str(),"deepseek"|"qwen"){println!("Choose deepseek or qwen.");continue;}
+       let prompts=exe_dir.join("examples/website-teacher-prompts.jsonl");
+       println!("Default prompts: {}",terminal::clean(&prompts.display().to_string()));
+       let Some(path)=term.input("Prompt JSONL path (Enter for default): ")? else {return Ok(())};
+       let input=if path.is_empty(){prompts}else{std::path::PathBuf::from(path.trim_matches('"'))};
+       let Some(consent)=term.input("Confirm provider permits using its responses for training. Type ALLOW: ")? else {return Ok(())};
+       if consent!="ALLOW"{println!("Website session cancelled.");continue;}
+       let output=root.join("datasets").join(format!("{provider}-website.jsonl"));
+       dispatch(vec!["teacher-web".into(),provider,input.to_string_lossy().into_owned(),output.to_string_lossy().into_owned(),"--allow-provider-training".into()],root.clone())
+     },
+     "5"=>{term.guide(exe_dir);Ok(())},
+     "6"=>dispatch(vec!["burn-check".into()],root.clone()),
+     _=>{println!("Select one of the numbered options.");continue;}
+   };
+   if let Err(error)=result{eprintln!("Error: {}",terminal::clean(&error.to_string()));}
+ }
+}
+fn dispatch(args:Vec<String>,root:std::path::PathBuf)->Result<(),Box<dyn std::error::Error>>{
+ let mut args=args.into_iter();
  let cmd=args.next().unwrap_or_else(||"chat".into());
- let root=std::env::var_os("VEYRA_HOME").map(std::path::PathBuf::from).unwrap_or(std::env::current_exe()?.parent().unwrap().join("veyra-data"));
  let storage=Storage::open(root)?;
  match cmd.as_str(){
  "version"|"--version"=>{println!("Veyra Nano {} | Qevora | Rust local runtime",env!("CARGO_PKG_VERSION"));}
- "status"|"doctor"=>{println!("VEYRA NANO DIAGNOSTICS");println!("Data directory: {}",storage.root.display());for (label,path) in [("Tokenizer",storage.root.join("tokenizers/bpe.bin")),("Training dataset",storage.root.join("datasets/train.txt")),("Validation dataset",storage.root.join("datasets/validation.txt")),("Model checkpoint",storage.root.join("models/nano.latest.bpk")),("Model config",storage.root.join("models/nano-config.txt")),("Conversation history",storage.root.join("conversations/default.log"))]{println!("{label}: {}",if path.is_file(){format!("FOUND ({} bytes)",std::fs::metadata(path)?.len())}else{"MISSING".into()});}println!("Backend diagnostic: run Veyra.exe burn-check to test selected backend; VEYRA_BACKEND defaults to cpu.");}
+ "help"|"--help"|"-h"=>terminal::Terminal::new().help(),
+ "status"|"doctor"=>terminal::Terminal::new().status(&storage.root),
  "burn-check"|"gpu-check"=>{let (device,backend)=burn_runtime::select_device(true)?;if cmd=="gpu-check"&&backend=="Flex CPU"{return Err("Select VEYRA_BACKEND=intel or wgpu before gpu-check".into());}let started=std::time::Instant::now();let loss=burn_runtime::autodiff_smoke_test_on(&device)?;println!("Burn autodiff OK; backend={backend}; smoke loss={loss}; seconds={:.3}",started.elapsed().as_secs_f64());}
  "init"=>{let s=Storage::open(args.next().map(std::path::PathBuf::from).unwrap_or(storage.root))?;println!("Initialized {}",s.root.display());}
  "sample-corpus"=>{let dir=storage.root.join("datasets");std::fs::create_dir_all(&dir)?;let path=dir.join("corpus.txt");let sample=[
@@ -185,18 +228,17 @@ storage.root.join("models/instructions.latest.bpk")
    let research=match knowledge::Knowledge::open(&storage.root,&checkpoint,&tokenizer_path,&tok,&model,&device){Ok(index)=>index,Err(e)=>{eprintln!("Research unavailable: {e}");knowledge::Knowledge::empty()}};
    let history_path=storage.root.join("conversations/default.log");
    let mut history=veyra_nano::conversation::load(&history_path)?;
-   println!("VEYRA NANO 0.1.0 | Qevora | {backend}");
-   println!("Loaded checkpoint: {} | Previous turns: {}",checkpoint.display(),history.len());
+   let term=terminal::Terminal::new();
+   term.chat_header(&storage.root,&backend,&checkpoint,context_limit,history.len());
    let voice_args:Vec<String>=args.collect();
    if voice_args.iter().any(|a|a!="--voice"){return Err("Usage: chat [--voice]".into());}
    let mut voice_enabled=voice_args.iter().any(|a|a=="--voice");
    let mut tools_enabled=false;
-   println!("Commands: /exit, /reset, /remember <text>, /recall <query>, /voice on|off, /listen, /tools on|off, /correct <better answer>");
    loop{
-     print!("You: ");io::stdout().flush()?;
-     let mut line=String::new();
-     if io::stdin().read_line(&mut line)?==0||line.trim()=="/exit"{break;}
-     let mut user=line.trim().to_string();
+     let Some(mut user)=term.input("You: ")? else {break};
+     if user=="/exit"{break;}
+     if user=="/help"{term.chat_help();continue;}
+     if user=="/status"{println!("Backend: {} | Context: {} | History: {} | Voice: {} | Tools: {}",terminal::clean(&backend),context_limit,history.len(),voice_enabled,tools_enabled);continue;}
      if user=="/tools on"{tools_enabled=true;println!("Read-only tool proposals enabled; every tool requires approval.");continue;}
      if user=="/tools off"{tools_enabled=false;println!("Tool proposals disabled.");continue;}
      if user=="/voice on"{voice_enabled=true;println!("Voice replies enabled.");continue;}
@@ -204,7 +246,7 @@ storage.root.join("models/instructions.latest.bpk")
      if user=="/listen"{
        println!("Listening once (up to 12 seconds)...");
        match voice::listen(){
-         Ok(text) if !text.trim().is_empty()=>{println!("You (heard): {text}");user=text;},
+         Ok(text) if !text.trim().is_empty()=>{println!("You (heard): {}",terminal::clean(&text));user=text;},
          Ok(_)=>{println!("No confident speech recognized. Type instead or retry /listen.");continue;},
          Err(e)=>{eprintln!("{e}");continue;}
        }
@@ -227,7 +269,7 @@ storage.root.join("models/instructions.latest.bpk")
      }
      if user=="/reset"{std::fs::create_dir_all(storage.root.join("conversations"))?;history.clear();std::fs::write(&history_path,b"")?;println!("Conversation history cleared.");continue;}
      if let Some(note)=user.strip_prefix("/remember "){memory::remember(&storage.root,note)?;println!("Saved locally.");continue;}
-     if let Some(q)=user.strip_prefix("/recall "){for note in memory::recall(&storage.root,q)?{println!("Memory: {note}");}continue;}
+     if let Some(q)=user.strip_prefix("/recall "){for note in memory::recall(&storage.root,q)?{println!("Memory: {}",terminal::clean(&note));}continue;}
      let mut notes=memory::recall(&storage.root,&user)?;
      if tools_enabled{notes.insert(0,"Optional tools: output only JSON with tool calculate, a, b, op (+ - * /), or tool list_workspace, when useful.".into());}
      let cited=match research.retrieve(&user,&tok,&model,&device){Ok(docs)=>docs,Err(e)=>{eprintln!("Research retrieval failed: {e}");Vec::new()}};
@@ -250,7 +292,10 @@ storage.root.join("models/instructions.latest.bpk")
      let stops=vec![tok.encode("<|end|>"),tok.encode("<|user|>"),tok.encode("<|assistant|>")];
      let temperature=std::env::var("VEYRA_TEMPERATURE").ok().map(|v|v.parse::<f32>()).transpose()?.unwrap_or(0.8);
      let top_k=std::env::var("VEYRA_TOP_K").ok().map(|v|v.parse::<usize>()).transpose()?.unwrap_or(40);
-     let generated=model.generate_sampled_until(&ids,reserve,&device,temperature,top_k,seed,&stops).map_err(|e|format!("Generation failed: {e}"))?;
+     if term.interactive{println!("Generating locally...");}
+     let generated=match model.generate_sampled_until(&ids,reserve,&device,temperature,top_k,seed,&stops){
+       Ok(tokens)=>tokens,Err(e)=>{eprintln!("Generation failed: {}",terminal::clean(&e.to_string()));continue;}
+     };
      let elapsed=generation_started.elapsed().as_secs_f64();
      if std::env::var_os("VEYRA_BENCHMARK").is_some(){eprintln!("generated_tokens={} generation_seconds={:.6} tokens_per_second={:.2}",generated.len(),elapsed,generated.len() as f64/elapsed.max(1e-9));}
      let decoded=tok.decode_generated(&generated).map_err(|e|format!("Generated token decoding failed: {e}"))?;
@@ -279,8 +324,8 @@ storage.root.join("models/instructions.latest.bpk")
          }
        }
      }
-     println!("Veyra: {}",answer.trim());
-     if !cited.is_empty(){println!("Retrieved research (not necessarily used in the answer):");for doc in &cited{println!("- {}: {}",doc.title,doc.url);}}
+     term.answer(answer.trim(),generated.len(),elapsed);
+     if !cited.is_empty(){println!("Retrieved research (not necessarily used in the answer):");for doc in &cited{println!("- {}: {}",terminal::clean(&doc.title),terminal::clean(&doc.url));}}
      if voice_enabled{if let Err(e)=voice::speak(&answer){eprintln!("{e}");voice_enabled=false;}}
      veyra_nano::conversation::append(&history_path,&user,&answer)?;
      history.push((user,answer));

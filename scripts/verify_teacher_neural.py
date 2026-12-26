@@ -8,8 +8,10 @@ import tempfile
 from pathlib import Path
 try:
     from .learn_teacher import learn, digest
+    from .package_portable import windows_x64, checksums
 except ImportError:
     from learn_teacher import learn, digest
+    from package_portable import windows_x64, checksums
 
 def smoke(exe, export=None):
     exe=exe.resolve()
@@ -69,15 +71,45 @@ def smoke(exe, export=None):
             for dirname in ("scripts","examples","docs"):
                 shutil.copytree(repo/dirname,export/dirname,ignore=shutil.ignore_patterns("__pycache__","*.pyc"))
             (export/"smoke-evaluation.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+            (smoke_data/"model-status.json").write_text(json.dumps({
+                "quality":"smoke", "note":"Tiny CI fixture; not trained for useful conversation."
+            },indent=2),encoding="utf-8")
+            portable=export/"Veyra.exe"
+            if os.name=="nt" and not windows_x64(portable):
+                raise RuntimeError("Packaged executable is not Windows x64")
+            # Verify the staged executable and explicit demo menu, from an
+            # unrelated working directory, with no pre-existing trained model.
+            fresh_home=root/"portable-empty"
+            portable_env=dict(env,VEYRA_HOME=str(fresh_home),NO_COLOR="1")
+            def run_portable(args, text=None):
+                result=subprocess.run([str(portable),*args],cwd=root,env=portable_env,
+                    input=text,text=True,encoding="utf-8",capture_output=True,check=True,timeout=120)
+                print(result.stdout)
+                assert "\x1b" not in result.stdout
+                return result.stdout
+            assert "0.1.0" in run_portable(["--version"])
+            assert "Interactive launcher" in run_portable(["--help"])
+            assert "No trained checkpoint installed" in run_portable(["status"])
+            assert "Burn autodiff OK" in run_portable(["burn-check"])
+            menu=run_portable(["menu"],"3\n2\n/help\n/status\nHello!\n/exit\n5\n0\n")
+            assert "DEVELOPMENT SMOKE" in menu and "Veyra:" in menu
+            assert "/correct" in menu and "Training instructions:" in menu
+            assert not (fresh_home/"models/nano.latest.bpk").exists()
+            # Remove CI chat data from shipped demo.
+            for name in ("conversations","memory","datasets","workspace","browser","knowledge"):
+                shutil.rmtree(smoke_data/name,ignore_errors=True)
             (export/"README-SMOKE.txt").write_text(
-                "DEVELOPMENT SMOKE BUILD ONLY — NOT A CAPABLE TRAINED AI.\n"
-                "The tiny checkpoint verifies real gradient updates and checkpoint loading; it is NOT trained for useful conversation.\n"
-                "PowerShell: $env:VEYRA_HOME = (Join-Path $PWD 'smoke-data')\n"
-                "Then: .\\Veyra.exe chat\n"
-                "Optional Windows voice: /voice on and /listen.\n"
-                "For actual local training choose a fresh VEYRA_HOME and follow docs/nano-training.md.\n"
-                "Website trainer: .\\Veyra.exe teacher-web deepseek examples/website-teacher-prompts.jsonl teacher.jsonl --allow-provider-training\n",
+                "VEYRA NANO 0.1.0 | QEVORA | DEVELOPMENT BUILD\n"
+                "This is not a capable trained assistant. The tiny checkpoint verifies real neural updates and loading.\n"
+                "Extract the entire ZIP to any folder. Double-click Veyra.exe to open its terminal menu.\n"
+                "Choose 2 to try the smoke model. Choose 1 when trained weights are installed in veyra-data.\n"
+                "Use /help in chat, /voice on and /listen for optional Windows voice, /exit to return to menu.\n"
+                "Choose 4 for a permitted website-teacher session (no API key).\n"
+                "Choose 5 or read docs/nano-training.md to train a real model.\n"
+                "To choose a custom data folder, set VEYRA_HOME before launching Veyra.exe.\n",
                 encoding="utf-8")
+            (export/"SHA256.json").write_text(json.dumps(checksums(export),indent=2),encoding="utf-8")
+            print("Packaged Windows console and explicit smoke menu verified.")
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)

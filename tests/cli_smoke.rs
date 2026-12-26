@@ -77,3 +77,25 @@ fn trains_and_evaluates_real_neural_checkpoints() {
     assert!(feedback.contains("Hello, how can I help?"));
     let _ = fs::remove_dir_all(home);
 }
+
+#[test]
+fn portable_launcher_is_readable_without_a_tty() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let home=std::env::temp_dir().join(format!("veyra-menu-{}",std::process::id()));
+    let _=fs::remove_dir_all(&home);
+    assert!(cli(&home,&["--help"],&[]).contains("Interactive launcher"));
+    let mut child=Command::new(env!("CARGO_BIN_EXE_veyra-nano"))
+        .env("VEYRA_HOME",&home).env("NO_COLOR","1")
+        .arg("menu").stdin(Stdio::piped()).stdout(Stdio::piped())
+        .stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(b"1\n3\n5\n0\n").unwrap();
+    let chat=child.wait_with_output().unwrap();
+    assert!(chat.status.success(),"{}",String::from_utf8_lossy(&chat.stderr));
+    let output=String::from_utf8(chat.stdout).unwrap();
+    assert!(output.contains("No trained checkpoint installed"));
+    assert!(output.contains("Training instructions:"));
+    assert!(String::from_utf8_lossy(&chat.stderr).contains("No trained model checkpoint"));
+    assert!(!output.contains('\x1b'));
+    let _=fs::remove_dir_all(home);
+}

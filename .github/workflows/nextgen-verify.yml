@@ -28,14 +28,18 @@ jobs:
         run: cargo check --all-targets
       - name: Test Rust
         run: cargo test --all-targets
-      - name: Build console for real teacher training check
+      - name: Build Linux console
+        if: runner.os != 'Windows'
         run: cargo build
+      - name: Build optimized Windows x64 console
+        if: runner.os == 'Windows'
+        run: cargo build --release
       - name: Verify real teacher update and rollback gate
         shell: bash
         run: |
           exe=target/debug/veyra-nano
           if [[ "$RUNNER_OS" == Windows ]]; then
-            exe="$exe.exe"
+            exe=target/release/veyra-nano.exe
             python scripts/verify_teacher_neural.py "$exe" --export "$RUNNER_TEMP/veyra-dev-smoke"
           else
             python scripts/verify_teacher_neural.py "$exe"
@@ -44,7 +48,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: Veyra-Nano-Windows-x64-DEVELOPMENT-SMOKE-ONLY
+          name: Veyra-Nano-Windows-x64-Terminal-DEVELOPMENT
           path: ${{ runner.temp }}/veyra-dev-smoke
           if-no-files-found: error
           retention-days: 14
