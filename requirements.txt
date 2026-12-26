@@ -1,5 +1,5 @@
 torch>=2.4
 numpy
 pytest
-tokenizers
+tokenizers>=0.20,<1
 safetensors
