@@ -1,0 +1,32 @@
+name: Kestrel exe
+on:
+  push:
+    branches: [claude-development]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyinstaller
+      - run: python build_exe.py
+      - name: Check the built program chats and trains
+        shell: bash
+        run: |
+          cp -r dist/Kestrel "$RUNNER_TEMP/check"
+          cd "$RUNNER_TEMP/check"
+          printf '1\nwhat is 47 + 38?\n/exit\n4\n' | ./Kestrel.exe | tee chat.log
+          grep 85 chat.log
+          ./Kestrel.exe learn --preset micro --steps 12 --tune-steps 8
+          test -f my-kestrel/chat.pt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kestrel-windows
+          path: dist/Kestrel
+          retention-days: 90

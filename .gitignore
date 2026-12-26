@@ -10,3 +10,7 @@ my-kestrel-plus/
 .cache/
 .venv-gpu/
 speed.json
+build/
+dist/
+*.spec
+training.lock

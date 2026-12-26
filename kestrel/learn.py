@@ -6,6 +6,7 @@ Optional <home>/examples.jsonl adds your own {"question": ..., "answer": ...} li
 Put your reasoning inside the answer as <think>steps</think>final.
 """
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -50,7 +51,11 @@ def collect(folders, limit_bytes=200_000_000):
 
 def starter_texts():
     out = []
-    for _, _, _, path in stdlib_files():
+    if getattr(sys, "frozen", False):  # in Kestrel.exe the files are shipped beside the program
+        paths = sorted(Path(sys.executable).parent.glob("starter/*.txt"))
+    else:
+        paths = (path for _, _, _, path in stdlib_files())
+    for path in paths:
         try:
             out.append(path.read_text(encoding="utf-8"))
         except (UnicodeDecodeError, OSError):

@@ -57,6 +57,13 @@ Install [Ollama](https://ollama.com), run `ollama pull qwen2.5:1.5b`, then run `
 separate: nothing is copied from the teacher's files. Teacher answers can be wrong. Use only teachers whose
 license allows this. Kestrel does not collect answers from chat websites.
 
+## Kestrel.exe (no Python needed)
+
+GitHub builds it: open the repository's **Actions** tab, choose **Kestrel exe**, open the newest green run and
+download **Kestrel-windows** (you must be signed in to GitHub). Unzip it on a drive that is not C: and run
+`Kestrel.exe`. Choice 2 downloads the training data and trains until you close it. Choice 3 starts training
+each time you sign in to Windows. The program is not code-signed, so Windows may warn you.
+
 ## Training for days
 
 1. Run `get-data.bat` once. It includes MBPP, small Python tasks with solutions (CC BY 4.0), so MBPP can
