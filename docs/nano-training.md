@@ -185,3 +185,68 @@ held-out preference margin without reduced preference accuracy or excessive
 retention NLL regression. It never modifies active checkpoint files. A trained
 candidate can be tried independently and rolled back via VEYRA_HOME. Natural
 conversation ability must still be demonstrated by held-out behavior tests.
+
+## One-step website learning and portable commands
+
+After base training, use `Veyra.exe teacher-web-learn deepseek prompts.jsonl teacher.jsonl candidate-01 --allow-provider-training --retention retention.tsv`.
+Veyra opens the website and collects reviewed answers; after collection it runs
+the isolated neural training/evaluation workflow. Alternatively, use
+`Veyra.exe learn-teacher teacher.jsonl candidate-01 --retention retention.tsv`
+or `Veyra.exe learn-preferences train.jsonl heldout.jsonl retention.tsv candidate-02`.
+The console locates the packaged workflow scripts beside the executable or
+through VEYRA_SCRIPTS. Python 3.11+ is used for orchestration (set VEYRA_PYTHON
+to a portable Python executable if needed); the model itself remains Rust/Burn.
+
+## Local research and tool proposals
+
+Import a JSONL file containing user-approved website excerpts with bounded text:
+
+`{"title":"Rust overview","url":"https://example.org/rust","text":"Reviewed relevant passage","approved":true}`
+
+```powershell
+Veyra.exe research-import ./approved-research.jsonl
+Veyra.exe chat
+```
+
+Veyra stores the material locally and computes normalized contextual embeddings
+from the loaded Transformer. A model/data/tokenizer fingerprint invalidates
+the cache when those files change. Hybrid lexical and contextual ranking returns
+up to three cited research documents. Because a small or weak model's embeddings
+are not necessarily meaningful, retrieval quality must be measured independently.
+The citations listed after chat answers are retrieved sources, not proof that
+the generated answer used or faithfully represented them. No automatic
+web scraping or unrestricted network access is performed.
+
+Use `/tools on` to allow the model to propose read-only calculator or workspace
+listing JSON. Veyra asks for explicit YES before any execution, rejects unsupported
+operations, and can generate one follow-up response grounded in the result.
+Tools remain off by default. Tool format examples are in
+`examples/tool-training-smoke.jsonl`; train on larger approved examples to improve
+proposal reliability. This does not execute shell commands or autonomous agents.
+
+## Reproducible local training and release
+
+```powershell
+# Each corpus source has an entry in corpus-license.json:
+# [{"path":"source.txt","license":"verified license","source":"source identifier","training_permitted":true}]
+python scripts/train_local.py ./Veyra.exe ./new-data ./licensed-corpus ./corpus-license.json ./approved-conversations.jsonl ./private-behavior.jsonl --profile compact --epochs 2 --sft-epochs 3
+```
+
+The driver hashes sources, splits data before fitting the tokenizer, trains the
+actual Transformer, evaluates held-out instruction NLL and behavior, and writes
+a report. It rejects known exact prompt leakage and refuses to overwrite another
+model home. It cannot prove licenses or detect all semantic leakage. Larger
+legally usable training data and sufficient hardware must still be supplied.
+
+```powershell
+cargo build --release
+python scripts/package_portable.py ./target/release/veyra-nano.exe ./new-data ./private-behavior.jsonl ./Veyra-Nano-Windows-x64.zip
+```
+
+The packaging script checks PE x64, new-home launch, CPU autodiff, and the exact
+staged executable/model. It requires at least 100 scored independent behavior
+turns, 10 each in reasoning, typo, context and conversation categories, and at
+least 75% exact-match accuracy overall and in each required category. Only then
+does it package Veyra.exe, trained checkpoints, tokenizer, scripts and checksums.
+It does not package browser profiles, API credentials, memory, or conversations.
+This gate is conservative and necessary, not sufficient for a production release.

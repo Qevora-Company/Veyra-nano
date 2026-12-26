@@ -84,6 +84,21 @@ impl VeyraNano {
         let width=hidden.dims()[2];let last=hidden.slice([0..batch,seq-1..seq,0..width]);
         Ok(self.lm_head.forward(self.final_norm.forward(last)))
     }
+    /// Mean-pool contextual states of the locally trained Transformer. This
+    /// is a learned representation, not a separately trained retrieval encoder.
+    pub fn contextual_embedding(&self, ids:&[u32], device:&Device)->Result<Vec<f32>,String>{
+        if ids.is_empty()||ids.len()>self.max_sequence||ids.iter().any(|id|*id as usize>=self.vocab_size){return Err("Invalid embedding token sequence".into());}
+        let seq=ids.len();
+        let tokens=Tensor::<2,Int>::from_data(TensorData::new(ids.iter().map(|v|*v as i64).collect::<Vec<_>>(),[1,seq]),device);
+        let x=self.position.forward(self.token_embedding.forward(tokens));
+        let mask=generate_autoregressive_mask(1,seq,device);
+        let hidden=self.final_norm.forward(self.blocks.forward(TransformerEncoderInput::new(x).mask_attn(mask)));
+        let mut vector=hidden.mean_dim(1).into_data().to_vec::<f32>().map_err(|e|format!("{e:?}"))?;
+        let norm=vector.iter().map(|x|(*x as f64).powi(2)).sum::<f64>().sqrt();
+        if norm<=1e-9||!norm.is_finite(){return Err("Invalid contextual embedding norm".into());}
+        for x in &mut vector{*x=(*x as f64/norm) as f32;}
+        Ok(vector)
+    }
     pub fn parameter_count(&self) -> usize { self.num_params() }
     pub fn vocab_size(&self) -> usize { self.vocab_size }
     pub fn context_length(&self) -> usize { self.max_sequence }
@@ -440,6 +455,17 @@ mod tests {
         assert_eq!(count,all.len()-1);
         assert_eq!(recovered,all[1..]);
         let _=std::fs::remove_file(path);
+    }
+    #[test]
+    fn contextual_embedding_is_finite_and_normalized(){
+        let device=Device::flex();
+        let cfg=NanoConfig{vocab_size:300,d_model:16,d_ff:32,n_heads:4,n_layers:1,max_sequence:16,dropout:0.0};
+        let model=VeyraNano::new(cfg,&device).unwrap();
+        let vector=model.contextual_embedding(&[1,2,3],&device).unwrap();
+        assert_eq!(vector.len(),16);
+        assert!(vector.iter().all(|x|x.is_finite()));
+        let norm=vector.iter().map(|x|x*x).sum::<f32>();
+        assert!((norm-1.0).abs()<1e-4);
     }
     #[test] fn causal_lm_shape_and_parameters() {
         let device = Device::flex();

@@ -14,9 +14,10 @@ from pathlib import Path
 def norm(s):
     return " ".join(s.casefold().strip().split()).rstrip(".!?")
 
-def evaluate(exe,home,tests):
+def evaluate(exe,home,tests,backend=None):
     env=os.environ.copy()
     env["VEYRA_HOME"]=str(home.resolve())
+    if backend is not None:env["VEYRA_BACKEND"]=backend
     categories=defaultdict(lambda:{"correct":0,"total":0})
     results=[]
     for line in tests.read_text(encoding="utf-8").splitlines():

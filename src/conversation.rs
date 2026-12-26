@@ -109,8 +109,13 @@ pub fn build_prompt(
         return Err("current message exceeds context budget".into());
     }
     if !notes.is_empty() {
-        let candidate=format!("Relevant saved notes: {}\n{}",clean(&notes.join(" | ")),prompt);
-        if tok.encode(&candidate).len()<=budget { prompt=candidate; }
+        let current=prompt.clone();
+        let mut included=Vec::new();
+        for note in notes {
+            included.push(clean(note));
+            let candidate=format!("Relevant saved notes: {}\n{}",included.join(" | "),current);
+            if tok.encode(&candidate).len()<=budget {prompt=candidate;}else{included.pop();}
+        }
     }
     for (past_user,past_answer) in history.iter().rev() {
         let candidate=format!("<|user|>\n{}\n<|assistant|>\n{}<|end|>\n{}",

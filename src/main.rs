@@ -2,6 +2,8 @@ mod local_tools;
 mod memory;
 mod web_teacher;
 mod voice;
+mod learning_cli;
+mod knowledge;
 use veyra_nano::burn_runtime;
 use burn::prelude::*;
 use veyra_nano::transformer::{NanoConfig,VeyraNano,train_token_file,evaluate_token_file,train_sft_example,adamw_optimizer};
@@ -120,7 +122,11 @@ storage.root.join("models/instructions.latest.bpk")
  "tokenize"=>{let tok=BpeTokenizer::load(&storage.root.join("tokenizers/bpe.bin"))?;println!("{:?}",tok.encode(&args.collect::<Vec<_>>().join(" ")));},
  "train-transformer"=>{let train_path=std::path::PathBuf::from(args.next().ok_or("Usage: train-transformer train.txt [epochs] [sequence-length] [validation.txt]")?);let epochs=args.next().unwrap_or("1".into()).parse::<usize>()?;let seq=args.next().unwrap_or("64".into()).parse::<usize>()?;let validation_path=args.next();let tok=BpeTokenizer::load(&storage.root.join("tokenizers/bpe.bin"))?;let (device,backend)=burn_runtime::select_device(true)?;let config=NanoConfig::from_env(tok.vocab.len())?;let base=storage.root.join("models/nano");let resume=std::env::var_os("VEYRA_RESUME_WEIGHTS").is_some();let model=VeyraNano::new(config.clone(),&device)?;let model=if resume{let saved=std::fs::read_to_string(storage.root.join("models/nano-config.txt"))?;let expected=format!("{} {} {} {} {} {}",tok.vocab.len(),config.d_model,config.d_ff,config.n_heads,config.n_layers,config.max_sequence);if saved.trim()!=expected{return Err("Resume architecture differs from checkpoint".into());}model.try_load_file(base.with_extension("latest.bpk")).map_err(|e|format!("Resume checkpoint: {e:?}"))?}else{model};if resume{println!("Continuing from saved weights with a fresh optimizer");}println!("Starting Veyra Nano training: parameters={} corpus_bytes={} sequence={} epochs={} backend={backend}",model.parameter_count(),std::fs::metadata(&train_path)?.len(),seq,epochs);io::stdout().flush()?;let lr=std::env::var("VEYRA_PRETRAIN_LR").ok().map(|v|v.parse::<f64>()).transpose()?.unwrap_or(1e-4);let losses=train_token_file(model,&train_path,&tok,&device,seq,epochs,lr,&base)?;std::fs::write(storage.root.join("models/nano-config.txt"),format!("{} {} {} {} {} {}",tok.vocab.len(),config.d_model,config.d_ff,config.n_heads,config.n_layers,config.max_sequence))?;for (i,loss) in losses.iter().enumerate(){println!("epoch={} train_loss={:.5}",i+1,loss);}if let Some(validation_path)=validation_path{let (inference_device,_)=burn_runtime::select_device(false)?;let mut eval_config=config.clone();eval_config.dropout=0.0;let eval_model=VeyraNano::new(eval_config,&inference_device)?.try_load_file(base.with_extension("latest.bpk")).map_err(|e|format!("Validation checkpoint: {e:?}"))?;let val_loss=evaluate_token_file(&eval_model,std::path::Path::new(&validation_path),&tok,&inference_device,seq)?;println!("validation_loss={:.5} perplexity={:.5}",val_loss,val_loss.exp());}println!("Saved Burn checkpoints under {}",base.display());}
 
+ "research-import"=>{let input=args.next().ok_or("Usage: research-import approved.jsonl")?;println!("Imported {} cited research entries",knowledge::import(&storage.root,std::path::Path::new(&input))?);}
  "teacher-web"=>{web_teacher::run(&storage.root,args.collect())?;}
+ "teacher-web-learn"=>{learning_cli::web_then_learn(&storage.root,args.collect())?;}
+ "learn-teacher"=>{learning_cli::teacher(&storage.root,args.collect())?;}
+ "learn-preferences"=>{learning_cli::preferences(&storage.root,args.collect())?;}
  "remember"=>{memory::remember(&storage.root,&args.collect::<Vec<_>>().join(" "))?;println!("Saved locally.");}
  "recall"=>{for note in memory::recall(&storage.root,&args.collect::<Vec<_>>().join(" "))?{println!("{note}");}}
 
@@ -176,6 +182,7 @@ storage.root.join("models/instructions.latest.bpk")
    if tok.vocab.len()!=config.vocab_size{return Err(format!("Tokenizer/model vocabulary mismatch: tokenizer={}, model={}",tok.vocab.len(),config.vocab_size).into());}
    let context_limit=config.max_sequence;
    let model=VeyraNano::new(config,&device)?.try_load_file(&checkpoint).map_err(|e|format!("Cannot load model checkpoint: {e:?}"))?;
+   let research=match knowledge::Knowledge::open(&storage.root,&checkpoint,&tokenizer_path,&tok,&model,&device){Ok(index)=>index,Err(e)=>{eprintln!("Research unavailable: {e}");knowledge::Knowledge::empty()}};
    let history_path=storage.root.join("conversations/default.log");
    let mut history=veyra_nano::conversation::load(&history_path)?;
    println!("VEYRA NANO 0.1.0 | Qevora | {backend}");
@@ -183,12 +190,15 @@ storage.root.join("models/instructions.latest.bpk")
    let voice_args:Vec<String>=args.collect();
    if voice_args.iter().any(|a|a!="--voice"){return Err("Usage: chat [--voice]".into());}
    let mut voice_enabled=voice_args.iter().any(|a|a=="--voice");
-   println!("Commands: /exit, /reset, /remember <text>, /recall <query>, /voice on|off, /listen, /correct <better answer>");
+   let mut tools_enabled=false;
+   println!("Commands: /exit, /reset, /remember <text>, /recall <query>, /voice on|off, /listen, /tools on|off, /correct <better answer>");
    loop{
      print!("You: ");io::stdout().flush()?;
      let mut line=String::new();
      if io::stdin().read_line(&mut line)?==0||line.trim()=="/exit"{break;}
      let mut user=line.trim().to_string();
+     if user=="/tools on"{tools_enabled=true;println!("Read-only tool proposals enabled; every tool requires approval.");continue;}
+     if user=="/tools off"{tools_enabled=false;println!("Tool proposals disabled.");continue;}
      if user=="/voice on"{voice_enabled=true;println!("Voice replies enabled.");continue;}
      if user=="/voice off"{voice_enabled=false;println!("Voice replies disabled.");continue;}
      if user=="/listen"{
@@ -218,7 +228,14 @@ storage.root.join("models/instructions.latest.bpk")
      if user=="/reset"{std::fs::create_dir_all(storage.root.join("conversations"))?;history.clear();std::fs::write(&history_path,b"")?;println!("Conversation history cleared.");continue;}
      if let Some(note)=user.strip_prefix("/remember "){memory::remember(&storage.root,note)?;println!("Saved locally.");continue;}
      if let Some(q)=user.strip_prefix("/recall "){for note in memory::recall(&storage.root,q)?{println!("Memory: {note}");}continue;}
-     let notes=memory::recall(&storage.root,&user)?;
+     let mut notes=memory::recall(&storage.root,&user)?;
+     if tools_enabled{notes.insert(0,"Optional tools: output only JSON with tool calculate, a, b, op (+ - * /), or tool list_workspace, when useful.".into());}
+     let cited=match research.retrieve(&user,&tok,&model,&device){Ok(docs)=>docs,Err(e)=>{eprintln!("Research retrieval failed: {e}");Vec::new()}};
+     // Only include short, bounded excerpts that fit the existing context budget.
+     for (i,doc) in cited.iter().enumerate(){
+       let excerpt:String=doc.text.chars().take(320).collect();
+       notes.push(format!("Research source {}: {} — {}",i+1,doc.title,excerpt));
+     }
      let single_turn=std::env::var_os("VEYRA_SINGLE_TURN").is_some();
      let reserve=(context_limit/4).clamp(1,96);
      let budget=context_limit.saturating_sub(reserve);
@@ -237,13 +254,38 @@ storage.root.join("models/instructions.latest.bpk")
      let elapsed=generation_started.elapsed().as_secs_f64();
      if std::env::var_os("VEYRA_BENCHMARK").is_some(){eprintln!("generated_tokens={} generation_seconds={:.6} tokens_per_second={:.2}",generated.len(),elapsed,generated.len() as f64/elapsed.max(1e-9));}
      let decoded=tok.decode_generated(&generated).map_err(|e|format!("Generated token decoding failed: {e}"))?;
-     let answer=decoded.split("<|end|>").next().unwrap_or("").split("<|user|>").next().unwrap_or("").split("<|assistant|>").next().unwrap_or("").trim().to_string();
+     let mut answer=decoded.split("<|end|>").next().unwrap_or("").split("<|user|>").next().unwrap_or("").split("<|assistant|>").next().unwrap_or("").trim().to_string();
+     if tools_enabled {
+       if let Ok(proposal)=serde_json::from_str::<serde_json::Value>(&answer){
+         if matches!(proposal.get("tool").and_then(|v|v.as_str()),Some("calculate"|"list_workspace")){
+           println!("Veyra proposes read-only tool: {proposal}. Execute? Type YES.");
+           let mut consent=String::new();
+           if io::stdin().read_line(&mut consent)?==0 {break;}
+           if consent.trim()=="YES" {
+             match local_tools::execute(&storage.root,&answer) {
+               Ok(result)=>{
+                 println!("Tool result: {result}");
+                 let mut tool_notes=vec![format!("Verified local tool result: {result}. Explain this result directly.")];
+                 tool_notes.extend(notes.iter().cloned());
+                 if let Ok(input)=veyra_nano::conversation::build_prompt(&tok,&user,prior,budget,&tool_notes){
+                   let result_tokens=model.generate_sampled_until(&input,reserve,&device,temperature,top_k,seed,&stops)?;
+                   let decoded=tok.decode_generated(&result_tokens)?;
+                   answer=decoded.split("<|end|>").next().unwrap_or("").split("<|user|>").next().unwrap_or("").split("<|assistant|>").next().unwrap_or("").trim().to_owned();
+                 }else{answer=format!("Tool result: {result}");}
+               },
+               Err(e)=>{answer=format!("Tool was rejected: {e}");}
+             }
+           }else{answer="Tool not executed.".into();}
+         }
+       }
+     }
      println!("Veyra: {}",answer.trim());
+     if !cited.is_empty(){println!("Retrieved research (not necessarily used in the answer):");for doc in &cited{println!("- {}: {}",doc.title,doc.url);}}
      if voice_enabled{if let Err(e)=voice::speak(&answer){eprintln!("{e}");voice_enabled=false;}}
      veyra_nano::conversation::append(&history_path,&user,&answer)?;
      history.push((user,answer));
    }
  }
- _=>return Err("Unknown command. Commands: teacher-web, tool, ask, chat, status, burn-check, gpu-check, train-transformer, train-instructions, train-preferences, eval-preferences, instruction-prepare, init, sample-corpus, tokenize, prepare, tokenizer-train, eval-instructions, remember, recall".into()),
+ _=>return Err("Unknown command. Commands: research-import, teacher-web, teacher-web-learn, learn-teacher, learn-preferences, tool, ask, chat, status, burn-check, gpu-check, train-transformer, train-instructions, train-preferences, eval-preferences, instruction-prepare, init, sample-corpus, tokenize, prepare, tokenizer-train, eval-instructions, remember, recall".into()),
  } Ok(())
 }

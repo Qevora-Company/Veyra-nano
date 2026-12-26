@@ -57,5 +57,23 @@ fn trains_and_evaluates_real_neural_checkpoints() {
     let scores:serde_json::Value=serde_json::from_str(output.trim()).unwrap();
     assert_eq!(scores["pairs"].as_u64(),Some(1));
     assert!(scores["mean_margin"].as_f64().unwrap().is_finite());
+    let research=home.join("research.jsonl");
+    fs::write(&research,r#"{"title":"Hello greeting","url":"https://example.org/greetings","text":"Hello is a common greeting.","approved":true}"#).unwrap();
+    cli(&home,&["research-import",research.to_str().unwrap()],&[]);
+    // Manual interactive chat must accept typed input, generate from the loaded
+    // neural checkpoint and preserve explicitly entered corrections locally.
+    use std::io::Write;
+    let mut child=Command::new(env!("CARGO_BIN_EXE_veyra-nano"))
+        .env("VEYRA_HOME",&home).env("VEYRA_BACKEND","cpu")
+        .arg("chat").stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(b"Hello!\n/correct Hello, how can I help?\n/exit\n").unwrap();
+    let chat=child.wait_with_output().unwrap();
+    assert!(chat.status.success(),"{}",String::from_utf8_lossy(&chat.stderr));
+    assert!(String::from_utf8_lossy(&chat.stdout).contains("Veyra:"));
+    assert!(String::from_utf8_lossy(&chat.stdout).contains("https://example.org/greetings"));
+    assert!(home.join("knowledge/index.json").is_file());
+    let feedback=fs::read_to_string(home.join("datasets/local-feedback.jsonl")).unwrap();
+    assert!(feedback.contains("Hello, how can I help?"));
     let _ = fs::remove_dir_all(home);
 }

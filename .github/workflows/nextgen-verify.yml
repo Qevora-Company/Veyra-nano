@@ -23,7 +23,7 @@ jobs:
       - name: Validate Python dataset scripts
         run: |
           python -m compileall -q scripts
-          python -m unittest scripts.test_teacher_pipeline scripts.test_preferences -v
+          python -m unittest scripts.test_teacher_pipeline scripts.test_preferences scripts.test_packaging -v
       - name: Compile Rust
         run: cargo check --all-targets
       - name: Test Rust
