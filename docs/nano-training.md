@@ -118,3 +118,70 @@ To reject teacher updates that reduce task accuracy, add
 `--behavior ./private-benchmark.jsonl` to `learn_teacher.py`. Review per-category
 results and require an independent, larger human-checked evaluation before
 calling any checkpoint capable.
+
+## Website teachers — no API key
+
+The preferred teacher workflow is now native console capture from the user's
+DeepSeek or Qwen website. Use only a provider/account that permits the intended
+use of its output for training. Veyra opens the website, displays each reviewed
+prompt, collects pasted answers, resumes unfinished exports, and writes the
+same approved JSONL format used by the neural candidate trainer.
+
+```powershell
+Veyra.exe teacher-web deepseek ./examples/website-teacher-prompts.jsonl ./teacher.jsonl --allow-provider-training --auto-verify-arithmetic
+# Or choose qwen. Copy each displayed prompt into the website, submit it there,
+# then paste the response into Veyra and type /done on its own line.
+# /skip skips a prompt; /quit ends the session. Rerun to resume.
+```
+
+No website login is automated, no API key is requested, and no browser session
+cookies are read. The default browser is opened normally. To use a Chromium
+portable browser you have installed on your selected drive:
+
+```powershell
+$env:VEYRA_BROWSER_EXE = (Join-Path $PWD "browser/chrome.exe")
+Veyra.exe teacher-web qwen ./examples/website-teacher-prompts.jsonl ./teacher.jsonl --allow-provider-training
+```
+
+An isolated Chromium profile is placed under `VEYRA_HOME/browser/<provider>`.
+If opening the browser is unavailable, use `--no-open` and navigate manually.
+This is human-mediated website collection, not unattended site automation.
+The eight sample prompts are a UI fixture, not enough for model training or
+a reliable split. Supply a substantially larger approved prompt set.
+Non-arithmetic responses require independent review. Website response text
+is never executed. Existing API mode is optional and is not needed.
+
+Use the existing `learn_teacher.py` command with the collected export,
+independent retention TSV and optional replay/behavior files to perform actual
+Burn neural weight updates, evaluation and safe candidate selection.
+
+## Manual chat, local voice, and corrections
+
+```powershell
+Veyra.exe chat
+Veyra.exe chat --voice
+```
+
+Type naturally at the console, or enter `/listen` to request one Windows SAPI
+speech recognition attempt. Use `/voice on` or `/voice off` to control spoken
+replies. The system must have a compatible Windows speech recognizer, voice
+and microphone installed. The microphone is not opened without /listen.
+This speech path is local, uses no cloud API, and is experimental until
+verified with real Windows audio hardware. Typed chat stays available.
+
+After a response, type `/correct a better response` to explicitly save a local
+human-corrected preference example. No weights are modified by saving feedback.
+The resulting `datasets/local-feedback.jsonl` is both compatible with the
+teacher importer (chosen answer) and pairwise preference training. Keep
+independent approved preference and retention evaluations out of training.
+
+```powershell
+python scripts/learn_preferences.py ./Veyra.exe ./veyra-data ./veyra-data/datasets/local-feedback.jsonl ./private-heldout-preferences.jsonl ./retention.tsv ./preference-candidate
+```
+
+The candidate workflow uses a reference-free pairwise response likelihood loss
+plus a supervised anchor, not reference-model DPO. It requires improvement in
+held-out preference margin without reduced preference accuracy or excessive
+retention NLL regression. It never modifies active checkpoint files. A trained
+candidate can be tried independently and rolled back via VEYRA_HOME. Natural
+conversation ability must still be demonstrated by held-out behavior tests.

@@ -1,0 +1,8 @@
+{"prompt":"What is 23 * 17?","category":"arithmetic"}
+{"prompt":"What is 14 + 26?","category":"arithmetic"}
+{"prompt":"What is 59 - 32?","category":"arithmetic"}
+{"prompt":"Explain why a plant needs light in clear simple English.","category":"science"}
+{"prompt":"Respond naturally to: hey how r u doing today","category":"conversation"}
+{"prompt":"Explain the difference between memory and storage to a beginner.","category":"technology"}
+{"prompt":"If I have a meeting at 3 PM and it lasts 45 minutes, when will it end? Explain briefly.","category":"reasoning"}
+{"prompt":"Write a brief helpful response to someone who says: i dont undrstand how to make a folder","category":"typo-tolerance"}

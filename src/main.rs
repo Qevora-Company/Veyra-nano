@@ -1,5 +1,7 @@
 mod local_tools;
 mod memory;
+mod web_teacher;
+mod voice;
 use veyra_nano::burn_runtime;
 use burn::prelude::*;
 use veyra_nano::transformer::{NanoConfig,VeyraNano,train_token_file,evaluate_token_file,train_sft_example,adamw_optimizer};
@@ -44,6 +46,53 @@ let saved=std::fs::read_to_string(storage.root.join("models/instructions-config.
 if saved.trim()!=cfg.trim(){return Err("Instruction checkpoint architecture mismatch".into());}
 storage.root.join("models/instructions.latest.bpk")
 }else{storage.root.join("models/nano.latest.bpk")};if !base_checkpoint.is_file(){return Err("SFT requires a pretrained base checkpoint at models/nano.latest.bpk; run train-transformer first".into());}let mut model=VeyraNano::new(config.clone(),&device)?.try_load_file(&base_checkpoint).map_err(|e|format!("Cannot load pretrained base checkpoint: {e:?}"))?;let mut optimizer=adamw_optimizer();let examples=veyra_nano::instruction::encoded_examples(&raw,&tok,config.max_sequence)?;println!("SFT training: {} examples, {} epochs, {backend}, prompt tokens masked from loss",examples.len(),epochs);for epoch in 0..epochs{let mut total=0.0f64;for (index,(ids,prompt_len)) in examples.iter().enumerate(){let (updated,loss)=train_sft_example(model,&mut optimizer,ids,*prompt_len,&device,lr)?;model=updated;total+=loss as f64;println!("epoch {}/{} example {}/{} response_loss={:.5}",epoch+1,epochs,index+1,examples.len(),loss);}let checkpoint=storage.root.join("models/instructions.latest.bpk");model.clone().save_file(&checkpoint).map_err(|e|format!("SFT checkpoint: {e:?}"))?;println!("epoch={} mean_response_loss={:.5}",epoch+1,total/examples.len() as f64);}std::fs::write(storage.root.join("models/instructions-config.txt"),format!("{} {} {} {} {} {}",tok.vocab.len(),config.d_model,config.d_ff,config.n_heads,config.n_layers,config.max_sequence))?;println!("Saved instruction-tuned checkpoint at {}",storage.root.join("models/instructions.latest.bpk").display());}
+ "train-preferences"|"eval-preferences"=>{
+    let input=args.next().ok_or("Usage: train-preferences pairs.jsonl [epochs] [lr] [beta] | eval-preferences pairs.jsonl [base|tuned]")?;
+    let training=cmd=="train-preferences";
+    let mode=if training{if storage.root.join("models/instructions.latest.bpk").exists(){"tuned".into()}else{"base".into()}}else{args.next().unwrap_or("tuned".into())};
+    let (checkpoint,config_path)=match mode.as_str(){
+       "tuned"=>("models/instructions.latest.bpk","models/instructions-config.txt"),
+       "base"=>("models/nano.latest.bpk","models/nano-config.txt"),
+       _=>return Err("Expected base or tuned checkpoint".into())
+    };
+    let tok=BpeTokenizer::load(&storage.root.join("tokenizers/bpe.bin"))?;
+    let cfg=std::fs::read_to_string(storage.root.join(config_path))?;
+    let p:Vec<usize>=cfg.split_whitespace().map(str::parse).collect::<Result<_,_>>()?;
+    if p.len()!=6||p[0]!=tok.vocab.len(){return Err("checkpoint configuration or tokenizer mismatch".into());}
+    let config=NanoConfig{vocab_size:p[0],d_model:p[1],d_ff:p[2],n_heads:p[3],n_layers:p[4],max_sequence:p[5],dropout:0.0};
+    let pairs=veyra_nano::preferences::load(std::path::Path::new(&input),&tok,config.max_sequence)?;
+    let (device,backend)=burn_runtime::select_device(training)?;
+    let mut model=VeyraNano::new(config,&device)?.try_load_file(storage.root.join(checkpoint)).map_err(|e|format!("Preference checkpoint: {e:?}"))?;
+    if training{
+       if std::env::var("VEYRA_PREFERENCE_CANDIDATE").as_deref()!=Ok("1"){return Err("Use the isolated scripts/learn_preferences.py workflow; raw training requires VEYRA_PREFERENCE_CANDIDATE=1 on a separate candidate home".into());}
+       let epochs=args.next().unwrap_or("1".into()).parse::<usize>()?;
+       let lr=args.next().unwrap_or("0.00005".into()).parse::<f64>()?;
+       let beta=args.next().unwrap_or("0.1".into()).parse::<f64>()?;
+       if epochs==0||!lr.is_finite()||lr<=0.0||!beta.is_finite()||beta<=0.0{return Err("Invalid preference hyperparameters".into());}
+       println!("Reference-free pairwise preference training: {} pairs on {backend}",pairs.len());
+       let mut optimizer=adamw_optimizer();
+       for epoch in 0..epochs{
+          let mut loss=0.0f64;
+          for pair in &pairs{
+             let (updated,value)=veyra_nano::transformer::train_preference_pair(model,&mut optimizer,&pair.chosen,&pair.rejected,pair.prompt_len,&device,lr,beta)?;
+             model=updated;loss+=value as f64;
+          }
+          println!("epoch={} preference_loss={:.5}",epoch+1,loss/pairs.len() as f64);
+       }
+       model.save_file(storage.root.join("models/instructions.latest.bpk")).map_err(|e|format!("Preference save: {e:?}"))?;
+       std::fs::write(storage.root.join("models/instructions-config.txt"),cfg)?;
+    }else{
+       let mut margin=0.0f64;
+       let mut correct=0;
+       for pair in &pairs{
+          let chosen=veyra_nano::transformer::evaluate_sft_example(&model,&pair.chosen,pair.prompt_len,&device)? as f64;
+          let rejected=veyra_nano::transformer::evaluate_sft_example(&model,&pair.rejected,pair.prompt_len,&device)? as f64;
+          margin+=rejected-chosen;
+          if chosen<rejected{correct+=1;}
+       }
+       println!("{}",serde_json::json!({"pairs":pairs.len(),"accuracy":correct as f64/pairs.len() as f64,"mean_margin":margin/pairs.len() as f64}));
+    }
+ }
  "eval-instructions"=>{
     let input=args.next().ok_or("Usage: eval-instructions heldout.tsv [base|tuned]")?;
     let tuned=match args.next().as_deref(){None|Some("tuned")=>true,Some("base")=>false,_=>return Err("expected base or tuned".into())};
@@ -71,6 +120,7 @@ storage.root.join("models/instructions.latest.bpk")
  "tokenize"=>{let tok=BpeTokenizer::load(&storage.root.join("tokenizers/bpe.bin"))?;println!("{:?}",tok.encode(&args.collect::<Vec<_>>().join(" ")));},
  "train-transformer"=>{let train_path=std::path::PathBuf::from(args.next().ok_or("Usage: train-transformer train.txt [epochs] [sequence-length] [validation.txt]")?);let epochs=args.next().unwrap_or("1".into()).parse::<usize>()?;let seq=args.next().unwrap_or("64".into()).parse::<usize>()?;let validation_path=args.next();let tok=BpeTokenizer::load(&storage.root.join("tokenizers/bpe.bin"))?;let (device,backend)=burn_runtime::select_device(true)?;let config=NanoConfig::from_env(tok.vocab.len())?;let base=storage.root.join("models/nano");let resume=std::env::var_os("VEYRA_RESUME_WEIGHTS").is_some();let model=VeyraNano::new(config.clone(),&device)?;let model=if resume{let saved=std::fs::read_to_string(storage.root.join("models/nano-config.txt"))?;let expected=format!("{} {} {} {} {} {}",tok.vocab.len(),config.d_model,config.d_ff,config.n_heads,config.n_layers,config.max_sequence);if saved.trim()!=expected{return Err("Resume architecture differs from checkpoint".into());}model.try_load_file(base.with_extension("latest.bpk")).map_err(|e|format!("Resume checkpoint: {e:?}"))?}else{model};if resume{println!("Continuing from saved weights with a fresh optimizer");}println!("Starting Veyra Nano training: parameters={} corpus_bytes={} sequence={} epochs={} backend={backend}",model.parameter_count(),std::fs::metadata(&train_path)?.len(),seq,epochs);io::stdout().flush()?;let lr=std::env::var("VEYRA_PRETRAIN_LR").ok().map(|v|v.parse::<f64>()).transpose()?.unwrap_or(1e-4);let losses=train_token_file(model,&train_path,&tok,&device,seq,epochs,lr,&base)?;std::fs::write(storage.root.join("models/nano-config.txt"),format!("{} {} {} {} {} {}",tok.vocab.len(),config.d_model,config.d_ff,config.n_heads,config.n_layers,config.max_sequence))?;for (i,loss) in losses.iter().enumerate(){println!("epoch={} train_loss={:.5}",i+1,loss);}if let Some(validation_path)=validation_path{let (inference_device,_)=burn_runtime::select_device(false)?;let mut eval_config=config.clone();eval_config.dropout=0.0;let eval_model=VeyraNano::new(eval_config,&inference_device)?.try_load_file(base.with_extension("latest.bpk")).map_err(|e|format!("Validation checkpoint: {e:?}"))?;let val_loss=evaluate_token_file(&eval_model,std::path::Path::new(&validation_path),&tok,&inference_device,seq)?;println!("validation_loss={:.5} perplexity={:.5}",val_loss,val_loss.exp());}println!("Saved Burn checkpoints under {}",base.display());}
 
+ "teacher-web"=>{web_teacher::run(&storage.root,args.collect())?;}
  "remember"=>{memory::remember(&storage.root,&args.collect::<Vec<_>>().join(" "))?;println!("Saved locally.");}
  "recall"=>{for note in memory::recall(&storage.root,&args.collect::<Vec<_>>().join(" "))?{println!("{note}");}}
 
@@ -130,13 +180,41 @@ storage.root.join("models/instructions.latest.bpk")
    let mut history=veyra_nano::conversation::load(&history_path)?;
    println!("VEYRA NANO 0.1.0 | Qevora | {backend}");
    println!("Loaded checkpoint: {} | Previous turns: {}",checkpoint.display(),history.len());
-   println!("Commands: /exit, /reset, /remember <text>, /recall <query>");
+   let voice_args:Vec<String>=args.collect();
+   if voice_args.iter().any(|a|a!="--voice"){return Err("Usage: chat [--voice]".into());}
+   let mut voice_enabled=voice_args.iter().any(|a|a=="--voice");
+   println!("Commands: /exit, /reset, /remember <text>, /recall <query>, /voice on|off, /listen, /correct <better answer>");
    loop{
      print!("You: ");io::stdout().flush()?;
      let mut line=String::new();
      if io::stdin().read_line(&mut line)?==0||line.trim()=="/exit"{break;}
-     let user=line.trim().to_string();
+     let mut user=line.trim().to_string();
+     if user=="/voice on"{voice_enabled=true;println!("Voice replies enabled.");continue;}
+     if user=="/voice off"{voice_enabled=false;println!("Voice replies disabled.");continue;}
+     if user=="/listen"{
+       println!("Listening once (up to 12 seconds)...");
+       match voice::listen(){
+         Ok(text) if !text.trim().is_empty()=>{println!("You (heard): {text}");user=text;},
+         Ok(_)=>{println!("No confident speech recognized. Type instead or retry /listen.");continue;},
+         Err(e)=>{eprintln!("{e}");continue;}
+       }
+     }
      if user.is_empty(){continue;}
+     if let Some(corrected)=user.strip_prefix("/correct "){
+       match history.last(){
+         Some((question,rejected))=>{
+           let correction=corrected.trim();
+           if correction.is_empty()||correction.len()>8000||correction==rejected||["<|user|>","<|assistant|>","<|end|>"].iter().any(|m|correction.contains(*m)){println!("Invalid or unchanged correction.");continue;}
+           let path=storage.root.join("datasets/local-feedback.jsonl");
+           let mut file=std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+           serde_json::to_writer(&mut file,&serde_json::json!({"prompt":question,"answer":correction,"chosen":correction,"rejected":rejected,"source":"human:local-correction","category":"conversation","approved":true}))?;
+           writeln!(file)?;file.sync_data()?;
+           println!("Saved local training feedback to {}. Weights are unchanged until a separate training/evaluation run.",path.display());
+         },
+         None=>println!("No previous response to correct."),
+       }
+       continue;
+     }
      if user=="/reset"{std::fs::create_dir_all(storage.root.join("conversations"))?;history.clear();std::fs::write(&history_path,b"")?;println!("Conversation history cleared.");continue;}
      if let Some(note)=user.strip_prefix("/remember "){memory::remember(&storage.root,note)?;println!("Saved locally.");continue;}
      if let Some(q)=user.strip_prefix("/recall "){for note in memory::recall(&storage.root,q)?{println!("Memory: {note}");}continue;}
@@ -161,10 +239,11 @@ storage.root.join("models/instructions.latest.bpk")
      let decoded=tok.decode_generated(&generated).map_err(|e|format!("Generated token decoding failed: {e}"))?;
      let answer=decoded.split("<|end|>").next().unwrap_or("").split("<|user|>").next().unwrap_or("").split("<|assistant|>").next().unwrap_or("").trim().to_string();
      println!("Veyra: {}",answer.trim());
+     if voice_enabled{if let Err(e)=voice::speak(&answer){eprintln!("{e}");voice_enabled=false;}}
      veyra_nano::conversation::append(&history_path,&user,&answer)?;
      history.push((user,answer));
    }
  }
- _=>return Err("Unknown command. Commands: tool, ask, chat, status, burn-check, gpu-check, train-transformer, train-instructions, instruction-prepare, init, sample-corpus, tokenize, prepare, tokenizer-train, eval-instructions, remember, recall".into()),
+ _=>return Err("Unknown command. Commands: teacher-web, tool, ask, chat, status, burn-check, gpu-check, train-transformer, train-instructions, train-preferences, eval-preferences, instruction-prepare, init, sample-corpus, tokenize, prepare, tokenizer-train, eval-instructions, remember, recall".into()),
  } Ok(())
 }

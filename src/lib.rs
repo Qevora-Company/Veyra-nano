@@ -4,6 +4,7 @@ pub mod tokenizer;
 pub mod dataset;
 pub mod instruction;
 pub mod conversation;
+pub mod preferences;
 use std::{io, path::{Path, PathBuf}};
 
 pub struct Storage { pub root: PathBuf }

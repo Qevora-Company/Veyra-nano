@@ -10,7 +10,7 @@ Qevora's Rust-first local language-model research project. This is a development
 - UTF-8 corpus cleaning, exact deduplication and deterministic train/validation split.
 - Next-token cross-entropy training with Burn automatic differentiation and AdamW.
 - Streaming corpus training, bounded tokenizer fitting, epoch model and optimizer checkpoints, and held-out next-token / assistant-token evaluation.
-- Optional approved API teacher imports, isolated SFT candidates, retention and optional task-accuracy regression gates.
+- Website-based DeepSeek/Qwen teacher collection (no API required), isolated SFT candidates, retention and optional task-accuracy regression gates.
 - Stateless deterministic multi-turn `ask` and exact-match behavioral evaluation.
 - Local BM25 keyword-retrieval notes.
 - Persistent multi-turn console conversation history stored under `VEYRA_HOME/conversations/`.
@@ -63,12 +63,16 @@ The command requires `veyra-data\models\nano.latest.bpk`, loads those pretrained
 
 See [training workflow](docs/nano-training.md) and [device selection](docs/compute-backend.md) for reproducible commands and limitations.
 
+## Website teacher and manual chat
+
+Use `Veyra.exe teacher-web deepseek examples/website-teacher-prompts.jsonl teacher.jsonl --allow-provider-training` (or `qwen`) after confirming permitted training use. No API key is needed. Use `Veyra.exe chat --voice` for optional Windows speech; `/listen` explicitly listens once, and `/correct <better answer>` records a local training preference. See the training workflow for candidate training and evaluation.
+
 ## Current limitations
 
 - No pretrained or production-trained Nano weights are included. Training a capable model requires a large, diverse, curated and licensed corpus, significant compute, and measured evaluation.
-- Supervised fine-tuning is implemented with assistant-response-only loss masking and a `train-instructions` command. It still requires a sufficiently trained base checkpoint and a large, reviewed, licensed prompt/response dataset. Preference tuning and verified coding/reasoning capability are not yet available.
+- Supervised fine-tuning is implemented with assistant-response-only loss masking and a `train-instructions` command. It still requires a sufficiently trained base checkpoint and a large, reviewed, licensed prompt/response dataset. Pairwise preference optimization is available through the isolated candidate workflow; verified coding/reasoning capability still requires training and evaluation.
 - Memory is BM25 keyword retrieval, not semantic/vector memory.
-- Optional teacher API requests and a reviewed/arithmetically verified learning workflow are available; browser research, voice and fully autonomous learning across general domains remain unfinished.
+- Native user-mediated website teacher collection, reviewed/arithmetically verified learning, and experimental local Windows voice are available. Unattended browser research, audio hardware tests and autonomous general-domain validation remain unfinished.
 - Intel integrated/discrete WGPU selection is implemented, but actual device testing is required; Flex CPU remains the default.
 - Windows build and runtime smoke tests are being added to CI; do not treat an artifact as a release until those tests pass.
 

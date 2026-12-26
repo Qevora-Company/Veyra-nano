@@ -48,5 +48,14 @@ fn trains_and_evaluates_real_neural_checkpoints() {
     let answers: serde_json::Value=serde_json::from_str(output.trim()).unwrap();
     assert_eq!(answers["answers"].as_array().unwrap().len(),2);
     assert!(!home.join("conversations/default.log").exists());
+    let prefs=home.join("prefs.jsonl");
+    fs::write(&prefs,r#"{"prompt":"Say hello.","chosen":"Hello!","rejected":"@@@","approved":true,"source":"test"}"#).unwrap();
+    let first=fs::read(&tuned).unwrap();
+    cli(&home,&["train-preferences",prefs.to_str().unwrap(),"1","0.001","0.1"],&[("VEYRA_PREFERENCE_CANDIDATE","1")]);
+    assert_ne!(first,fs::read(&tuned).unwrap());
+    let output=cli(&home,&["eval-preferences",prefs.to_str().unwrap(),"tuned"],&[]);
+    let scores:serde_json::Value=serde_json::from_str(output.trim()).unwrap();
+    assert_eq!(scores["pairs"].as_u64(),Some(1));
+    assert!(scores["mean_margin"].as_f64().unwrap().is_finite());
     let _ = fs::remove_dir_all(home);
 }
