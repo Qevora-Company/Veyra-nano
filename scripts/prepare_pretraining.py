@@ -13,7 +13,8 @@ def documents(path):
                     if isinstance(item, dict) and isinstance(item.get("text"), str):
                         yield item["text"]
     else:
-        yield path.read_text(encoding="utf-8")
+        with path.open(encoding="utf-8") as f:
+            yield from f
 
 def main():
     p = argparse.ArgumentParser()
@@ -37,6 +38,8 @@ def main():
         for path in paths:
             for doc in documents(path):
                 doc = doc.strip()
+                if any(len(line.encode("utf-8")) > 1_048_576 for line in doc.splitlines()):
+                    raise ValueError(f"Oversized corpus line in {path}; split before preparation")
                 if len(doc) < args.min_chars:
                     continue
                 digest = hashlib.sha256(" ".join(doc.split()).casefold().encode()).digest()

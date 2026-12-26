@@ -309,6 +309,93 @@ pub fn train_token_stream(
     Ok((model, history))
 }
 
+/// Stream UTF-8 corpus files in bounded chunks; no full-corpus token allocation.
+fn walk_corpus(
+    path: &std::path::Path, tok: &crate::tokenizer::BpeTokenizer, seq: usize,
+    mut visit: impl FnMut(&[u32]) -> Result<(), String>,
+) -> Result<usize, String> {
+    use std::io::BufRead;
+    if seq < 2 { return Err("sequence length must be at least 2".into()); }
+    let reader = std::io::BufReader::new(std::fs::File::open(path).map_err(|e| e.to_string())?);
+    let mut window = Vec::with_capacity(seq + 1);
+    let mut scored = 0;
+    for line in reader.lines() {
+        let mut line = line.map_err(|e| e.to_string())?;
+        if line.len() > 1_048_576 { return Err("corpus line exceeds 1 MiB; split into smaller documents".into()); }
+        line.push('\n');
+        for token in tok.encode(&line) {
+            window.push(token);
+            if window.len() == seq + 1 {
+                visit(&window)?;
+                scored += seq;
+                let last = window[seq];
+                window.clear();
+                window.push(last);
+            }
+        }
+    }
+    if window.len() > 1 {
+        visit(&window)?;
+        scored += window.len() - 1;
+    }
+    if scored == 0 { return Err("corpus has no next-token targets".into()); }
+    Ok(scored)
+}
+
+pub fn train_token_file(
+    model: VeyraNano, path: &std::path::Path, tok: &crate::tokenizer::BpeTokenizer,
+    device: &Device, seq: usize, epochs: usize, lr: f64, checkpoint_base: &std::path::Path,
+) -> Result<Vec<f32>, String> {
+    if seq < 2 || seq > model.max_sequence || epochs == 0 {
+        return Err("invalid training sequence length or epochs".into());
+    }
+    let mut model = Some(model);
+    let mut optimizer = adamw_optimizer();
+    let mut history = Vec::new();
+    for epoch in 0..epochs {
+        let mut total = 0.0f64;
+        let mut steps = 0usize;
+        let count = walk_corpus(path, tok, seq, |window| {
+            let n = window.len() - 1;
+            let input = Tensor::<2, Int>::from_data(TensorData::new(window[..n].iter().map(|v| *v as i64).collect::<Vec<_>>(), [1,n]), device);
+            let target = Tensor::<2, Int>::from_data(TensorData::new(window[1..].iter().map(|v| *v as i64).collect::<Vec<_>>(), [1,n]), device);
+            let (updated, loss) = train_batch(model.take().ok_or("missing training model")?, &mut optimizer, input, target, lr)?;
+            model = Some(updated);
+            total += loss as f64 * n as f64;
+            steps += 1;
+            if steps == 1 || steps % 100 == 0 { eprintln!("epoch {}/{} | batch {} | loss {:.5}", epoch+1, epochs, steps, loss); }
+            Ok(())
+        })?;
+        let mean = (total / count as f64) as f32;
+        if !mean.is_finite() { return Err("non-finite epoch loss".into()); }
+        history.push(mean);
+        let trained = model.as_ref().ok_or("missing trained model")?;
+        trained.clone().save_file(checkpoint_base.with_extension(format!("epoch-{epoch}.bpk"))).map_err(|e| format!("model checkpoint: {e:?}"))?;
+        optimizer.to_record().save(checkpoint_base.with_extension(format!("optimizer-{epoch}"))).map_err(|e| format!("optimizer checkpoint: {e:?}"))?;
+    }
+    model.ok_or("missing trained model")?.save_file(checkpoint_base.with_extension("latest.bpk")).map_err(|e| format!("latest checkpoint: {e:?}"))?;
+    Ok(history)
+}
+
+pub fn evaluate_token_file(
+    model: &VeyraNano, path: &std::path::Path, tok: &crate::tokenizer::BpeTokenizer,
+    device: &Device, seq: usize,
+) -> Result<f32, String> {
+    if seq < 2 || seq > model.max_sequence { return Err("invalid evaluation sequence length".into()); }
+    let mut total = 0.0f64;
+    let count = walk_corpus(path, tok, seq, |window| {
+        let n = window.len() - 1;
+        let input = Tensor::<2, Int>::from_data(TensorData::new(window[..n].iter().map(|v| *v as i64).collect::<Vec<_>>(), [1,n]), device);
+        let target = Tensor::<1, Int>::from_data(TensorData::new(window[1..].iter().map(|v| *v as i64).collect::<Vec<_>>(), [n]), device);
+        let logits = model.forward(input)?.reshape([n,model.vocab_size]);
+        let loss = CrossEntropyLossConfig::new().init(device).forward(logits,target).mean().into_scalar::<f32>();
+        if !loss.is_finite() { return Err("non-finite validation loss".into()); }
+        total += n as f64 * loss as f64;
+        Ok(())
+    })?;
+    Ok((total / count as f64) as f32)
+}
+
 /// Evaluate next-token cross-entropy without updating model parameters.
 pub fn evaluate_token_stream(
     model: &VeyraNano,
@@ -340,6 +427,20 @@ pub fn evaluate_token_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn streaming_windows_cover_every_target_once() {
+        let path=std::env::temp_dir().join(format!("veyra-stream-{}.txt",std::process::id()));
+        std::fs::write(&path,"abc\ndefgh\n").unwrap();
+        let tok=crate::tokenizer::BpeTokenizer::new();
+        let mut recovered=Vec::new();
+        let count=walk_corpus(&path,&tok,4,|window| {
+            recovered.extend_from_slice(&window[1..]); Ok(())
+        }).unwrap();
+        let all=tok.encode("abc\ndefgh\n");
+        assert_eq!(count,all.len()-1);
+        assert_eq!(recovered,all[1..]);
+        let _=std::fs::remove_file(path);
+    }
     #[test] fn causal_lm_shape_and_parameters() {
         let device = Device::flex();
         let cfg = NanoConfig { vocab_size: 300, d_model: 32, d_ff: 64, n_heads: 4, n_layers: 2, max_sequence: 16, dropout: 0.0 };

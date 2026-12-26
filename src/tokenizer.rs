@@ -38,3 +38,37 @@ impl BpeTokenizer{
   assert_eq!(ids,(0..t.vocab.len() as u32).collect::<Vec<_>>());
  }
 }
+
+// Deterministically sample bounded chunks throughout a corpus instead of retaining
+// all source documents and their byte-pair vectors in RAM.
+pub fn sample_corpus(path: &Path, max_bytes: usize) -> io::Result<Vec<String>> {
+    use std::{collections::BinaryHeap, io::BufRead};
+    const CHUNK: usize = 4096;
+    if !(CHUNK..=64*1024*1024).contains(&max_bytes) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "tokenizer sample budget must be 4096..67108864 bytes"));
+    }
+    let limit=max_bytes/CHUNK;
+    let mut heap=BinaryHeap::<(u64,usize,String)>::new();
+    let mut index=0usize;
+    for line in io::BufReader::new(fs::File::open(path)?).lines() {
+        let line=line?;
+        let mut start=0;
+        while start<line.len() {
+            let mut end=(start+CHUNK).min(line.len());
+            while !line.is_char_boundary(end) { end-=1; }
+            let text=&line[start..end];
+            let key=text.bytes().fold(0xcbf29ce484222325u64,|h,b|(h^b as u64).wrapping_mul(0x100000001b3));
+            if heap.len()<limit || heap.peek().is_some_and(|(top,_,_)| key<*top) {
+                if heap.len()==limit { heap.pop(); }
+                heap.push((key,index,text.to_owned()));
+            }
+            index+=1;
+            start=end;
+        }
+    }
+    let mut values=heap.into_vec();
+    values.sort_unstable_by_key(|(_,index,_)|*index);
+    let docs:Vec<_>=values.into_iter().map(|(_,_,text)|text).collect();
+    if docs.is_empty() { return Err(io::Error::new(io::ErrorKind::InvalidData,"empty tokenizer training corpus")); }
+    Ok(docs)
+}

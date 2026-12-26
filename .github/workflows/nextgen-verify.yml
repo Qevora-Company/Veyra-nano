@@ -16,11 +16,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Validate Python dataset scripts
-        run: python -m compileall -q scripts
+        run: |
+          python -m compileall -q scripts
+          python -m unittest scripts.test_teacher_pipeline -v
       - name: Compile Rust
         run: cargo check --all-targets
       - name: Test Rust

@@ -1,2 +1,5 @@
 /target/
 /veyra-data/
+
+__pycache__/
+*.pyc

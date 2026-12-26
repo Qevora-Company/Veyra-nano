@@ -1,8 +1,11 @@
 """Import explicitly approved teacher exports; never execute teacher output."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
+try:
+    from .teacher_validation import verify_arithmetic
+except ImportError:
+    from teacher_validation import verify_arithmetic
 
 def convert(row):
     if row.get("approved") is not True:
@@ -11,6 +14,8 @@ def convert(row):
     if not isinstance(source, str) or not source.strip():
         raise ValueError("teacher provenance required")
     prompt, answer = row["prompt"].strip(), row["answer"].strip()
+    if row.get("verification")=="exact-integer-v1" and not verify_arithmetic(prompt,answer):
+        return None
     if not prompt or not answer:
         raise ValueError("empty example")
     if any(marker in text for text in (prompt, answer) for marker in ("<|user|>", "<|assistant|>", "<|end|>")):
@@ -26,24 +31,32 @@ def main():
     if args.input.resolve()==args.output.resolve():
         p.error("input and output must differ")
     args.output.parent.mkdir(parents=True,exist_ok=True)
-    seen=set()
-    count=0
-    temp=args.output.with_suffix(args.output.suffix+".tmp")
-    with args.input.open(encoding="utf-8") as src,temp.open("w",encoding="utf-8") as dst:
+    # Do not let conflicting answers silently enter training. Group normalized
+    # prompts, deduplicate exact equivalents and quarantine contradictory groups.
+    groups={}
+    conflicts=set()
+    with args.input.open(encoding="utf-8") as src:
         for line in src:
             if not line.strip(): continue
             item=convert(json.loads(line))
             if item is None: continue
-            key=hashlib.sha256(json.dumps(item["messages"],ensure_ascii=False,sort_keys=True).encode()).digest()
-            if key in seen: continue
-            seen.add(key)
+            prompt,answer=[m["content"] for m in item["messages"]]
+            key=" ".join(prompt.casefold().split())
+            previous=groups.get(key)
+            if previous is not None:
+                if " ".join(previous["messages"][1]["content"].split())!=" ".join(answer.split()):
+                    conflicts.add(key)
+                continue
+            groups[key]=item
+    result=[item for key,item in groups.items() if key not in conflicts]
+    if not result:
+        raise SystemExit("No approved non-conflicting examples")
+    temp=args.output.with_suffix(args.output.suffix+".tmp")
+    with temp.open("w",encoding="utf-8") as dst:
+        for item in result:
             dst.write(json.dumps(item,ensure_ascii=False)+"\n")
-            count+=1
-    if not count:
-        temp.unlink()
-        raise SystemExit("No approved examples")
     temp.replace(args.output)
-    print(f"Imported {count} approved examples")
+    print(f"Imported {len(result)} approved examples; discarded {len(conflicts)} conflicting prompt groups")
 
 if __name__=="__main__":
     main()
