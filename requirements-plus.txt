@@ -1,0 +1,4 @@
+transformers>=4.57,<5
+peft>=0.17,<1
+datasets>=4.0,<5
+accelerate>=1.10,<2

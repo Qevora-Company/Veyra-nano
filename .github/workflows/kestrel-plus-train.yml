@@ -1,0 +1,59 @@
+name: Kestrel Plus dataset training
+on:
+  push:
+    branches: [chatgpt-kernet]
+    paths: ['kestrel_plus/**', 'requirements-plus.txt', '.github/workflows/kestrel-plus-train.yml', 'tests/test_plus_pipeline.py']
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: CPU training steps (1-100)
+        type: number
+        default: 10
+      rows:
+        description: Rows per dataset (2-100)
+        type: number
+        default: 10
+permissions:
+  contents: read
+concurrency:
+  group: kestrel-plus-training-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test pipeline
+        run: python -m unittest discover -s tests -p test_plus_pipeline.py -v
+      - name: Install CPU trainer
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements-plus.txt
+      - name: Download licensed datasets
+        env:
+          ROWS: ${{ inputs.rows || 8 }}
+        run: |
+          test "$ROWS" -ge 2 && test "$ROWS" -le 100
+          python -m kestrel_plus.datasets --limit "$ROWS"
+      - name: Train adapter on real demonstrations
+        env:
+          STEPS: ${{ inputs.steps || 6 }}
+        run: |
+          test "$STEPS" -ge 1 && test "$STEPS" -le 100
+          python -m kestrel_plus.train --steps "$STEPS" --max-len 512 --max-examples 100
+      - name: Upload adapter and evaluation
+        uses: actions/upload-artifact@v4
+        with:
+          name: kestrel-plus-experimental-adapter
+          path: my-kestrel-plus/adapters/first/
+          if-no-files-found: error
+      - name: Upload datasets separately
+        uses: actions/upload-artifact@v4
+        with:
+          name: kestrel-plus-learning-data
+          path: my-kestrel-plus/learning/
+          if-no-files-found: error
