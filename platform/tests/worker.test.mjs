@@ -10,7 +10,22 @@ const request=(path,method="GET",body,cookie,origin="https://q.example")=>worker
 const raw="a".repeat(64),hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))),x=>x.toString(16).padStart(2,"0")).join("");
 db.prepare("INSERT INTO users VALUES(?,?,?,?)").run("gh_1","Tester","tester",0);db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(hash,"gh_1",Math.floor(Date.now()/1000)+600);
 const session="__Host-qevora="+raw;
-test("static sites and offline state",async()=>{for(const p of ["/","/developers","/logo.png"]){assert.equal((await request(p)).status,200)}const s=await(await request("/api/status")).json();assert.equal(s.auth,false);assert.equal(s.models.length,2);assert.equal(s.models[0].available,false);assert.equal((await request("/auth/github")).status,503)});
+test("static sites and offline state",async()=>{for(const p of ["/","/developers","/logo.png"]){assert.equal((await request(p)).status,200)}const s=await(await request("/api/status")).json();assert.equal(s.auth,true);assert.equal(s.githubOAuth,false);assert.equal(s.models.length,2);assert.equal(s.models[0].available,false);assert.equal((await request("/auth/github")).status,503)});
 test("auth and origin isolation",async()=>{assert.equal((await request("/api/keys")).status,401);assert.equal((await request("/api/keys","POST",{name:"test"},session,"https://evil.example")).status,403);assert.equal((await(await request("/api/me","GET",undefined,session)).json()).user.id,"gh_1");assert.equal((await request("/v1/chat/completions","POST",{})).status,401)});
 test("API keys hashed and revoked",async()=>{const r=await request("/api/keys","POST",{name:"Test"},session);assert.equal(r.status,201);const k=await r.json();assert.match(k.key,/^qv_[a-f0-9]{64}$/);const rows=await(await request("/api/keys","GET",undefined,session)).json();assert.equal(rows.keys[0].name,"Test");assert.equal(rows.keys[0].key,undefined);assert.notEqual(db.prepare("SELECT hash FROM api_keys").get().hash,k.key);assert.equal((await request("/api/keys/"+k.id,"DELETE",undefined,session)).status,200);assert.equal(db.prepare("SELECT count(*) n FROM api_keys").get().n,0)});
 test("completion never fakes a model",()=>{assert.match(validateCompletion({model:"veyra-kestrel-plus"},env),/not connected/);assert.match(validateCompletion({model:"other"},env),/Unknown/);const conf={INFERENCE_URL:"https://origin.example",INFERENCE_TOKEN:"secret",PLUS_ENABLED:"true"};assert.equal(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}]},conf),null);assert.match(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}],stream:true},conf),/Streaming/)});
+test("account key signs in after logout and stays separate from API keys",async()=>{
+ const created=await request("/api/register","POST",{name:"Sample"});
+ assert.equal(created.status,200);
+ const {key}=await created.json();
+ assert.match(key,/^veyra_[0-9a-f]{64}$/);
+ const cookie=created.headers.get("set-cookie").split(";")[0];
+ const who=async c=>(await (await request("/api/me","GET",undefined,c)).json()).user;
+ const user=await who(cookie);
+ assert.equal(user.name,"Sample");
+ await request("/api/logout","POST",{},cookie);
+ assert.equal(await who(cookie),null);
+ assert.equal((await request("/api/login","POST",{key:"qv_"+raw})).status,401);
+ const login=await request("/api/login","POST",{key});
+ assert.deepEqual(await who(login.headers.get("set-cookie").split(";")[0]),user);
+});

@@ -1,7 +1,357 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Veyra — Think beyond.</title><link rel="icon" href="/logo.png"><link rel="stylesheet" href="/style.css"><script type="module" src="/chat.js"></script></head>
-<body class="chat-page"><aside class="rail" id="rail"><a class="brand" href="/chat"><img src="/logo.png" alt=""><span>veyra<span class="brand-dot">.</span><small>BY QEVORA</small></span></a><button id="new-chat" class="new-chat"><span>＋</span> New conversation <kbd>↵</kbd></button><div class="nav-label">WORKSPACE</div><a class="nav-item active" href="/chat"><span class="nav-icon">◈</span> Chat</a><button class="nav-item" id="plugins"><span class="nav-icon">▦</span> Tools & plugins</button><a class="nav-item" href="/developers"><span class="nav-icon">⌘</span> Developer platform <span class="end">↗</span></a><div class="nav-label history-label">YOUR CONVERSATIONS</div><div class="history" id="history"><p class="muted small">Sign in to sync your chats.</p></div><div class="rail-bottom"><div class="connection"><i id="status-dot"></i> <span id="status-text">Checking connection…</span></div><div class="account"><img src="/logo.png" alt=""><div><strong id="account-name">Guest</strong><small id="account-sub">Personal workspace</small></div><button id="account-button" class="tiny">Sign in</button></div></div></aside>
-<main class="chat-main"><header class="topbar"><div class="top-left"><button id="menu" class="icon-button mobile-menu" aria-label="Toggle sidebar">☰</button><div class="model-selector"><label class="sr-only" for="model">Model</label><select id="model"><option value="veyra-kestrel">Kestrel</option><option value="veyra-kestrel-plus" selected>Kestrel Plus</option></select><span class="model-tag">PREVIEW</span></div></div><div class="top-actions"><a href="/developers" class="quiet desktop-only">Developers ↗</a><button id="signin" class="primary small-btn">Sign in <span>↗</span></button></div></header>
-<section class="chat-scroll" id="chat-scroll"><div class="welcome" id="welcome"><div class="orb"><img src="/logo.png" alt="Qevora logo"><div class="orb-halo"></div></div><div class="eyebrow"><span></span> THE VEYRA FAMILY</div><h1>What will you<br><em>build today?</em></h1><p>From the first idea to the final line of code.<br class="desktop-only"> Your intelligent workspace, powered by Qevora.</p><div class="suggestion-grid"><button class="suggestion" data-prompt="Review this code and suggest a better architecture:"><span class="suggest-icon">⌘</span><strong>Write better code</strong><small>Build, review and debug software</small><span class="arrow">↗</span></button><button class="suggestion" data-prompt="Create a step-by-step plan for my project:"><span class="suggest-icon">◇</span><strong>Plan a project</strong><small>Break ideas into actionable steps</small><span class="arrow">↗</span></button><button class="suggestion" data-prompt="Explain a complex topic in simple terms:"><span class="suggest-icon">◎</span><strong>Learn something</strong><small>Explore an idea in depth</small><span class="arrow">↗</span></button><button class="suggestion" data-prompt="Help me brainstorm creative ideas for:"><span class="suggest-icon">✳</span><strong>Think creatively</strong><small>Explore new possibilities</small><span class="arrow">↗</span></button></div></div><div id="messages" class="messages" aria-live="polite"></div></section>
-<div class="composer-wrap"><div class="notice" id="notice" role="status"></div><form id="composer" class="composer"><textarea id="prompt" rows="2" maxlength="16000" placeholder="Ask Veyra anything…" aria-label="Your message"></textarea><div class="composer-actions"><div class="tool-actions"><button type="button" id="attach" class="icon-button" title="Attach a text file" aria-label="Attach a text file">＋</button><input type="file" id="file" accept=".txt,.md,.json,.py,.js,.ts,.rs,.log,.csv,.html,.css" hidden><button type="button" id="thinking" class="mode" aria-pressed="false"><span>✳</span> Thinking</button><button type="button" id="mic" class="icon-button" title="Voice input" aria-label="Voice input">♬</button></div><div class="tool-actions"><select id="language" title="Voice language" aria-label="Voice language"><option value="en-US">EN</option><option value="ar-EG">AR</option></select><button class="send" type="submit" aria-label="Send message">↑</button></div></div></form><p class="footnote">Veyra is experimental. Verify important answers. <a href="/developers#models">Model details</a></p></div></main>
-<dialog id="tool-dialog"><div class="dialog-head"><div><div class="eyebrow">WORKSPACE TOOLS</div><h2>Tools & plugins</h2></div><button class="icon-button" data-close="tool-dialog" aria-label="Close">×</button></div><div class="plugin-row"><div><strong>Text attachment</strong><small>Read a local file into your message.</small></div><button class="tiny" id="plugin-attach">Use</button></div><div class="plugin-row"><div><strong>Voice input & playback</strong><small>Uses your browser's speech services.</small></div><button class="tiny" id="plugin-voice">Use</button></div><div class="plugin-row"><div><strong>Calculator</strong><small>Local calculation, no external access.</small></div></div><form id="calc"><input id="left" type="number" step="any" required aria-label="First number" placeholder="Number"><select id="op" aria-label="Operation"><option>+</option><option>−</option><option>×</option><option>÷</option></select><input id="right" type="number" step="any" required aria-label="Second number" placeholder="Number"><button class="primary" type="submit">=</button></form><p id="calc-result" aria-live="polite"></p><button id="calc-use" class="tiny" hidden>Add result to message</button><p class="muted small">External agent plugins are not connected in this preview.</p></dialog>
-<dialog id="auth-dialog"><div class="dialog-head"><div><img class="dialog-logo" src="/logo.png" alt=""><h2>Welcome to Veyra</h2></div><button class="icon-button" data-close="auth-dialog" aria-label="Close">×</button></div><p class="muted">Sign in to keep your conversation history, use models and manage your developer keys.</p><a id="github-login" class="primary login-link" href="/auth/github?next=/chat">Continue with GitHub ↗</a><p id="auth-status" class="small muted"></p></dialog></body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/theme.js?v=2"></script><title>Veyra — Think beyond.</title><link rel="icon" href="/logo.png"><link rel="stylesheet" href="/style.css?v=2"><script type="module" src="/chat.js?v=3"></script><link rel="stylesheet" href="/studio.css?v=2"></head>
+<body class="chat-page"><aside class="rail" id="rail"><a class="brand" href="/chat"><img src="/logo.png" alt=""><span>veyra<span class="brand-dot">.</span><small>BY QEVORA</small></span></a><button id="new-chat" class="new-chat"><svg
+  class="lucide lucide-square-pen"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+  <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />
+</svg>
+ New chat</button><div class="nav-label">WORKSPACE</div><a class="nav-item active" href="/chat"><span class="nav-icon"><svg
+  class="lucide lucide-messages-square"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+  <path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1" />
+</svg>
+</span> Chat</a><button class="nav-item" id="plugins"><span class="nav-icon"><svg
+  class="lucide lucide-blocks"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2" />
+  <rect x="14" y="2" width="8" height="8" rx="1" />
+</svg>
+</span> Tools & plugins</button><a class="nav-item" href="/developers"><span class="nav-icon"><svg
+  class="lucide lucide-terminal"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 19h8" />
+  <path d="m4 17 6-6-6-6" />
+</svg>
+</span> Developer platform <span class="end"><svg
+  class="lucide lucide-arrow-up-right"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M7 7h10v10" />
+  <path d="M7 17 17 7" />
+</svg>
+</span></a><div class="nav-label history-label">YOUR CONVERSATIONS</div><div class="history" id="history"><p class="muted small">Sign in to sync your chats.</p></div><div class="rail-bottom"><div class="connection"><i id="status-dot"></i> <span id="status-text">Checking connection…</span></div><div class="account"><img src="/logo.png" alt=""><div><strong id="account-name">Guest</strong><small id="account-sub">Personal workspace</small></div><button id="account-button" class="tiny">Sign in</button></div></div></aside>
+<main class="chat-main"><header class="topbar"><div class="top-left"><button id="menu" class="icon-button mobile-menu" aria-label="Toggle sidebar"><svg
+  class="lucide lucide-panel-left"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <rect width="18" height="18" x="3" y="3" rx="2" />
+  <path d="M9 3v18" />
+</svg>
+</button><div class="model-selector"><label class="sr-only" for="model">Model</label><select id="model"><option value="veyra-kestrel">Kestrel</option><option value="veyra-kestrel-plus" selected>Kestrel Plus</option></select><span class="model-tag">Cloud</span></div></div><div class="top-actions"><a href="/developers" class="quiet desktop-only">Developers</a><button id="theme" class="icon-button" aria-label="Switch theme" title="Switch theme"><svg
+  class="lucide lucide-moon"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" />
+</svg>
+<svg
+  class="lucide lucide-sun"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <circle cx="12" cy="12" r="4" />
+  <path d="M12 2v2" />
+  <path d="M12 20v2" />
+  <path d="m4.93 4.93 1.41 1.41" />
+  <path d="m17.66 17.66 1.41 1.41" />
+  <path d="M2 12h2" />
+  <path d="M20 12h2" />
+  <path d="m6.34 17.66-1.41 1.41" />
+  <path d="m19.07 4.93-1.41 1.41" />
+</svg>
+</button><button id="signin" class="primary small-btn">Sign in</button></div></header>
+<section class="chat-scroll" id="chat-scroll"><div class="welcome" id="welcome"><div class="orb"><img src="/logo.png" alt="Qevora logo"><div class="orb-halo"></div></div><h1>What’s on your mind?</h1><div id="start-composer"></div><div class="suggestion-grid"><button class="suggestion" data-prompt="Review this code and suggest a better architecture:"><span class="suggest-icon"><svg
+  class="lucide lucide-code-xml"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m18 16 4-4-4-4" />
+  <path d="m6 8-4 4 4 4" />
+  <path d="m14.5 4-5 16" />
+</svg>
+</span><strong>Write better code</strong><small>Build, review and debug software</small><span class="arrow"><svg
+  class="lucide lucide-arrow-up-right"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M7 7h10v10" />
+  <path d="M7 17 17 7" />
+</svg>
+</span></button><button class="suggestion" data-prompt="Create a step-by-step plan for my project:"><span class="suggest-icon"><svg
+  class="lucide lucide-list-checks"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M13 5h8" />
+  <path d="M13 12h8" />
+  <path d="M13 19h8" />
+  <path d="m3 17 2 2 4-4" />
+  <path d="m3 7 2 2 4-4" />
+</svg>
+</span><strong>Plan a project</strong><small>Break ideas into actionable steps</small><span class="arrow"><svg
+  class="lucide lucide-arrow-up-right"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M7 7h10v10" />
+  <path d="M7 17 17 7" />
+</svg>
+</span></button><button class="suggestion" data-prompt="Explain a complex topic in simple terms:"><span class="suggest-icon"><svg
+  class="lucide lucide-compass"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <circle cx="12" cy="12" r="10" />
+  <path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z" />
+</svg>
+</span><strong>Learn something</strong><small>Explore an idea in depth</small><span class="arrow"><svg
+  class="lucide lucide-arrow-up-right"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M7 7h10v10" />
+  <path d="M7 17 17 7" />
+</svg>
+</span></button><button class="suggestion" data-prompt="Help me brainstorm creative ideas for:"><span class="suggest-icon"><svg
+  class="lucide lucide-lightbulb"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" />
+  <path d="M9 18h6" />
+  <path d="M10 22h4" />
+</svg>
+</span><strong>Think creatively</strong><small>Explore new possibilities</small><span class="arrow"><svg
+  class="lucide lucide-arrow-up-right"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M7 7h10v10" />
+  <path d="M7 17 17 7" />
+</svg>
+</span></button></div></div><div id="messages" class="messages" aria-live="polite"></div></section>
+<div id="dock"></div><div class="composer-wrap" id="composer-wrap"><div class="notice" id="notice" role="status"></div><form id="composer" class="composer"><textarea id="prompt" rows="2" maxlength="16000" placeholder="Ask Veyra anything…" aria-label="Your message"></textarea><div class="composer-actions"><div class="tool-actions"><button type="button" id="attach" class="icon-button" title="Attach a text file" aria-label="Attach a text file"><svg
+  class="lucide lucide-paperclip"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551" />
+</svg>
+</button><input type="file" id="file" accept=".txt,.md,.json,.py,.js,.ts,.rs,.log,.csv,.html,.css?v=2" hidden><button type="button" id="thinking" class="mode" aria-pressed="false"><svg
+  class="lucide lucide-brain"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 18V5" />
+  <path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4" />
+  <path d="M17.707 6.294A3 3 0 1 0 12 5a3 3 0 1 0-5.707 1.294" />
+  <path d="M17.996 5.125a4 4 0 0 1 2.526 5.77" />
+  <path d="M18 18a4 4 0 0 0 2-7.465" />
+  <path d="M19.967 17.482a4 4 0 1 1-7.967.517 4 4 0 1 1-7.967-.517" />
+  <path d="M6 18a4 4 0 0 1-2-7.465" />
+  <path d="M6.004 5.125a4 4 0 0 0-2.526 5.77" />
+</svg>
+ Thinking</button><button type="button" id="mic" class="icon-button" title="Voice input" aria-label="Voice input"><svg
+  class="lucide lucide-mic"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 19v3" />
+  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+  <rect x="9" y="2" width="6" height="13" rx="3" />
+</svg>
+</button></div><div class="tool-actions"><select id="language" title="Voice language" aria-label="Voice language"><option value="en-US">EN</option><option value="ar-EG">AR</option></select><button class="send" type="submit" aria-label="Send message"><svg
+  class="lucide lucide-arrow-up"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m5 12 7-7 7 7" />
+  <path d="M12 19V5" />
+</svg>
+</button></div></div></form><p class="footnote">Veyra is experimental. Verify important answers. <a href="/developers#models">Model details</a></p></div></main>
+<dialog id="tool-dialog"><div class="dialog-head"><div><div class="eyebrow">WORKSPACE TOOLS</div><h2>Tools & plugins</h2></div><button class="icon-button" data-close="tool-dialog" aria-label="Close"><svg
+  class="lucide lucide-x"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M18 6 6 18" />
+  <path d="m6 6 12 12" />
+</svg>
+</button></div><form id="repo-form" class="integration"><h3><svg aria-hidden="true" fill="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg> GitHub</h3><input id="repo" required placeholder="owner/repository" aria-label="Public GitHub repository"><select aria-label="Repository content" id="repo-type"><option value="summary">Overview</option><option value="readme">README</option><option value="issues">Open issues</option></select><button class="tiny">Insert into chat</button><small>Public repositories only. Review the text before sending.</small></form><form id="gmail-form" class="integration"><h3><svg aria-hidden="true" fill="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.91 1.528-1.145C21.69 2.28 24 3.434 24 5.457z"/></svg> Gmail</h3><input type="email" id="recipient" placeholder="Recipient" aria-label="Recipient"><input id="subject" placeholder="Subject" aria-label="Subject"><button class="tiny">Open draft</button><small>Uses your unsent chat text. Review and send in Gmail.</small></form><p id="tool-error" role="alert"></p><div class="plugin-row"><div><strong>Text attachment</strong><small>Read a local file into your message.</small></div><button class="tiny" id="plugin-attach">Use</button></div><div class="plugin-row"><div><strong>Voice input & playback</strong><small>Uses your browser's speech services.</small></div><button class="tiny" id="plugin-voice">Use</button></div><div class="plugin-row"><div><strong>Calculator</strong><small>Local calculation, no external access.</small></div></div><form id="calc"><input id="left" type="number" step="any" required aria-label="First number" placeholder="Number"><select id="op" aria-label="Operation"><option>+</option><option>−</option><option>×</option><option>÷</option></select><input id="right" type="number" step="any" required aria-label="Second number" placeholder="Number"><button class="primary" type="submit">=</button></form><p id="calc-result" aria-live="polite"></p><button id="calc-use" class="tiny" hidden>Add result to message</button><p class="muted small">GitHub requests go directly to GitHub. Gmail opens in a new tab.</p></dialog>
+<dialog id="auth-dialog"><div class="dialog-head"><h2>Your Qevora account</h2><button class="icon-button" id="close-account" aria-label="Close"><svg
+  class="lucide lucide-x"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M18 6 6 18" />
+  <path d="m6 6 12 12" />
+</svg>
+</button></div>
+<div id="access"><div class="tabs"><button id="create-tab" aria-pressed="true">Create account</button><button id="login-tab" aria-pressed="false">Sign in</button></div>
+<form id="access-form"><label id="access-label" for="access-field">Display name</label><input id="access-field" required maxlength="50" autocomplete="nickname" placeholder="Your name"><p id="account-hint">You’ll get a private sign-in key. Keep it in your password manager to access your chats on any device.</p><button class="primary" id="access-submit">Create account</button></form></div>
+<div id="saved" hidden><h3>Save your sign-in key</h3><p>It appears only once. Anyone with this key can open your account. There is no email recovery.</p><code id="new-key"></code><button id="copy-login" class="secondary-btn">Copy key</button><button id="continue" class="primary">I saved it</button></div><p id="account-error" role="alert"></p></dialog></body></html>
