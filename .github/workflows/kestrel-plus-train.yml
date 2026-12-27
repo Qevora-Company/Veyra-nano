@@ -38,7 +38,7 @@ jobs:
           ROWS: ${{ inputs.rows || 8 }}
         run: |
           test "$ROWS" -ge 2 && test "$ROWS" -le 100
-          python -m kestrel_plus.datasets --limit "$ROWS"
+          python -m kestrel_plus.import_ci --limit "$ROWS"
       - name: Train adapter on real demonstrations
         env:
           STEPS: ${{ inputs.steps || 6 }}
