@@ -85,6 +85,9 @@ def collect(source, rows, limit, license_map=None):
 
 def download(root, limit, sources, scan_limit=10000):
     from datasets import load_dataset
+    import pyarrow as pa
+    pa.set_cpu_count(1)
+    pa.set_io_thread_count(1)
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     manifests = {}
@@ -95,10 +98,17 @@ def download(root, limit, sources, scan_limit=10000):
         path = root / (source + ".jsonl")
         temp = path.with_suffix(".tmp")
         count = 0
-        with temp.open("w", encoding="utf-8") as f:
-            for record in collect(source, stream.take(scan_limit), limit, licenses):
-                f.write(json.dumps(record, ensure_ascii=False) + "\n")
-                count += 1
+        iterator = iter(stream.take(scan_limit))
+        records = collect(source, iterator, limit, licenses)
+        try:
+            with temp.open("w", encoding="utf-8") as f:
+                for record in records:
+                    f.write(json.dumps(record, ensure_ascii=False) + "\n")
+                    count += 1
+        finally:
+            records.close()
+            if hasattr(iterator, "close"):
+                iterator.close()
         if not count:
             temp.unlink(missing_ok=True)
             raise RuntimeError(f"{source}: no eligible rows; refusing empty dataset")
