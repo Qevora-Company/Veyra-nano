@@ -29,3 +29,78 @@ test("account key signs in after logout and stays separate from API keys",async(
  const login=await request("/api/login","POST",{key});
  assert.deepEqual(await who(login.headers.get("set-cookie").split(";")[0]),user);
 });
+import {nano} from "../public/nano.js";
+test("local intent routing, text tools and unsupported tasks",()=>{
+ assert.equal(nano("pleas open github").tool,"repo-form");
+ assert.equal(nano("export my chat").tool,"export");
+ assert.equal(nano("can you open Gmail").tool,"gmail-form");
+ assert.equal(nano("what is the capital of France?").retry,true);
+ assert.match(nano("sort: mango, lime, apple").reply,/apple\nlime\nmango/);
+ assert.equal(nano("6 * 7").reply,"6 * 7 = 42");
+ assert.match(nano("format json: {").reply,/parse/);
+});
+test("plan requests are reversible and never grant privileges",async()=>{
+ assert.equal((await request("/api/plan")).status,401);
+ for(const requested of ["team","plus",null]){
+  const r=await (await request("/api/plan","POST",{requested},session)).json();
+  assert.equal(r.tier,"free");assert.equal(r.requested,requested);assert.equal(r.day,100);
+ }
+});
+test("verified email, password setup, phone and replay protection",async t=>{
+ const {publicKey,privateKey}=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
+ const jwk=await crypto.subtle.exportKey("jwk",publicKey);
+ const issuer="https://auth.example",email="test@example.invalid",aud="testapp";
+ const cf={...env,ACCESS_ISSUER:issuer,ACCESS_AUD:aud};
+ t.mock.method(globalThis,"fetch",async url=>{
+  assert.equal(url,issuer+"/cdn-cgi/access/certs");
+  return Response.json({keys:[{...jwk,kid:"test"}]});
+ });
+ const cookie=r=>r.headers.getSetCookie().find(s=>s.startsWith("__Host-qevora=")).split(";")[0];
+ const begin=await worker.fetch(new Request("https://q.example/auth/email?next=/developers"),cf);
+ const encode=o=>Buffer.from(JSON.stringify(o)).toString("base64url");
+ const signed=encode({alg:"RS256",kid:"test"})+"."+encode({iss:issuer,email,aud:[aud],exp:Date.now()/1000+180});
+ const signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",privateKey,new TextEncoder().encode(signed));
+ const verify=()=>worker.fetch(new Request("https://q.example"+begin.headers.get("location"),{headers:{cookie:begin.headers.get("set-cookie").split(";")[0],"Cf-Access-Jwt-Assertion":signed+"."+Buffer.from(signature).toString("base64url")}}),cf);
+ const verified=await verify();
+ assert.equal(verified.headers.get("location"),"/developers?security=1");
+ assert.equal((await verify()).status,401);
+ const password=crypto.randomUUID();
+ const setup=()=>request("/api/password/setup","POST",{password,phone:"+12025550100"},cookie(verified));
+ assert.equal((await setup()).status,200);assert.equal((await setup()).status,401);
+ assert.equal((await request("/api/password","POST",{email,password:password+"x"})).status,401);
+ const login=await request("/api/password","POST",{email,password});
+ assert.equal(login.status,200);
+ assert.equal((await(await request("/api/me","GET",undefined,cookie(login))).json()).user.name,"test");
+});
+test("page modules reference a consistent version",async()=>{
+ const chat=await(await request("/chat")).text();
+ const path=chat.match(/src="(\/static\/[a-f0-9]+\/chat.js)"/)[1];
+ const src=await(await request(path)).text();
+ for(const p of src.matchAll(/from "(\/static\/[^"]+)"/g))assert.equal((await request(p[1])).status,200);
+});
+import {voice} from "../public/voice.js";
+test("voice handoff, read aloud, restart and stop with browser doubles",t=>{
+ const ui={},$=key=>ui[key]??={setAttribute(k,v){this[k]=v}};
+ let rec,spoken,transcript;
+ const browser={SpeechRecognition:class {start(){rec=this;this.onstart()}abort(){}},speechSynthesis:{speak(u){spoken=u},cancel(){}}};
+ const globals={window:browser,speechSynthesis:browser.speechSynthesis,SpeechSynthesisUtterance:class {constructor(text){this.text=text}},document:{addEventListener(){}}};
+ Object.assign(globalThis,globals);
+ t.after(()=>{for(const k in globals)delete globalThis[k]});
+ $("language").value="ar-EG";$("prompt").value="";
+ const c=voice({$,setText:(k,v)=>$(k).textContent=v,send:text=>transcript=text,warn:()=>{},ready:()=>true});
+ $("call").onclick();assert.equal(rec.lang,"ar-EG");
+ const first=rec;
+ rec.onresult({results:[[{transcript:"مرحبا"}]]});rec.onend();
+ assert.equal(transcript,"مرحبا");
+ c.speak("أهلا");assert.equal(spoken.text,"أهلا");spoken.onend();
+ assert.notEqual(rec,first);const last=rec;
+ $("hangup").onclick();spoken.onend();assert.equal(rec,last);assert.equal(c.active,false);
+});
+test("offline Nano download embeds the complete classifier",async()=>{
+ const r=await request("/Veyra-Nano-Local.html");
+ assert.match(r.headers.get("content-disposition"),/attachment/);
+ const html=await r.text();
+ assert.match(html,/function nano\(/);assert.match(html,/const model=/);
+ assert.doesNotMatch(html,/__MODEL__|<script src=|^import /m);
+ assert.match(html,/default-src 'none'/);
+});

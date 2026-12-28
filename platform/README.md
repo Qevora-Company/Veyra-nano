@@ -8,13 +8,13 @@ node platform/build.mjs
 node --test platform/tests/worker.test.mjs
 node platform/preview.mjs
 ```
-Open http://localhost:4173/chat and /developers. The local static preview intentionally has no authentication or inference.
+Open http://localhost:4173/chat and /developers. The local static preview has no authentication or cloud inference.
 
 ## Cloudflare
 A Cloudflare Worker serves the compiled `platform/dist/worker.mjs` and API; bind D1 as `DB`, apply `platform/schema.sql`. Build output embeds static files for a single-module REST deployment. Use Cloudflare API / cf CLI; do not commit secrets.
-Registration uses a display name and generates a private reusable sign-in key shown once. Save it in a password manager. There is no recovery yet. D1 stores only hashes of credentials and sessions. Sessions last seven days. The console creates separate bearer keys.
+Personal-key registration uses a display name and generates a private reusable sign-in key shown once. Save it in a password manager. Personal keys cannot be recovered. D1 stores only hashes of credentials and sessions. Sessions last seven days. The console creates separate bearer keys.
 
-Optional GitHub OAuth route only. Set Worker secrets **GITHUB_CLIENT_ID** and **GITHUB_CLIENT_SECRET** for a GitHub OAuth application. The GitHub app must have homepage URL pointing to the deployed site, callback URL exactly `https://<worker-host>/auth/callback`. The login uses verified GitHub user ID, single-use state, hashed expiring HttpOnly sessions and no password storage. No OAuth tokens are stored. Personal key login works independently.
+Optional GitHub OAuth. Set Worker secrets **GITHUB_CLIENT_ID** and **GITHUB_CLIENT_SECRET** for a GitHub OAuth application. The GitHub app must have homepage URL pointing to the deployed site, callback URL exactly `https://<worker-host>/auth/callback`. The login uses verified GitHub user ID, single-use state, hashed expiring HttpOnly sessions and no password storage. No OAuth tokens are stored. Personal key login works independently.
 Bind Workers AI as AI for hosted Qwen previews. Shared hosted allowance is 50 attempts per UTC day and 12,000 input characters per conversation request. Thinking mode requests extra verification via instructions. The preview does not load local adapters.
 
 For custom inference configure:
@@ -25,3 +25,17 @@ For custom inference configure:
 API uses bearer keys generated in the console, stored hashed, 8 requests/minute and 100/day per user. First release accepts non-streaming chat completions and does not support arbitrary external tools. Chat and API return a real 503 when model inference is unavailable.
 Browser voice is optional and may use browser vendor speech services. Text attachment and calculator are local explicit tools. GitHub imports public repository metadata, README or open issues. Gmail passes the current prompt to Gmail compose through a URL for manual review. Avoid sensitive content in draft URLs. No inbox access or automatic sending. No background code execution or autonomous external plugins are exposed.
 Before production: consent/privacy and terms, account deletion/export, monitoring, stronger abuse controls and quota cleanup, separate staging and production resources, streaming, model benchmark validation, email/alternative identity provider options, public model cards/license review, stable funded inference. Deploying the Worker does not host neural weights.
+
+## Email, authentication and account plans
+
+Run schema.sql before deploying. Configure an Access self-hosted application on just the Worker path /verify-email using email PIN. Bind ACCESS_ISSUER to the HTTPS team origin without a trailing slash and ACCESS_AUD to this application's audience. The Worker verifies the signed assertion, audience, issuer, expiration and browser state. /auth/email starts registration or login. After verification a session may set a password once within ten minutes. The phone is an optional unverified contact and never authorizes sign-in. Password reset uses the same email flow. The personal-key option remains independent. Use a private browser on shared devices because Cloudflare Access can retain a separate SSO session.
+
+Google OAuth requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET Worker secrets and an exact HTTPS callback path /auth/google/callback. GitHub uses /auth/callback and the GitHub secrets above. Missing credentials hide the corresponding button. Provider IDs are isolated from email accounts. No automatic account linking.
+
+Free is the default. The console reads GET /api/plan and posts a requested tier or null. Requests do not collect payments or grant access. To approve a request, an operator can run a parameterized D1 statement after reviewing user and tier. UPDATE subscriptions SET plan=requested, requested=NULL, updated=unixepoch() WHERE user_id=? AND requested=? RETURNING plan. All tiers still share the hosted daily cap. There is no billing integration.
+
+## Nano and voice
+
+Nano Local runs an on-device neural intent classifier and explicit text operations. It uses reviewed responses, not generative inference. Rebuild with NumPy using OPENBLAS_NUM_THREADS=1 python platform/tests/train-local.py. This regenerates public/router.js from intent-data.json. The Worker build also packages a self-contained offline HTML download. Browser voice uses the browser vendor's speech recognition and synthesis and can transmit audio for processing. Voice chat submits recognized speech automatically until stopped. Model request activity is measured on the client. No token streaming or access to private reasoning.
+
+The separate Windows Nano experiment uses the Rust engine pinned by .github/workflows/nano-talk.yml. It runs small CPU pretraining and supervised tuning, reports three held-out example losses plus sample completions, and packages the executable and checkpoints. The artifact is experimental, requires access to the repository and expires after 30 days. Replace the console download URL when publishing a later verified artifact.

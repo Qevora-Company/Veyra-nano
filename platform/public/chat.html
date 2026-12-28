@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/theme.js?v=2"></script><title>Veyra — Think beyond.</title><link rel="icon" href="/logo.png"><link rel="stylesheet" href="/style.css?v=2"><script type="module" src="/chat.js?v=3"></script><link rel="stylesheet" href="/studio.css?v=2"></head>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/theme.js"></script><title>Veyra — Think beyond.</title><link rel="icon" href="/logo.png"><link rel="stylesheet" href="/style.css"><script type="module" src="/chat.js"></script><link rel="stylesheet" href="/studio.css"></head>
 <body class="chat-page"><aside class="rail" id="rail"><a class="brand" href="/chat"><img src="/logo.png" alt=""><span>veyra<span class="brand-dot">.</span><small>BY QEVORA</small></span></a><button id="new-chat" class="new-chat"><svg
   class="lucide lucide-square-pen"
   xmlns="http://www.w3.org/2000/svg"
@@ -90,7 +90,7 @@
   <rect width="18" height="18" x="3" y="3" rx="2" />
   <path d="M9 3v18" />
 </svg>
-</button><div class="model-selector"><label class="sr-only" for="model">Model</label><select id="model"><option value="veyra-kestrel">Kestrel</option><option value="veyra-kestrel-plus" selected>Kestrel Plus</option></select><span class="model-tag">Cloud</span></div></div><div class="top-actions"><a href="/developers" class="quiet desktop-only">Developers</a><button id="theme" class="icon-button" aria-label="Switch theme" title="Switch theme"><svg
+</button><strong class="chat-label">Veyra</strong></div><div class="top-actions"><a href="/developers#plans" class="quiet">Plans</a><button id="theme" class="icon-button" aria-label="Switch theme" title="Switch theme"><svg
   class="lucide lucide-moon"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -126,7 +126,7 @@
   <path d="m6.34 17.66-1.41 1.41" />
   <path d="m19.07 4.93-1.41 1.41" />
 </svg>
-</button><button id="signin" class="primary small-btn">Sign in</button></div></header>
+</button><button id="signin" class="primary small-btn">Sign in / Register</button></div></header>
 <section class="chat-scroll" id="chat-scroll"><div class="welcome" id="welcome"><div class="orb"><img src="/logo.png" alt="Qevora logo"><div class="orb-halo"></div></div><h1>What’s on your mind?</h1><div id="start-composer"></div><div class="suggestion-grid"><button class="suggestion" data-prompt="Review this code and suggest a better architecture:"><span class="suggest-icon"><svg
   class="lucide lucide-code-xml"
   xmlns="http://www.w3.org/2000/svg"
@@ -253,7 +253,21 @@
   <path d="M7 17 17 7" />
 </svg>
 </span></button></div></div><div id="messages" class="messages" aria-live="polite"></div></section>
-<div id="dock"></div><div class="composer-wrap" id="composer-wrap"><div class="notice" id="notice" role="status"></div><form id="composer" class="composer"><textarea id="prompt" rows="2" maxlength="16000" placeholder="Ask Veyra anything…" aria-label="Your message"></textarea><div class="composer-actions"><div class="tool-actions"><button type="button" id="attach" class="icon-button" title="Attach a text file" aria-label="Attach a text file"><svg
+<div id="dock"></div><div class="composer-wrap" id="composer-wrap"><div class="notice" id="notice" role="status"></div><div id="voice-state" hidden><span class="waves"><i></i><i></i><i></i><i></i><i></i></span><span id="voice-label">Starting voice chat…</span><button id="hangup" class="tiny">End call</button></div><form id="composer" class="composer"><textarea id="prompt" rows="2" maxlength="16000" placeholder="Ask Veyra anything…" aria-label="Your message"></textarea><div class="composer-actions"><div class="tool-actions"><button type="button" id="browse" class="icon-button" aria-label="Browse plugins"><svg
+  class="lucide lucide-blocks"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2" />
+  <rect x="14" y="2" width="8" height="8" rx="1" />
+</svg></button><button type="button" id="attach" class="icon-button" title="Attach a text file" aria-label="Attach a text file"><svg
   class="lucide lucide-paperclip"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -267,7 +281,7 @@
 >
   <path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551" />
 </svg>
-</button><input type="file" id="file" accept=".txt,.md,.json,.py,.js,.ts,.rs,.log,.csv,.html,.css?v=2" hidden><button type="button" id="thinking" class="mode" aria-pressed="false"><svg
+</button><input type="file" id="file" accept=".txt,.md,.json,.py,.js,.ts,.rs,.log,.csv,.html,.css" hidden><button type="button" id="thinking" class="mode" aria-pressed="false"><svg
   class="lucide lucide-brain"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -304,7 +318,42 @@
   <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
   <rect x="9" y="2" width="6" height="13" rx="3" />
 </svg>
-</button></div><div class="tool-actions"><select id="language" title="Voice language" aria-label="Voice language"><option value="en-US">EN</option><option value="ar-EG">AR</option></select><button class="send" type="submit" aria-label="Send message"><svg
+</button></div><div class="tool-actions"><div class="model-selector"><label class="sr-only" for="model">Model</label><button type="button" id="pick" aria-expanded="false" aria-controls="choices"><span id="selection">Nano Local</span>
+<svg
+  class="lucide lucide-chevron-down"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m6 9 6 6 6-6" />
+</svg>
+</button><div id="choices" hidden><small>CHOOSE A MODEL</small></div><select hidden id="model"><option value="nano-local" selected>Nano Local</option><option value="veyra-kestrel">Kestrel</option><option value="veyra-kestrel-plus">Kestrel Plus</option></select></div><select id="language" title="Voice language" aria-label="Voice language"><option value="en-US">EN</option><option value="ar-EG">AR</option></select><button type="button" id="call" aria-label="Start voice chat" aria-pressed="false" title="Start hands-free voice chat. Speech uses browser services and transcripts are submitted automatically.">
+<svg
+  class="lucide lucide-audio-lines"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M2 10v3" />
+  <path d="M6 6v11" />
+  <path d="M10 3v18" />
+  <path d="M14 8v7" />
+  <path d="M18 5v13" />
+  <path d="M22 10v3" />
+</svg>
+</button><button class="send" type="submit" aria-label="Send message"><svg
   class="lucide lucide-arrow-up"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -319,7 +368,7 @@
   <path d="m5 12 7-7 7 7" />
   <path d="M12 19V5" />
 </svg>
-</button></div></div></form><p class="footnote">Veyra is experimental. Verify important answers. <a href="/developers#models">Model details</a></p></div></main>
+</button></div></div></form><p class="footnote"><span id="privacy">Local actions · No cloud chat history</span> <a href="/developers#models">Model details</a></p></div></main>
 <dialog id="tool-dialog"><div class="dialog-head"><div><div class="eyebrow">WORKSPACE TOOLS</div><h2>Tools & plugins</h2></div><button class="icon-button" data-close="tool-dialog" aria-label="Close"><svg
   class="lucide lucide-x"
   xmlns="http://www.w3.org/2000/svg"
@@ -335,7 +384,104 @@
   <path d="M18 6 6 18" />
   <path d="m6 6 12 12" />
 </svg>
-</button></div><form id="repo-form" class="integration"><h3><svg aria-hidden="true" fill="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg> GitHub</h3><input id="repo" required placeholder="owner/repository" aria-label="Public GitHub repository"><select aria-label="Repository content" id="repo-type"><option value="summary">Overview</option><option value="readme">README</option><option value="issues">Open issues</option></select><button class="tiny">Insert into chat</button><small>Public repositories only. Review the text before sending.</small></form><form id="gmail-form" class="integration"><h3><svg aria-hidden="true" fill="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.91 1.528-1.145C21.69 2.28 24 3.434 24 5.457z"/></svg> Gmail</h3><input type="email" id="recipient" placeholder="Recipient" aria-label="Recipient"><input id="subject" placeholder="Subject" aria-label="Subject"><button class="tiny">Open draft</button><small>Uses your unsent chat text. Review and send in Gmail.</small></form><p id="tool-error" role="alert"></p><div class="plugin-row"><div><strong>Text attachment</strong><small>Read a local file into your message.</small></div><button class="tiny" id="plugin-attach">Use</button></div><div class="plugin-row"><div><strong>Voice input & playback</strong><small>Uses your browser's speech services.</small></div><button class="tiny" id="plugin-voice">Use</button></div><div class="plugin-row"><div><strong>Calculator</strong><small>Local calculation, no external access.</small></div></div><form id="calc"><input id="left" type="number" step="any" required aria-label="First number" placeholder="Number"><select id="op" aria-label="Operation"><option>+</option><option>−</option><option>×</option><option>÷</option></select><input id="right" type="number" step="any" required aria-label="Second number" placeholder="Number"><button class="primary" type="submit">=</button></form><p id="calc-result" aria-live="polite"></p><button id="calc-use" class="tiny" hidden>Add result to message</button><p class="muted small">GitHub requests go directly to GitHub. Gmail opens in a new tab.</p></dialog>
+</button></div><div id="catalog"><label class="search"><svg
+  class="lucide lucide-search"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m21 21-4.34-4.34" />
+  <circle cx="11" cy="11" r="8" />
+</svg><input type="search" id="find" placeholder="Search plugins" aria-label="Search plugins"></label><div id="cards"><button data-tool="repo-form"><span><svg fill="currentColor" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>GitHub</title><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg></span><strong>GitHub</strong><small>Bring in a public README, issues or repo overview.</small></button><button data-tool="gmail-form"><span><svg fill="currentColor" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>Gmail</title><path d="M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.91 1.528-1.145C21.69 2.28 24 3.434 24 5.457z"/></svg></span><strong>Gmail</strong><small>Turn unsent text into a draft to review.</small></button><button data-tool="plugin-attach"><span><svg
+  class="lucide lucide-file-text"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M10 9H8" />
+  <path d="M16 13H8" />
+  <path d="M16 17H8" />
+</svg></span><strong>Local files</strong><small>Add text, source code or notes.</small></button><button data-tool="plugin-voice"><span><svg
+  class="lucide lucide-mic"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 19v3" />
+  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+  <rect x="9" y="2" width="6" height="13" rx="3" />
+</svg></span><strong>Dictation</strong><small>Speak in English or Arabic.</small></button><button data-tool="math"><span><svg
+  class="lucide lucide-calculator"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <rect width="16" height="20" x="4" y="2" rx="2" />
+  <line x1="8" x2="16" y1="6" y2="6" />
+  <line x1="16" x2="16" y1="14" y2="18" />
+  <path d="M16 10h.01" />
+  <path d="M12 10h.01" />
+  <path d="M8 10h.01" />
+  <path d="M12 14h.01" />
+  <path d="M8 14h.01" />
+  <path d="M12 18h.01" />
+  <path d="M8 18h.01" />
+</svg></span><strong>Calculator</strong><small>Calculate and insert a result.</small></button><button data-tool="export"><span><svg
+  class="lucide lucide-download"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 15V3" />
+  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+  <path d="m7 10 5 5 5-5" />
+</svg></span><strong>Export chat</strong><small>Save this conversation as Markdown.</small></button></div><p id="empty" hidden>No matching plugins.</p></div><div id="tool-panel" hidden><button id="back" class="tiny"><svg
+  class="lucide lucide-arrow-left"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m12 19-7-7 7-7" />
+  <path d="M19 12H5" />
+</svg> All plugins</button><form id="repo-form" class="integration"><h3><svg aria-hidden="true" fill="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg> GitHub</h3><input id="repo" required placeholder="owner/repository" aria-label="Public GitHub repository"><select aria-label="Repository content" id="repo-type"><option value="summary">Overview</option><option value="readme">README</option><option value="issues">Open issues</option></select><button class="tiny">Insert into chat</button><small>Public repositories only. Review the text before sending.</small></form><form id="gmail-form" class="integration"><h3><svg aria-hidden="true" fill="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.91 1.528-1.145C21.69 2.28 24 3.434 24 5.457z"/></svg> Gmail</h3><input type="email" id="recipient" placeholder="Recipient" aria-label="Recipient"><input id="subject" placeholder="Subject" aria-label="Subject"><button class="tiny">Open draft</button><small>Uses your unsent chat text. Review and send in Gmail.</small></form><p id="tool-error" role="alert"></p><div class="plugin-row"><div><strong>Text attachment</strong><small>Read a local file into your message.</small></div><button class="tiny" id="plugin-attach">Use</button></div><div class="plugin-row"><div><strong>Voice input & playback</strong><small>Uses your browser's speech services.</small></div><button class="tiny" id="plugin-voice">Use</button></div><div class="plugin-row"><div><strong>Calculator</strong><small>Local calculation, no external access.</small></div></div><div id="math"><form id="calc"><input id="left" type="number" step="any" required aria-label="First number" placeholder="Number"><select id="op" aria-label="Operation"><option>+</option><option>−</option><option>×</option><option>÷</option></select><input id="right" type="number" step="any" required aria-label="Second number" placeholder="Number"><button class="primary" type="submit">=</button></form><p id="calc-result" aria-live="polite"></p><button id="calc-use" class="tiny" hidden>Add result to message</button></div><p class="muted small">GitHub requests go directly to GitHub. Gmail opens in a new tab.</p></div></dialog>
 <dialog id="auth-dialog"><div class="dialog-head"><h2>Your Qevora account</h2><button class="icon-button" id="close-account" aria-label="Close"><svg
   class="lucide lucide-x"
   xmlns="http://www.w3.org/2000/svg"
@@ -352,6 +498,21 @@
   <path d="m6 6 12 12" />
 </svg>
 </button></div>
-<div id="access"><div class="tabs"><button id="create-tab" aria-pressed="true">Create account</button><button id="login-tab" aria-pressed="false">Sign in</button></div>
-<form id="access-form"><label id="access-label" for="access-field">Display name</label><input id="access-field" required maxlength="50" autocomplete="nickname" placeholder="Your name"><p id="account-hint">You’ll get a private sign-in key. Keep it in your password manager to access your chats on any device.</p><button class="primary" id="access-submit">Create account</button></form></div>
+<div id="security" hidden><h3>Email verified</h3><p>You’re signed in. Set or reset a password for your email account, or skip this step. Saving signs out other sessions.</p><form id="setup"><input required type="password" autocomplete="new-password" minlength="12" maxlength="128" placeholder="New password · 12+ characters" aria-label="New password"><input type="tel" autocomplete="tel" placeholder="Phone number (optional)" aria-label="Phone number"><small>Include the country code. This replaces the saved contact number. Leave blank to remove it. No SMS verification.</small><button class="primary">Save and continue</button></form><button class="tiny" id="skip">Skip</button></div>
+ <div id="access"><div id="identity"><a hidden id="email" href="/auth/email"><svg
+  class="lucide lucide-mail"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" />
+  <rect x="2" y="4" width="20" height="16" rx="2" />
+</svg>Continue with email PIN</a><a hidden id="google" href="/auth/google"><svg fill="currentColor" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>Google</title><path d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z"/></svg>Continue with Google</a><a hidden id="github" href="/auth/github"><svg fill="currentColor" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>GitHub</title><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>Continue with GitHub</a><details><summary>Sign in with password</summary><form id="password"><input type="email" required autocomplete="email" placeholder="Email address" aria-label="Email address"><input type="password" required minlength="12" maxlength="128" autocomplete="current-password" aria-label="Password" placeholder="Password"><button class="primary">Sign in</button></form><p>Use email PIN to set or reset your password.</p></details></div><details><summary>Personal sign-in key</summary><div class="tabs"><button id="create-tab" aria-pressed="true">Create account</button><button id="login-tab" aria-pressed="false">Sign in</button></div>
+<form id="access-form"><label id="access-label" for="access-field">Display name</label><input id="access-field" required maxlength="50" autocomplete="nickname" placeholder="Your name"><p id="account-hint">You’ll get a private sign-in key. Keep it in your password manager to access your chats on any device.</p><button class="primary" id="access-submit">Create account</button></form></details></div>
 <div id="saved" hidden><h3>Save your sign-in key</h3><p>It appears only once. Anyone with this key can open your account. There is no email recovery.</p><code id="new-key"></code><button id="copy-login" class="secondary-btn">Copy key</button><button id="continue" class="primary">I saved it</button></div><p id="account-error" role="alert"></p></dialog></body></html>

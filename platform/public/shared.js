@@ -43,3 +43,27 @@ $("access-form").onsubmit=async e=>{
  }catch(e){setText("account-error",e.message)}
  finally{$("access-submit").disabled=false}
 };
+export function identities(status){
+ for(const [id,active] of Object.entries({google:status.google,github:status.githubOAuth,email:status.email})){
+  $(id).hidden=!active;
+  $(id).href+="?next="+encodeURIComponent(location.pathname);
+ }
+ if(new URLSearchParams(location.search).has("security")){
+  window.history.replaceState(null,"",location.pathname);
+  $("access").hidden=true;$("security").hidden=false;
+  dialog.onclose=()=>location.reload();dialog.showModal();
+ }
+}
+$("skip").onclick=()=>dialog.close();
+for(const id of ["setup","password"]){
+ $(id).onsubmit=async e=>{
+  e.preventDefault();
+  const [a,b,submit]=$(id).elements;
+  submit.disabled=true;
+  try{
+   if(id==="setup")await api("/api/password/setup","POST",{password:a.value,phone:b.value.trim()});
+   else await api("/api/password","POST",{email:a.value,password:b.value});
+   location.reload();
+  }catch(e){setText("account-error",e.message)}finally{submit.disabled=false}
+ }
+}
