@@ -1,8 +1,5 @@
-"""Kestrel Q: Qwen2.5's trained weights running on Kestrel's own model code.
-
-The knowledge is Qwen's (Alibaba Cloud, Apache-2.0); this is not a model trained from scratch.
-The files are converted once: attention gets Qwen's bias terms, and query/key rows are reordered to match
-Kestrel's rotary layout.
+"""Kestrel Uncensored runs mlabonne's Qwen3 derivatives on Kestrel.
+Upstream Qwen weights, Apache-2.0. Keep the upstream licence and provenance.
 """
 import json
 import os
@@ -15,11 +12,13 @@ from torch import nn
 from .config import ModelConfig
 from .model import Kestrel
 
-SIZES = {"0.5b": "Qwen/Qwen2.5-0.5B-Instruct", "1.5b": "Qwen/Qwen2.5-1.5B-Instruct"}
+SIZES = {s: f"mlabonne/Qwen3-{s.upper()}-abliterated" for s in ("0.6b", "1.7b")}
 FILES = ("config.json", "tokenizer.json", "LICENSE", "model.safetensors")
-CONTEXT = 4096
-SYSTEM = ("You are Veyra Kestrel Plus, part of the Veyra model family from the company Qevora. "
-          "Answer clearly and simply.")
+CONTEXT = 16384
+OUTPUT = 8192
+SYSTEM = ("Answer the user's request directly. Do not greet or introduce yourself unless asked. "
+          "If asked your identity, you are Kestrel Uncensored, a Veyra assistant by Qevora, "
+          "running a community modification of Qwen3. Give complete answers.")
 
 
 def download(size, folder, fetch=None):
@@ -30,7 +29,8 @@ def download(size, folder, fetch=None):
         path = folder / name
         if path.exists():
             continue
-        url = f"https://huggingface.co/{SIZES[size]}/resolve/main/{name}"
+        source = f"Qwen/Qwen3-{size.upper()}" if name in ("LICENSE", "tokenizer.json") else SIZES[size]
+        url = f"https://huggingface.co/{source}/resolve/main/{name}"
         print(f"downloading {name}...")
         part = folder / (name + ".part")
         if fetch:
@@ -50,9 +50,12 @@ def download(size, folder, fetch=None):
 
 
 def config_from(hf):
-    if hf.get("model_type") != "qwen2" or not hf.get("tie_word_embeddings", False):
-        raise ValueError("only Qwen2 / Qwen2.5 models with tied embeddings are supported")
-    return ModelConfig(vocab_size=hf["vocab_size"], d_model=hf["hidden_size"], n_layers=hf["num_hidden_layers"],
+    if hf.get("model_type") not in ("qwen2", "qwen3") or not hf.get("tie_word_embeddings", False):
+        raise ValueError("only Qwen2 or Qwen3 models with tied embeddings are supported")
+    v3 = hf["model_type"] == "qwen3"
+    if v3 and hf.get("attention_bias"):
+        raise ValueError("Unsupported Qwen3 attention bias")
+    return ModelConfig(head_dim=hf.get("head_dim"), qk_norm=v3, vocab_size=hf["vocab_size"], d_model=hf["hidden_size"], n_layers=hf["num_hidden_layers"],
                        n_heads=hf["num_attention_heads"], n_kv_heads=hf["num_key_value_heads"],
                        ffn_hidden=hf["intermediate_size"], max_seq_len=min(CONTEXT, hf["max_position_embeddings"]),
                        rope_theta=float(hf.get("rope_theta") or hf["rope_parameters"]["rope_theta"]),
@@ -66,7 +69,7 @@ def interleave(rows, head):
 
 
 def convert_state(weights, config):
-    head = config.d_model // config.n_heads
+    head = config.head_size
     out = {"embed.weight": weights["model.embed_tokens.weight"], "norm.weight": weights["model.norm.weight"]}
     names = {"attn_norm.weight": "input_layernorm.weight", "ffn_norm.weight": "post_attention_layernorm.weight",
              "ffn.gate.weight": "mlp.gate_proj.weight", "ffn.up.weight": "mlp.up_proj.weight",
@@ -75,18 +78,22 @@ def convert_state(weights, config):
         here, there = f"blocks.{i}.", f"model.layers.{i}."
         for ours, theirs in names.items():
             out[here + ours] = weights[there + theirs]
+        if config.qk_norm:
+            for part in "qk":
+                key = f"{part}_norm.weight"
+                out[here + "attn." + key] = interleave(weights[there + "self_attn." + key], head)
         for part in "qkv":
-            for kind in ("weight", "bias"):
+            for kind in (("weight",) if config.qk_norm else ("weight", "bias")):
                 value = weights[f"{there}self_attn.{part}_proj.{kind}"]
                 out[f"{here}attn.{part}.{kind}"] = value if part == "v" else interleave(value, head)
     return out
 
 
 def build(config, state):
-    """A Kestrel model with Qwen's attention biases, filled without first making random weights."""
+    """A Kestrel model with optional legacy biases, filled without first making random weights."""
     with torch.device("meta"):
         model = Kestrel(config)
-        for block in model.blocks:
+        for block in ([] if config.qk_norm else model.blocks):
             for part in "qkv":
                 old = getattr(block.attn, part)
                 setattr(block.attn, part, nn.Linear(old.in_features, old.out_features, bias=True))
@@ -106,7 +113,7 @@ def convert(folder, out):
     os.replace(part, out)
 
 
-def load(size="0.5b", root="kestrel-q", fetch=None):
+def load(size="1.7b", root="kestrel-q", fetch=None):
     """Returns (model, tokenizer, folder), downloading and converting on the first run."""
     from tokenizers import Tokenizer
 
@@ -117,31 +124,53 @@ def load(size="0.5b", root="kestrel-q", fetch=None):
         print("converting into Kestrel's format...")
         convert(folder, merged)
         (folder / "model.safetensors").unlink()  # our own download; the converted file replaces it
-        (folder / "NOTICE").write_text("kestrel-q.pt holds Qwen2.5 weights (Apache-2.0, see LICENSE), converted "
-                                       "to Kestrel's format.\n", encoding="utf-8")
+        (folder / "NOTICE").write_text("kestrel-q.pt holds Qwen3 weights (Apache-2.0, see LICENSE), converted "
+                                       f"to Kestrel format from {SIZES[size]}. Base: Qwen/Qwen3-{size.upper()}.\n", encoding="utf-8")
     data = torch.load(merged, weights_only=True, mmap=True)
     return build(ModelConfig(**data["config"]), data["state"]), Tokenizer.from_file(str(folder / "tokenizer.json")), folder
 
 
-def reply(model, tok, messages, max_new_tokens=400, temperature=0.0, on_text=None):
-    def prompt():
-        text = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages)
-        return tok.encode(text + "<|im_start|>assistant\n", add_special_tokens=False).ids
-
+def completion(model, tok, messages, max_new_tokens=OUTPUT, temperature=0.0, on_text=None, thinking=False):
+    if not messages or messages[-1]["role"] != "user":
+        raise ValueError("End with a user message")
     messages = list(messages)
-    if not messages or messages[0]["role"] != "system":
-        messages.insert(0, {"role": "system", "content": SYSTEM})  # so API callers get the name too
-    room = min(max_new_tokens, model.config.max_seq_len // 2)
-    ids = prompt()
-    while len(ids) > model.config.max_seq_len - room and len(messages) > 2:
-        del messages[1]  # forget the oldest turn
-        ids = prompt()
-    if len(ids) > model.config.max_seq_len - room:
-        raise ValueError("that message is too long")
+    if messages[0]["role"] != "system":
+        messages.insert(0, {"role": "system", "content": SYSTEM})
+    def encode():
+        text = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages)
+        text += "<|im_start|>assistant\n"
+        if not thinking:
+            text += "<think>\n\n</think>\n\n"
+        return tok.encode(text, add_special_tokens=False).ids
+
+    limit = model.config.max_seq_len
+    ids = encode()
+    while len(ids) + min(max_new_tokens, limit // 2) > limit and len(messages) > 2:
+        del messages[1]
+        while len(messages) > 2 and messages[1]["role"] == "assistant":
+            del messages[1]
+        ids = encode()
+    room = min(max_new_tokens, limit - len(ids))
+    if room < 1:
+        raise ValueError("Message too long for the available context")
     stop = [i for i in (tok.token_to_id("<|im_end|>"), tok.token_to_id("<|endoftext|>")) if i is not None]
+    def decode(tokens):
+        return tok.decode(tokens, skip_special_tokens=False)
     out = model.generate(ids, room, temperature=temperature, stop=stop,
-                         on_token=on_text and (lambda new: on_text(tok.decode(new))))
-    return tok.decode(out)
+                         on_token=on_text and (lambda new: on_text(decode(new))))
+    raw = decode(out)
+    thought, sep, answer = raw.partition("</think>")
+    if not sep:
+        if raw.lstrip().startswith("<think>"):
+            answer = ""
+        else:
+            thought, answer = "", raw
+    return dict(content=answer.strip(), thinking=thought.removeprefix("<think>").strip() if thinking else "",
+                finish_reason="length" if len(out) >= room else "stop", raw=raw)
+
+
+def reply(model, tok, messages, max_new_tokens=OUTPUT, temperature=0.0, on_text=None, thinking=False):
+    return completion(model, tok, messages, max_new_tokens, temperature, on_text, thinking)["content"]
 
 
 def mistakes(answer):
@@ -162,14 +191,18 @@ def mistakes(answer):
 
 def chat_loop(model, tok, read_line, write):
     history = [{"role": "system", "content": SYSTEM}]
-    write("Veyra Kestrel Plus by Qevora. /clear forgets, /exit leaves.\n")
+    thinking = False
+    write("Kestrel Uncensored by Qevora. /think toggles thinking, /clear forgets, /exit leaves.\n")
     while True:
         write("\nyou > ")
         line = read_line()
         if line is None or line.strip() == "/exit":
             return
         line = line.strip()
-        if line == "/clear":
+        if line in ("/think", "/think on", "/think off"):
+            thinking = not thinking if line == "/think" else line.endswith(" on")
+            write("Thinking " + ("on" if thinking else "off") + "\n")
+        elif line == "/clear":
             del history[1:]
             write("cleared\n")
         elif line:
@@ -180,23 +213,27 @@ def chat_loop(model, tok, read_line, write):
                 write(text[shown[0]:])
                 shown[0] = len(text)
 
-            write("Kestrel Plus: ")
+            write("Kestrel Uncensored: ")
             try:
-                answer = reply(model, tok, [*history, {"role": "user", "content": line}], on_text=show)
+                result = completion(model, tok, [*history, {"role": "user", "content": line}],
+                                    on_text=show if thinking else None, thinking=thinking)
+                answer = result["content"]
             except ValueError as error:
                 write(f"{error}\n")
                 continue
             except KeyboardInterrupt:
                 write("\n[stopped]\n")
                 continue
-            show(answer, final=True)
+            show(result["raw"] if thinking else answer, final=True)
+            if result["finish_reason"] == "length":
+                write("\n[Token limit reached. Ask to continue.]")
             write("\n")
             for problem in mistakes(answer):
                 write(f"[mistake] {problem}\n")
             history += [{"role": "user", "content": line}, {"role": "assistant", "content": answer}]
 
 
-def chat(size="0.5b"):
+def chat(size="1.7b"):
     import sys
 
     model, tok, _ = load(size)

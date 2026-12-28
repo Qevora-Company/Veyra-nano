@@ -35,7 +35,7 @@ class KVCache:
     """Preallocated per-layer key/value storage."""
 
     def __init__(self, config: ModelConfig, batch, capacity, device, dtype=torch.float32):
-        shape = (batch, config.n_kv_heads, capacity, config.d_model // config.n_heads)
+        shape = (batch, config.n_kv_heads, capacity, config.head_size)
         self.keys = [torch.zeros(shape, device=device, dtype=dtype) for _ in range(config.n_layers)]
         self.values = [torch.zeros(shape, device=device, dtype=dtype) for _ in range(config.n_layers)]
         self.capacity = capacity
@@ -54,19 +54,21 @@ class Attention(nn.Module):
     def __init__(self, c: ModelConfig):
         super().__init__()
         self.n_heads, self.n_kv = c.n_heads, c.n_kv_heads
-        self.head = c.d_model // c.n_heads
+        self.head = c.head_size
         self.dropout = c.dropout
-        self.q = nn.Linear(c.d_model, c.d_model, bias=False)
+        self.q_norm = RMSNorm(self.head, c.norm_eps) if c.qk_norm else nn.Identity()
+        self.k_norm = RMSNorm(self.head, c.norm_eps) if c.qk_norm else nn.Identity()
+        self.q = nn.Linear(c.d_model, self.n_heads * self.head, bias=False)
         self.k = nn.Linear(c.d_model, self.n_kv * self.head, bias=False)
         self.v = nn.Linear(c.d_model, self.n_kv * self.head, bias=False)
-        self.o = nn.Linear(c.d_model, c.d_model, bias=False)
+        self.o = nn.Linear(self.n_heads * self.head, c.d_model, bias=False)
 
     def forward(self, x, cos, sin, cache, layer):
         b, t, _ = x.shape
         q = self.q(x).view(b, t, self.n_heads, self.head).transpose(1, 2)
         k = self.k(x).view(b, t, self.n_kv, self.head).transpose(1, 2)
         v = self.v(x).view(b, t, self.n_kv, self.head).transpose(1, 2)
-        q, k = apply_rope(q, cos, sin), apply_rope(k, cos, sin)
+        q, k = apply_rope(self.q_norm(q), cos, sin), apply_rope(self.k_norm(k), cos, sin)
         past = 0
         if cache is not None:
             past = cache.length
@@ -150,7 +152,7 @@ class Kestrel(nn.Module):
         if tokens.size(1) == 0 or total > c.max_seq_len:
             raise ValueError(f"context length {total} outside 1..{c.max_seq_len}")
         positions = torch.arange(past, total, device=tokens.device)
-        cos, sin = rope_tables(c.d_model // c.n_heads, positions, c.rope_theta, tokens.device)
+        cos, sin = rope_tables(c.head_size, positions, c.rope_theta, tokens.device)
         x = self.embed(tokens)
         for i, block in enumerate(self.blocks):
             if c.gradient_checkpointing and self.training and cache is None:
@@ -177,8 +179,12 @@ class Kestrel(nn.Module):
         if room < 0:
             raise ValueError("prompt is longer than the model context")
         generator = torch.Generator(device=device).manual_seed(seed)
-        cache = KVCache(self.config, 1, limit, device)
+        cache = KVCache(self.config, 1, min(limit, len(prompt) + max_new_tokens), device, self.embed.weight.dtype)
         step = torch.tensor([prompt], device=device)
+        # Chunk prefill to bound temporary activation memory on a 16 GB CPU.
+        while step.size(1) > 512 and max_new_tokens > 0:
+            self(step[:, :512], cache=cache, last_only=True)
+            step = step[:, 512:]
         out = []
         for _ in range(min(max_new_tokens, room + 1)):
             logits = self(step, cache=cache, last_only=True)[0, -1].float()

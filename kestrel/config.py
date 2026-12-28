@@ -17,8 +17,15 @@ class ModelConfig:
     experts_per_token: int = 2
     gradient_checkpointing: bool = False
 
+    head_dim: int | None = None
+    qk_norm: bool = False
+
+    @property
+    def head_size(self):
+        return self.head_dim if self.head_dim is not None else self.d_model // self.n_heads
+
     def __post_init__(self):
-        if self.d_model % self.n_heads or (self.d_model // self.n_heads) % 2:
+        if (self.head_dim is None and self.d_model % self.n_heads) or self.head_size <= 0 or self.head_size % 2:
             raise ValueError("d_model / n_heads must be an even integer")
         if self.n_heads % self.n_kv_heads:
             raise ValueError("n_heads must be a multiple of n_kv_heads")
@@ -30,9 +37,9 @@ class ModelConfig:
 
     def parameter_count(self) -> int:
         """Total parameters with tied input/output embeddings, without allocating them."""
-        head = self.d_model // self.n_heads
+        head = self.head_size
         kv = head * self.n_kv_heads
-        attention = 2 * self.d_model * self.d_model + 2 * self.d_model * kv
+        attention = 2 * self.d_model * (head * self.n_heads + kv) + (2 * head if self.qk_norm else 0)
         ffn = 3 * self.d_model * self.ffn_hidden
         if self.n_experts:
             ffn = ffn * self.n_experts + self.d_model * self.n_experts
