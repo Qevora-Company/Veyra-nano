@@ -1,0 +1,157 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {readFileSync} from "node:fs";
+import worker,{validateCompletion} from "../dist/worker.mjs";
+const db=new DatabaseSync(":memory:");db.exec(readFileSync(new URL("../schema.sql",import.meta.url),"utf8"));
+function statement(sql,args=[]){return {bind:(...v)=>statement(sql,v),first:async()=>db.prepare(sql).get(...args)||null,all:async()=>({results:db.prepare(sql).all(...args)}),run:async()=>({meta:db.prepare(sql).run(...args)})}}
+const env={DB:{prepare:statement,batch:async statements=>Promise.all(statements.map(s=>s.run()))}};
+const request=(path,method="GET",body,cookie,origin="https://q.example")=>worker.fetch(new Request("https://q.example"+path,{method,headers:{...(body===undefined?{}:{"content-type":"application/json"}),...(cookie?{cookie}:{}),...(method==="GET"?{}:{origin})},body:body===undefined?undefined:JSON.stringify(body)}),env);
+const raw="a".repeat(64),hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))),x=>x.toString(16).padStart(2,"0")).join("");
+db.prepare("INSERT INTO users VALUES(?,?,?,?)").run("gh_1","Tester","tester",0);db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(hash,"gh_1",Math.floor(Date.now()/1000)+600);
+const session="__Host-qevora="+raw;
+test("static sites and offline state",async()=>{for(const p of ["/","/developers","/logo.png"]){assert.equal((await request(p)).status,200)}const s=await(await request("/api/status")).json();assert.equal(s.auth,true);assert.equal(s.githubOAuth,false);assert.equal(s.models.length,2);assert.equal(s.models[0].available,false);assert.equal((await request("/auth/github")).status,503)});
+test("auth and origin isolation",async()=>{assert.equal((await request("/api/keys")).status,401);assert.equal((await request("/api/keys","POST",{name:"test"},session,"https://evil.example")).status,403);assert.equal((await(await request("/api/me","GET",undefined,session)).json()).user.id,"gh_1");assert.equal((await request("/v1/chat/completions","POST",{})).status,401)});
+test("API keys hashed and revoked",async()=>{const r=await request("/api/keys","POST",{name:"Test"},session);assert.equal(r.status,201);const k=await r.json();assert.match(k.key,/^qv_[a-f0-9]{64}$/);const rows=await(await request("/api/keys","GET",undefined,session)).json();assert.equal(rows.keys[0].name,"Test");assert.equal(rows.keys[0].key,undefined);assert.notEqual(db.prepare("SELECT hash FROM api_keys").get().hash,k.key);assert.equal((await request("/api/keys/"+k.id,"DELETE",undefined,session)).status,200);assert.equal(db.prepare("SELECT count(*) n FROM api_keys").get().n,0)});
+test("completion never fakes a model",()=>{assert.match(validateCompletion({model:"veyra-kestrel-plus"},env),/not connected/);assert.match(validateCompletion({model:"other"},env),/Unknown/);const conf={INFERENCE_URL:"https://origin.example",INFERENCE_TOKEN:"secret",PLUS_ENABLED:"true"};assert.equal(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}]},conf),null);assert.match(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}],stream:true},conf),/Streaming/)});
+test("account key signs in after logout and stays separate from API keys",async()=>{
+ const created=await request("/api/register","POST",{name:"Sample"});
+ assert.equal(created.status,200);
+ const {key}=await created.json();
+ assert.match(key,/^veyra_[0-9a-f]{64}$/);
+ const cookie=created.headers.get("set-cookie").split(";")[0];
+ const who=async c=>(await (await request("/api/me","GET",undefined,c)).json()).user;
+ const user=await who(cookie);
+ assert.equal(user.name,"Sample");
+ await request("/api/logout","POST",{},cookie);
+ assert.equal(await who(cookie),null);
+ assert.equal((await request("/api/login","POST",{key:"qv_"+raw})).status,401);
+ const login=await request("/api/login","POST",{key});
+ assert.deepEqual(await who(login.headers.get("set-cookie").split(";")[0]),user);
+});
+import {nano} from "../public/nano.js";
+test("local intent routing, text tools and unsupported tasks",()=>{
+ assert.equal(nano("pleas open github").tool,"repo-form");
+ assert.equal(nano("export my chat").tool,"export");
+ assert.equal(nano("can you open Gmail").tool,"gmail-form");
+ assert.equal(nano("what is the capital of France?").retry,true);
+ assert.match(nano("sort: mango, lime, apple").reply,/apple\nlime\nmango/);
+ assert.equal(nano("6 * 7").reply,"6 * 7 = 42");
+ assert.match(nano("format json: {").reply,/parse/);
+});
+test("plan requests are reversible and never grant privileges",async()=>{
+ assert.equal((await request("/api/plan")).status,401);
+ for(const requested of ["team","plus",null]){
+  const r=await (await request("/api/plan","POST",{requested},session)).json();
+  assert.equal(r.tier,"free");assert.equal(r.requested,requested);assert.equal(r.day,100);
+ }
+});
+test("verified email, password setup, phone and replay protection",async t=>{
+ const {publicKey,privateKey}=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
+ const jwk=await crypto.subtle.exportKey("jwk",publicKey);
+ const issuer="https://auth.example",email="test@example.invalid",aud="testapp";
+ const cf={...env,ACCESS_ISSUER:issuer,ACCESS_AUD:aud};
+ t.mock.method(globalThis,"fetch",async url=>{
+  assert.equal(url,issuer+"/cdn-cgi/access/certs");
+  return Response.json({keys:[{...jwk,kid:"test"}]});
+ });
+ const cookie=r=>r.headers.getSetCookie().find(s=>s.startsWith("__Host-qevora=")).split(";")[0];
+ const begin=await worker.fetch(new Request("https://q.example/auth/email?next=/developers"),cf);
+ const encode=o=>Buffer.from(JSON.stringify(o)).toString("base64url");
+ const signed=encode({alg:"RS256",kid:"test"})+"."+encode({iss:issuer,email,aud:[aud],exp:Date.now()/1000+180});
+ const signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",privateKey,new TextEncoder().encode(signed));
+ const verify=()=>worker.fetch(new Request("https://q.example"+begin.headers.get("location"),{headers:{cookie:begin.headers.get("set-cookie").split(";")[0],"Cf-Access-Jwt-Assertion":signed+"."+Buffer.from(signature).toString("base64url")}}),cf);
+ const verified=await verify();
+ assert.equal(verified.headers.get("location"),"/developers?security=1");
+ assert.equal((await verify()).status,401);
+ const password=crypto.randomUUID();
+ const setup=()=>request("/api/password/setup","POST",{password,phone:"+12025550100"},cookie(verified));
+ assert.equal((await setup()).status,200);assert.equal((await setup()).status,401);
+ assert.equal((await request("/api/password","POST",{email,password:password+"x"})).status,401);
+ const login=await request("/api/password","POST",{email,password});
+ assert.equal(login.status,200);
+ assert.equal((await(await request("/api/me","GET",undefined,cookie(login))).json()).user.name,"test");
+});
+test("page modules reference a consistent version",async()=>{
+ const chat=await(await request("/chat")).text();
+ const path=chat.match(/src="(\/static\/[a-f0-9]+\/chat.js)"/)[1];
+ const src=await(await request(path)).text();
+ for(const p of src.matchAll(/from "(\/static\/[^"]+)"/g))assert.equal((await request(p[1])).status,200);
+});
+import {voice} from "../public/voice.js";
+test("voice handoff, read aloud, restart and stop with browser doubles",t=>{
+ const ui={},$=key=>ui[key]??={setAttribute(k,v){this[k]=v}};
+ let rec,spoken,transcript;
+ const browser={SpeechRecognition:class {start(){rec=this;this.onstart()}abort(){}},speechSynthesis:{speak(u){spoken=u},cancel(){}}};
+ const globals={window:browser,speechSynthesis:browser.speechSynthesis,SpeechSynthesisUtterance:class {constructor(text){this.text=text}},document:{addEventListener(){}}};
+ Object.assign(globalThis,globals);
+ t.after(()=>{for(const k in globals)delete globalThis[k]});
+ $("language").value="ar-EG";$("prompt").value="";
+ const c=voice({$,setText:(k,v)=>$(k).textContent=v,send:text=>transcript=text,warn:()=>{},ready:()=>true});
+ $("call").onclick();assert.equal(rec.lang,"ar-EG");
+ const first=rec;
+ rec.onresult({results:[[{transcript:"مرحبا"}]]});rec.onend();
+ assert.equal(transcript,"مرحبا");
+ c.speak("أهلا");assert.equal(spoken.text,"أهلا");spoken.onend();
+ assert.notEqual(rec,first);const last=rec;
+ $("hangup").onclick();spoken.onend();assert.equal(rec,last);assert.equal(c.active,false);
+});
+test("offline Nano download embeds the complete classifier",async()=>{
+ const r=await request("/Veyra-Nano-Local.html");
+ assert.match(r.headers.get("content-disposition"),/attachment/);
+ const html=await r.text();
+ assert.match(html,/function nano\(/);assert.match(html,/const model=/);
+ assert.doesNotMatch(html,/__MODEL__|<script src=|^import /m);
+ assert.match(html,/default-src 'none'/);
+});
+import {github} from "../public/github.js";
+test("GitHub file imports restrict paths and decode UTF-8",async t=>{
+ t.mock.method(globalThis,"fetch",async (url,opts)=>{
+  assert.equal(url,"https://api.github.com/repos/org/demo/contents/src/My%20file.rs");
+  assert.equal(opts.credentials,"omit");
+  return Response.json({type:"file",size:10,path:"src/My file.rs",encoding:"base64",content:Buffer.from("مرحبا").toString("base64")});
+ });
+ const repo="org/demo",type="file";
+ await assert.rejects(github({repo,type,path:"../config"}));
+ assert.match((await github({repo,type,path:"src/My file.rs"})).content,/مرحبا/);
+});
+
+test("profile and weekly and five-hour windows persist separately",async()=>{
+ const r=await request("/api/profile","POST",{name:"Tester",language:"ar-EG",model:"nano-local"},session);
+ assert.equal((await r.json()).language,"ar-EG");
+ db.prepare("INSERT OR REPLACE INTO budgets VALUES(?,?,?,?,?)").run("gh_1",1,15,Math.floor(Date.now()/1000)+4000,23);
+ const state=await(await request("/api/plan","GET",undefined,session)).json();
+ assert.equal(state.shortUsed,0);assert.equal(state.weekUsed,23);
+ assert.equal(state.short,15);assert.equal(state.weekly,60);
+});
+for(const provider of ["github","gmail"])test(provider+" session connection, provider access and disconnect",async t=>{
+ const github=provider==="github",id=github?"github":"google";
+ const prefix=id.toUpperCase();
+ for(const name of ["CLIENT_ID","CLIENT_SECRET"]){
+  const key=prefix+"_"+name;env[key]="fixture";t.after(()=>delete env[key]);
+ }
+ const token="test-only-provider-token";
+ const mock=t.mock.method(globalThis,"fetch",async(url,opts)=>{
+  if(url.endsWith("token"))return Response.json({access_token:token,expires_in:3600});
+  assert.equal(opts.headers.authorization,"Bearer "+token);
+  if(url.endsWith("/user"))return Response.json({login:"octo",id:12});
+  if(url.endsWith("/userinfo"))return Response.json({sub:"55",email_verified:true,email:"test@example.org"});
+  if(url.endsWith("/drafts")){assert.equal(opts.method,"POST");return Response.json({id:"draft"})}
+  if(url.includes("/user/repos?"))return Response.json([{full_name:"test/project"}]);
+  throw Error("Unexpected provider operation")
+ });
+ const start=await request("/auth/"+id+"?connect=1","GET",undefined,session);
+ const auth=new URL(start.headers.get("location"));
+ const callback=new URL(auth.searchParams.get("redirect_uri")).pathname+"?code=test&state="+auth.searchParams.get("state");
+ const cookies=session+"; "+start.headers.get("set-cookie").split(";")[0];
+ assert.equal((await request(callback,"GET",undefined,cookies)).headers.get("location"),"/chat?connected="+provider);
+ assert.ok((await request(callback,"GET",undefined,cookies)).status>=400);
+ assert.ok(!db.prepare("SELECT secret FROM connections WHERE provider=?").get(provider).secret.includes(token));
+ const path="/api/plugins/"+provider;
+ const payload=github?{action:"list"}:{action:"draft",to:"test@example.org",subject:"Hi",text:"Hello"};
+ const response=await request(path,"POST",payload,session);
+ assert.equal(response.status,200);
+ assert.equal(mock.mock.callCount(),3);
+ assert.equal((await request(path,"DELETE",undefined,session)).status,200);
+ assert.equal((await request(path,"POST",payload,session)).status,401);
+});

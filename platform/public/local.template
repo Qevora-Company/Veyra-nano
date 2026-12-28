@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Veyra Nano Local</title><style>
+:root{font:16px system-ui;color-scheme:light;--bg:white;--text:#242326;--line:#ddd;--panel:#f8f8f7}
+:root.dark{color-scheme:dark;--bg:#181818;--text:#fafafa;--line:#414141;--panel:#242424}
+body{margin:auto;background:var(--bg);color:var(--text);max-width:720px;padding:24px}
+header,footer,nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}header{padding:8px 0 26px;border-bottom:1px solid var(--line)}strong{margin-right:auto}i{color:#d33a45}
+h1{font:normal clamp(2em,6vw,3.7em) Georgia;letter-spacing:-.05em;margin:50px 0 14px}
+button,form,pre{background:var(--panel);border:1px solid var(--line);color:inherit;padding:14px;border-radius:16px}
+button{cursor:pointer;font-weight:600;padding:10px 14px}button:hover{border-color:#db4350}form{margin:20px 0}textarea{width:100%;box-sizing:border-box;padding:8px;background:none;border:none;color:inherit;font:inherit;resize:vertical}footer{justify-content:flex-end}
+button[type=submit]{background:var(--text);color:var(--bg)}pre{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.6 monospace}
+p,small{opacity:.78;line-height:1.55}nav button{font-weight:400}
+</style></head><body><header><strong>veyra<i>.</i> Nano Local</strong><small>Offline · Qevora</small><button id="theme">Switch theme</button></header>
+<h1>Make quick work of text.</h1><p>Runs in this browser without a network connection. The small neural classifier recognizes simple requests. Cloud chat and online plugins are unavailable here.</p>
+<nav><button>sort: pear, lime, apple</button><button>deduplicate: one, two, one</button><button>format JSON: {"hello":1}</button><button>count words: </button><button>12 * 17</button></nav>
+<form><textarea required rows="5" maxlength="16000" aria-label="Task" placeholder="Try a shortcut above or type help"></textarea><footer><button type="reset">Clear</button><button type="submit">Run locally</button></footer></form>
+<pre role="status" hidden></pre><button hidden id="save">Save result</button>
+<script>
+__MODEL__
+const input=document.querySelector("textarea"),output=document.querySelector("pre"),save=document.getElementById("save");
+document.getElementById("theme").onclick=()=>document.documentElement.classList.toggle("dark");
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{input.value=b.textContent;input.focus()});
+document.querySelector("form").onreset=()=>{output.hidden=save.hidden=true;output.textContent=""};
+document.querySelector("form").onsubmit=e=>{
+ e.preventDefault();
+ const result=nano(input.value.trim());
+ output.hidden=save.hidden=false;
+ output.textContent=result.tool?"This action needs the online Veyra plugin gallery.":result.retry?"Try a supported text action above.":result.reply.replace(/^```\w*\n|\n```$/g,"");
+};
+save.onclick=()=>{const a=document.createElement("a");a.download="nano-result.txt";a.href=URL.createObjectURL(new Blob([output.textContent],{type:"text/plain;charset=utf-8"}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)};
+</script></body></html>

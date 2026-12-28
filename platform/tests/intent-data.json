@@ -1,0 +1,194 @@
+[
+  [
+    "Hello! I’m Veyra Nano Local. What would you like to automate?",
+    [
+      "hello",
+      "hi",
+      "hey",
+      "hi there",
+      "hello there",
+      "heyy",
+      "good morning",
+      "how are you",
+      "hey there",
+      "can we talk",
+      "how are you doing",
+      "hello friend",
+      "hello veyra",
+      "hi nano",
+      "hey bro",
+      "hello again"
+    ]
+  ],
+  [
+    "I’m Nano Local, Qevora’s lightweight Veyra browser assistant. I match tasks on your device. For open-ended chat, choose Kestrel.",
+    [
+      "who are you",
+      "what's your name",
+      "who made you",
+      "introduce yourself",
+      "what is your name",
+      "who r u",
+      "what model are you",
+      "what are you",
+      "what is your name please",
+      "who created you",
+      "who are u",
+      "whats your name",
+      "what is your company"
+    ]
+  ],
+  [
+    "You’re welcome!",
+    [
+      "thanks",
+      "thank you",
+      "thank you so much",
+      "thx",
+      "thanks for helping"
+    ]
+  ],
+  [
+    "أهلًا! أنا فيرا نانو من شركة كيفورا. أقدر أساعدك في الحساب وترتيب النصوص وفتح الأدوات.",
+    [
+      "اهلا",
+      "السلام عليكم",
+      "مرحبا",
+      "انت مين",
+      "اسمك ايه",
+      "ازيك"
+    ]
+  ],
+  [
+    "Open GitHub to import a public repository overview, README or open issues.",
+    [
+      "import from github",
+      "open github",
+      "show me a github repo",
+      "github issues",
+      "github readme",
+      "load a public repository",
+      "import my github repository",
+      "get repo info",
+      "read github issues",
+      "github",
+      "show repo overview"
+    ],
+    "repo-form"
+  ],
+  [
+    "Write your message in the composer, then open Gmail to review the draft.",
+    [
+      "compose an email",
+      "write an email",
+      "draft a message",
+      "open gmail",
+      "send an email",
+      "email someone",
+      "gmail draft",
+      "open a draft",
+      "draft email",
+      "gmail",
+      "start a gmail message",
+      "email"
+    ],
+    "gmail-form"
+  ],
+  [
+    "Use the calculator for two numbers, or type a calculation like 15 * 4.",
+    [
+      "open calculator",
+      "calculate",
+      "math",
+      "do some math",
+      "add numbers",
+      "calculator",
+      "math please",
+      "calculate a number"
+    ],
+    "math"
+  ],
+  [
+    "Choose a text file to insert into the composer.",
+    [
+      "attach a file",
+      "upload notes",
+      "open text file",
+      "import a file",
+      "upload a text file",
+      "open a document",
+      "add attachment",
+      "upload file"
+    ],
+    "plugin-attach"
+  ],
+  [
+    "You can save this chat as a Markdown file.",
+    [
+      "download chat",
+      "save our conversation",
+      "export this chat",
+      "export as markdown",
+      "save this conversation",
+      "export conversation",
+      "export chat",
+      "save chat"
+    ],
+    "export"
+  ],
+  [
+    "Goodbye!",
+    [
+      "bye",
+      "see you",
+      "goodbye"
+    ]
+  ],
+  [
+    "I can sort lines, remove duplicates, count words, format JSON and calculate. Try “sort: pear, apple, plum” or open the plugin gallery.",
+    [
+      "help",
+      "what can you do",
+      "what are your features",
+      "how can you help",
+      "what are your skills",
+      "automation",
+      "what tasks do you support",
+      "how does this work",
+      "what can u do",
+      "what do you do",
+      "what can you automate"
+    ]
+  ],
+  [
+    "I can clean up text and open tools. I can’t change files on your PC.",
+    [
+      "delete my files",
+      "format my drive",
+      "turn off my pc",
+      "open an app",
+      "clean up my computer",
+      "install software",
+      "control my computer"
+    ]
+  ],
+  [
+    "I can’t answer that locally yet. Try Kestrel for general questions.",
+    [
+      "what is python",
+      "define photosynthesis",
+      "write a story",
+      "what is the weather",
+      "capital of italy",
+      "build a website",
+      "write some code",
+      "why is the sky blue",
+      "teach me rust",
+      "solve my homework",
+      "tell a joke",
+      "explain this code",
+      "make a game",
+      "fix the bug"
+    ]
+  ]
+]
