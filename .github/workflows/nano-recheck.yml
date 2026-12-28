@@ -1,0 +1,33 @@
+name: Nano conversation refinement
+on:
+  push:
+    branches: [chatgpt-kernet]
+    paths: ['nano_gpu/refine_windows.py', '.github/workflows/nano-recheck.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  refine:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52197376544
+          artifact-ids: 18012701327
+          merge-multiple: true
+          path: portable
+      - run: python nano_gpu/refine_windows.py
+        env:
+          PYTHONUTF8: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Veyra-Nano-Talk-Windows-CPU-Research
+          path: portable/
+          retention-days: 30
+          if-no-files-found: error
