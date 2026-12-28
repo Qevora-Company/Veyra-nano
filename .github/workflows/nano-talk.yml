@@ -1,0 +1,36 @@
+name: Nano conversation training
+on:
+  push:
+    branches: [chatgpt-kernet]
+    paths: ['nano/**', '.github/workflows/nano-talk.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  train:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 122ab678cd9f263f900149cf9fa53e0fc9709a45
+          path: engine
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - run: cargo build
+        working-directory: engine
+      - run: python nano/train.py
+        env:
+          PYTHONUTF8: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Veyra-Nano-Talk-Windows-x64-Experimental
+          path: portable/
+          if-no-files-found: error
+          retention-days: 30
