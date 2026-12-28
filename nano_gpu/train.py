@@ -42,6 +42,20 @@ final=[
  (["من أنت يا مساعد؟"],r"فيرا|نانو"),
  (["Explain how a rainbow forms in one sentence."],r"light|sun|water|rain"),
  (["What is a browser used for?"],r"website|web page|internet|browse")]
+previous=next(Path("/kaggle/input").rglob("nano.safetensors"),None)
+if previous:
+    dev+=final
+    final=[
+        (["Hey there! How is your day going?"],r"hello|hi\b|well|help"),
+        (["What is the name of your maker?"],r"qevora"),
+        (["Could we compose a note for a colleague?"],r"recipient|message|draft|say"),
+        (["Was that note delivered?"],r"not sent|haven.t|have not|did not|nothing"),
+        (["My desktop is messy. Help me clean it safely."],r"backup|back up|preview|review"),
+        (["Please call me Zora.","Hi Zora.","What do you call me?"],r"\bzora\b"),
+        (["What is 21 plus 7?"],r"\b28\b"),
+        (["ممكن أعرف اسمك؟"],r"فيرا|نانو"),
+        (["Why do we see lightning before hearing thunder?"],r"faster|speed"),
+        (["How is a laptop different from a desktop computer?"],r"portable|carry|battery")]
 blocked={normalize(turn) for turns,_ in dev+final for turn in turns}
 def read(split):
     path=next(Path("/kaggle/input").rglob("oasst1_"+split+".csv"))
@@ -59,6 +73,7 @@ def read(split):
             p=rows.get(str(prev.parent_id))
             if p:chain=[str(p.text),str(prev.text)]+chain
         if any(len(t)>3000 or normalize(t) in blocked or re.search(r"\S+@\S+|<\|",t) for t in chain):continue
+        if any(re.search(r"laion|open.?assistant|chatgpt|openai|as an ai language model",t,re.I) for t in chain[1::2]):continue
         pairs.append(chain)
     return pairs
 data=read("train");valid=read("validation")
@@ -76,6 +91,15 @@ base=[
  ("Thanks|Thank you|thx","You're welcome!"),
  ("مرحبا|اهلا|أهلا|السلام عليكم","أهلا! كيف أساعدك؟"),
  ("اسمك ايه|من أنت|مين انت|انت مين","أنا فيرا نانو، مساعد من شركة كيفورا.")]
+base.extend([
+ ("How is your day|How are things going|Hey how are you doing|Good evening my friend|hii how r u","Hi! I'm ready to help. What's on your mind?"),
+ ("Who built this assistant|What company designed you|Who is your creator|Who developed Nano|who made u|What is your company","Qevora created me. I'm Veyra Nano."),
+ ("Help clean my desktop|How do I organize files safely|Tidy up my documents|Clear my downloads folder|Remove duplicate files","Back up your files first. Preview each change before you move or delete anything."),
+ ("Write a note|Help compose a letter|Draft a reply to a friend|Help me write to my colleague","Who is the recipient and what would you like to say?"),
+ ("Did it go out|Was the message delivered|Have you sent the letter|Did you deliver my note","I have not sent anything. I can help you prepare a draft."),
+ ("ما اسمك|مين حضرتك|عرفني بنفسك|اسم حضرتك ايه|مين صنعك","أنا فيرا نانو، مساعد من شركة كيفورا."),
+ ("I feel stuck|I am overwhelmed|Where should I start","Let's take it one step at a time. What are you trying to do?"),
+ ("Can you help me|help pls|Are you there|Can we talk","Of course. What would you like to talk about?")])
 tasks=[]
 for prompts,answer in base:
     for q in prompts.split("|"):
@@ -84,11 +108,11 @@ for prompts,answer in base:
                 tasks.append([prefix+q+suffix,answer])
 for name in "Amir Anna Ali Sara Mia Adam Jade Leo Yara Nora Sam Lina Tom Karim Maya Ben Noor".split():
     for a in ("I am ","Call me ","My name is ","My friends call me "):
-        for q in ("What is my name?","Who am I?","Do you remember my name?"):
+        for q in ("What is my name?","Who am I?","Do you remember my name?","What should you call me?","Do you recall my name?"):
             tasks.append([a+name,"Hello "+name+"!",q,"Your name is "+name+"."])
 for a in range(25):
     for b in range(12):
-        if (a,b) not in [(17,5),(14,9)]:tasks.append([f"What is {a} plus {b}?",str(a+b)+"."])
+        if (a,b) not in [(17,5),(14,9),(21,7)]:tasks.append([f"What is {a} plus {b}?",str(a+b)+"."])
 for topic in ("project","meeting","report","event","order","appointment","invoice","workshop","interview"):
     for person in ("Amir","Mona","Ali","Nora","Ben"):
         tasks.append(["Draft an email","Who is the recipient and what should the message say?",f"Ask {person} about the {topic}.",f"Hello {person}, could you please send me an update on the {topic}? Thank you."])
@@ -98,6 +122,7 @@ tok=Tokenizer(models.BPE(unk_token="<|unk|>"))
 tok.pre_tokenizer=pre_tokenizers.ByteLevel(add_prefix_space=False)
 tok.decoder=decoders.ByteLevel()
 tok.train_from_iterator((s for r in data+tasks for s in r),trainers.BpeTrainer(vocab_size=6144,initial_alphabet=pre_tokenizers.ByteLevel.alphabet(),special_tokens=["<|pad|>","<|user|>","<|assistant|>","<|end|>","<|unk|>"]))
+if previous:tok=Tokenizer.from_file(str(previous.parent/"tokenizer.json"))
 tok.save(str(out/"tokenizer.json"))
 config=dict(vocab=tok.get_vocab_size(),width=384,heads=6,layers=8,context=256)
 (out/"config.json").write_text(json.dumps(config))
@@ -113,7 +138,7 @@ def encode(rows):
         if len(ids)>257 and len(r)>2:
             result.extend(encode([r[-2:]]));continue
         if len(ids)>257 and targets[192]==-100:continue
-        if len(ids)>257 and len(ids)<500:continue
+
         result.append((ids[:257],targets[:257]))
     return result
 train=encode(data);auto=encode(tasks);val=encode(valid)
@@ -161,18 +186,23 @@ def evaluate(suite):
     for turns,expected in suite:
         text=generate(net,tok,turns)
         words=normalize(text).split()
-        ok=bool(re.search(expected,text,re.I) and "�" not in text and len(set(words))>=.55*len(words) and not re.search(r"(.)\1{5,}",text))
+        ok=len(words)>0 and not re.search(r"laion|openassistant|chatgpt",text,re.I) and bool(re.search(expected,text,re.I) and "�" not in text and len(set(words))>=.55*len(words) and not re.search(r"(.)\1{5,}",text))
         rows.append(dict(prompt=turns,answer=text,pass_check=ok))
     return dict(loss=nll,checks=sum(r["pass_check"] for r in rows),rows=rows)
 def save():
     save_file(net.state_dict(),str(out/"nano.safetensors"))
-train_steps(pre,2000,.00065)
+if previous:
+    from safetensors.torch import load_file
+    net.load_state_dict(load_file(str(previous)))
+    print("Resuming Nano",previous,flush=True)
+else:
+    train_steps(pre,2000,.00065)
 save()
 best=(-1,-1e9)
 for cycle in range(4):
-    examples=train+auto*(3+cycle)
+    examples=train+auto*(1+cycle)
     random.shuffle(examples)
-    finished=train_steps(packed(examples,True),900,.00032/(1+cycle*.4))
+    finished=train_steps(packed(examples,True),700,.00016/(1+cycle*.4))
     score=evaluate(dev)
     (root/f"validation-{cycle}.json").write_text(json.dumps(score,ensure_ascii=False,indent=2))
     print("round",cycle+1,score["checks"],score["loss"],flush=True)

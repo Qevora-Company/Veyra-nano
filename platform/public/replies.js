@@ -55,6 +55,7 @@ export function catalog(){
  $("browse").onclick=$("plugins").onclick=()=>{reset();$("tool-dialog").showModal();$("find").focus()};
  for(const b of $("cards").children)b.onclick=()=>{
   const id=b.dataset.tool;
+  if(id==="gmail-form")$("mail-body").value=$("prompt").value;
   if(id==="export"){
    const text=[...$("messages").children].map(n=>n.dataset.md).filter(Boolean).join("\n\n");
    if(!text){$("empty").textContent="Start a conversation first.";$("empty").hidden=false;return}

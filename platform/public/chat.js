@@ -2,7 +2,7 @@ import {voice} from "/voice.js";
 import {nano} from "/nano.js";
 import {save,format,tracker,catalog} from "/replies.js";
 import {github} from "/github.js";
-import {identities,$,api,el,setText,copy} from "/shared.js";
+import {connected,initProfile,meters,identities,$,api,el,setText,copy} from "/shared.js";
 let user=null,status={auth:false,models:[]},chatId=null,busy=false,lastCalc="";
 const prompt=$("prompt"),model=$("model"),thinking=$("thinking"),notice=$("notice");
 const warn=text=>notice.textContent=text;
@@ -50,7 +50,7 @@ $("calc").onsubmit=e=>{e.preventDefault();const a=Number($("left").value),b=Numb
 $("calc-use").onclick=()=>{prompt.value+=(prompt.value?"\n":"")+lastCalc;close("tool-dialog");prompt.focus()};
 function showMessage(role,content){$("welcome").hidden=true;const item=el("div",undefined,"message "+role);if(role==="assistant"){const img=el("img",undefined,"message-logo");img.src="/logo.png";img.alt="Veyra";item.append(img)}
  item.dataset.md="## "+(role==="assistant"?"Veyra":"You")+"\n\n"+content;
- const bubble=el("div",content,"bubble");if(role==="assistant"){format(bubble,content);const tools=el("div",undefined,"bubble-tools"),c=el("button","Copy","tiny"),s=el("button","Read aloud","tiny");c.onclick=()=>copy(content,c);s.onclick=()=>{if(call.active)call.stop();if(!("speechSynthesis"in window)){warn("Voice playback not supported.");return}speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(content);u.lang=$("language").value;speechSynthesis.speak(u)};const d=el("button","Save .txt","tiny");d.onclick=()=>save("veyra.txt",content);tools.append(c,s,d);bubble.append(tools)}
+ const bubble=el("div",content,"bubble");if(role==="assistant"){format(bubble,content);const tools=el("div",undefined,"bubble-tools"),c=el("button","Copy","tiny"),s=el("button","Read aloud","tiny");c.onclick=()=>copy(content,c);s.onclick=()=>{if(call.active)call.stop();if(!("speechSynthesis"in window)){warn("Voice playback not supported.");return}speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(content);u.lang=$("language").value;speechSynthesis.speak(u)};const d=el("button","Save .txt","tiny");d.onclick=()=>save("veyra.txt",content);const mail=el("button","Gmail draft","tiny");mail.onclick=()=>{$("browse").click();document.querySelector('[data-tool="gmail-form"]').click();$("mail-body").value=content;};tools.append(c,s,d,mail);bubble.append(tools)}
  item.append(bubble);$("messages").append(item);$("chat-scroll").scrollTop=$("chat-scroll").scrollHeight;return item}
 async function history(){if(!user)return;const {chats}=await api("/api/chats");$("history").replaceChildren();if(!chats.length)$("history").append(el("p","No conversations yet.","small muted"));
  for(const chat of chats){const row=el("div",undefined,"history-row"),b=el("button",chat.title),d=el("button","×","delete");d.setAttribute("aria-label","Delete "+chat.title);b.onclick=async()=>{if(busy)return;if(call.active)call.stop();try{const data=await api("/api/chats/"+chat.id);chatId=chat.id;model.value=data.chat.model;updateMode();$("messages").replaceChildren();data.messages.forEach(x=>showMessage(x.role,x.content));$("rail").classList.remove("open")}catch(e){warn(e.message)}};
@@ -72,34 +72,53 @@ $("composer").onsubmit=async e=>{e.preventDefault();const message=prompt.value.t
   call.speak(reply);return
  }
  if(!user){auth();return}if(!status.models.find(x=>x.id===model.value)?.available){if(call.active)call.stop();warn("This model is not yet connected to inference.");return}
- busy=true;$("pick").disabled=true;warn("");const btn=$("composer").querySelector(".send");btn.disabled=true;model.disabled=true;prompt.value="";const pending=showMessage("user",message);const waiting=showMessage("assistant","");delete waiting.dataset.md;const finish=tracker(waiting,model.selectedOptions[0].text,thinking.getAttribute("aria-pressed")==="true");try{const r=await api("/api/chat","POST",{chat_id:chatId,model:model.value,message,mode:thinking.getAttribute("aria-pressed")==="true"?"thinking":"fast"});chatId=r.chat_id;const reply=showMessage("assistant",r.message.content);finish(reply,r.usage);call.speak(r.message.content);history().catch(()=>warn("Could not refresh history."))}catch(e){if(call.active)call.stop();finish();pending.remove();prompt.value=message+prompt.value;if(!$("messages").children.length)$("welcome").hidden=false;warn(e.message)}finally{busy=false;$("pick").disabled=false;btn.disabled=false;model.disabled=false}}
+ busy=true;$("pick").disabled=true;warn("");const btn=$("composer").querySelector(".send");btn.disabled=true;model.disabled=true;prompt.value="";const pending=showMessage("user",message);const waiting=showMessage("assistant","");delete waiting.dataset.md;const finish=tracker(waiting,model.selectedOptions[0].text,thinking.getAttribute("aria-pressed")==="true");try{const r=await api("/api/chat","POST",{chat_id:chatId,model:model.value,message,mode:thinking.getAttribute("aria-pressed")==="true"?"thinking":"fast"});chatId=r.chat_id;const reply=showMessage("assistant",r.message.content);finish(reply,r.usage);call.speak(r.message.content);history().catch(()=>warn("Could not refresh history."))}catch(e){if(call.active)call.stop();finish();pending.remove();prompt.value=message+prompt.value;if(!$("messages").children.length)$("welcome").hidden=false;warn(e.message)}finally{meters().catch(()=>{});busy=false;$("pick").disabled=false;btn.disabled=false;model.disabled=false}}
 prompt.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit()}});
 let typing;
 prompt.addEventListener("input",()=>{$("composer").classList.add("typing");clearTimeout(typing);typing=setTimeout(()=>$("composer").classList.remove("typing"),550)});
 catalog();
 $("tool-dialog").addEventListener("show",()=>{if(call.active)call.stop()});
 $("tool-dialog").addEventListener("beforetoggle",e=>{if(e.newState==="open"&&call.active)call.stop()});
-try{[status,{user}]=await Promise.all([api("/api/capabilities"),api("/api/me")]);identities(status);const online=status.models.some(x=>x.available);$("status-dot").classList.toggle("online",online);setText("status-text",online?"Connected":"Preview · inference offline");if(user){setText("account-name",user.name);setText("account-sub",user.github_login);setText("signin","Sign out");setText("account-button","Logout");await history()}}catch(e){warn("Unable to connect to Qevora.");setText("status-text","Service unavailable")}
+try{[status,{user}]=await Promise.all([api("/api/capabilities"),api("/api/me")]);identities(status);const profile=await initProfile(user,status);if(profile?.model&&!requested&&!busy&&!chatId&&!prompt.value){model.value=profile.model;updateMode()}const online=status.models.some(x=>x.available);$("status-dot").classList.toggle("online",online);setText("status-text",online?"Connected":"Preview · inference offline");if(user){setText("account-name",user.name);setText("account-sub",user.github_login);setText("signin","Sign out");setText("account-button","Profile");$("account-button").onclick=()=>$("profile-toggle").click();await history()}}catch(e){warn("Unable to connect to Qevora.");setText("status-text","Service unavailable")}
 function dock(){
  const target=$("welcome").hidden?$("dock"):$("start-composer");
  if($("composer-wrap").parentElement!==target)target.append($("composer-wrap"));
 }
 new MutationObserver(dock).observe($("welcome"),{attributes:true,attributeFilter:["hidden"]});dock();
+$("repo-type").onchange=()=>{
+ const file=$("repo-type").value==="file";$("repo-path").hidden=!file;$("repo-path").required=file;
+};
 $("repo-form").onsubmit=async e=>{
  e.preventDefault();
 
  setText("tool-error","Loading repository…");
  try{
- const {content}=await github({repo:$("repo").value,type:$("repo-type").value});
+ const input={repo:$("repo").value.trim().replace(/^https:\/\/github\.com\//i,""),type:$("repo-type").value,path:$("repo-path").value};const {content}=connected("github")?await api("/api/plugins/github","POST",input):await github(input);
  if(prompt.value.length+content.length>11500)throw Error("Shorten the current message before adding this repository.");
+ if(local())warn("Choose Kestrel to analyze this reference in the cloud, or add a local text command.");
  prompt.value+="\n[GitHub reference]\n"+content;
  setText("tool-error","");close("tool-dialog");prompt.focus()
  }catch(e){setText("tool-error",e.message)}
 };
 $("gmail-form").onsubmit=e=>{
  e.preventDefault();
- if(prompt.value.length>4000){setText("tool-error","Use a draft under 4,000 characters.");return}
- const q=new URLSearchParams({view:"cm",fs:"1",to:$("recipient").value,su:$("subject").value,body:prompt.value});
+ if($("mail-body").value.length>4000){setText("tool-error","Use a draft under 4,000 characters.");return}
+ const q=new URLSearchParams({view:"cm",fs:"1",to:$("recipient").value,su:$("subject").value,body:$("mail-body").value});
  window.open("https://mail.google.com/mail/?"+q,"_blank","noopener,noreferrer")
 };
 document.querySelector(".chat-main").addEventListener("click",e=>{if(!e.target.closest("#menu"))$("rail").classList.remove("open")});
+
+const findChat=$("find-chat");
+function filterChats(){
+ const query=findChat.value.trim().toLowerCase();
+ const rows=[...$("history").querySelectorAll(".history-row")];
+ for(const row of rows)row.hidden=!row.firstChild.textContent.toLowerCase().includes(query);
+ $("no-results").hidden=!query||!rows.length||rows.some(row=>!row.hidden);
+}
+findChat.oninput=filterChats;
+new MutationObserver(filterChats).observe($("history"),{childList:true});
+document.addEventListener("keydown",event=>{
+ if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="k"&&!document.querySelector("dialog[open]")){
+  event.preventDefault();if($("rail").getBoundingClientRect().left<0)$("menu").click();findChat.focus();findChat.select()
+ }
+});

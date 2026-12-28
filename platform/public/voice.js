@@ -40,9 +40,17 @@ export function voice({send,warn,ready,$,setText}){
  return {stop,get active(){return active},speak(text){
   if(!active)return;
   const id=epoch;setText("voice-label","Speaking…");
-  const u=new SpeechSynthesisUtterance(text.replace(/```[\s\S]*?```/g," Code is in the chat. ").slice(0,1600));
-  u.lang=$("language").value;u.onend=()=>{if(id===epoch)listen()};
+  const language=$("language").value;
+  const spoken=text.replace(/```[\s\S]*?```/g,language==="ar-EG"?" الكود في المحادثة. ":" Code is in the chat. ").replace(/[*_#`]/g,"").trim();
+  const parts=spoken.match(/.{1,145}(?:\s+|$)|.{1,145}/gu)||[];
+  function next(){
+   if(id!==epoch||!active)return;
+   if(!parts.length)return listen();
+   const u=new SpeechSynthesisUtterance(parts.shift());
+  u.lang=language;u.onend=next;
   u.onerror=()=>{if(id===epoch)stop("Speech playback unavailable.")};
-  speechSynthesis.speak(u);
+   try{speechSynthesis.speak(u)}catch{stop("Speech playback unavailable.")}
+  }
+  next();
  }};
 }

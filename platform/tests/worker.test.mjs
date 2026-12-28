@@ -104,3 +104,54 @@ test("offline Nano download embeds the complete classifier",async()=>{
  assert.doesNotMatch(html,/__MODEL__|<script src=|^import /m);
  assert.match(html,/default-src 'none'/);
 });
+import {github} from "../public/github.js";
+test("GitHub file imports restrict paths and decode UTF-8",async t=>{
+ t.mock.method(globalThis,"fetch",async (url,opts)=>{
+  assert.equal(url,"https://api.github.com/repos/org/demo/contents/src/My%20file.rs");
+  assert.equal(opts.credentials,"omit");
+  return Response.json({type:"file",size:10,path:"src/My file.rs",encoding:"base64",content:Buffer.from("مرحبا").toString("base64")});
+ });
+ const repo="org/demo",type="file";
+ await assert.rejects(github({repo,type,path:"../config"}));
+ assert.match((await github({repo,type,path:"src/My file.rs"})).content,/مرحبا/);
+});
+
+test("profile and weekly and five-hour windows persist separately",async()=>{
+ const r=await request("/api/profile","POST",{name:"Tester",language:"ar-EG",model:"nano-local"},session);
+ assert.equal((await r.json()).language,"ar-EG");
+ db.prepare("INSERT OR REPLACE INTO budgets VALUES(?,?,?,?,?)").run("gh_1",1,15,Math.floor(Date.now()/1000)+4000,23);
+ const state=await(await request("/api/plan","GET",undefined,session)).json();
+ assert.equal(state.shortUsed,0);assert.equal(state.weekUsed,23);
+ assert.equal(state.short,15);assert.equal(state.weekly,60);
+});
+for(const provider of ["github","gmail"])test(provider+" session connection, provider access and disconnect",async t=>{
+ const github=provider==="github",id=github?"github":"google";
+ const prefix=id.toUpperCase();
+ for(const name of ["CLIENT_ID","CLIENT_SECRET"]){
+  const key=prefix+"_"+name;env[key]="fixture";t.after(()=>delete env[key]);
+ }
+ const token="test-only-provider-token";
+ const mock=t.mock.method(globalThis,"fetch",async(url,opts)=>{
+  if(url.endsWith("token"))return Response.json({access_token:token,expires_in:3600});
+  assert.equal(opts.headers.authorization,"Bearer "+token);
+  if(url.endsWith("/user"))return Response.json({login:"octo",id:12});
+  if(url.endsWith("/userinfo"))return Response.json({sub:"55",email_verified:true,email:"test@example.org"});
+  if(url.endsWith("/drafts")){assert.equal(opts.method,"POST");return Response.json({id:"draft"})}
+  if(url.includes("/user/repos?"))return Response.json([{full_name:"test/project"}]);
+  throw Error("Unexpected provider operation")
+ });
+ const start=await request("/auth/"+id+"?connect=1","GET",undefined,session);
+ const auth=new URL(start.headers.get("location"));
+ const callback=new URL(auth.searchParams.get("redirect_uri")).pathname+"?code=test&state="+auth.searchParams.get("state");
+ const cookies=session+"; "+start.headers.get("set-cookie").split(";")[0];
+ assert.equal((await request(callback,"GET",undefined,cookies)).headers.get("location"),"/chat?connected="+provider);
+ assert.ok((await request(callback,"GET",undefined,cookies)).status>=400);
+ assert.ok(!db.prepare("SELECT secret FROM connections WHERE provider=?").get(provider).secret.includes(token));
+ const path="/api/plugins/"+provider;
+ const payload=github?{action:"list"}:{action:"draft",to:"test@example.org",subject:"Hi",text:"Hello"};
+ const response=await request(path,"POST",payload,session);
+ assert.equal(response.status,200);
+ assert.equal(mock.mock.callCount(),3);
+ assert.equal((await request(path,"DELETE",undefined,session)).status,200);
+ assert.equal((await request(path,"POST",payload,session)).status,401);
+});

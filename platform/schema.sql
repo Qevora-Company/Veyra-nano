@@ -15,3 +15,6 @@ CREATE TABLE IF NOT EXISTS account_logins(hash TEXT PRIMARY KEY,user_id TEXT UNI
 CREATE TABLE IF NOT EXISTS email_credentials(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, email TEXT UNIQUE NOT NULL, salt TEXT, digest TEXT, phone TEXT);
 CREATE TABLE IF NOT EXISTS verified_sessions(hash TEXT PRIMARY KEY REFERENCES sessions(hash) ON DELETE CASCADE, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS subscriptions(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, plan TEXT NOT NULL CHECK(plan IN ('free','plus','team')),requested TEXT CHECK(requested IN ('plus','team')),updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS budgets(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,short_end INTEGER,short_used INTEGER,week_end INTEGER,week_used INTEGER);
+CREATE TABLE IF NOT EXISTS prefs(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,language TEXT NOT NULL,model TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS connections(session_hash TEXT REFERENCES sessions(hash) ON DELETE CASCADE,provider TEXT NOT NULL,identity TEXT NOT NULL,secret TEXT NOT NULL,expires INTEGER NOT NULL,PRIMARY KEY(session_hash,provider));
