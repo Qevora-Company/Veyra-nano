@@ -347,3 +347,50 @@ test("Google grants 30 minutes for MFA, rejects expired or missing-cookie callba
  const expired=await req(callback,{accept:"text/html",cookie:c.split(";")[0]});assert.equal(expired.status,303);assert.equal(expired.headers.get("location"),"/login?auth_error=google_state");assert.equal(exchange,0);
  const jsonExpired=await req(callback,{cookie:c.split(";")[0]});assert.equal(jsonExpired.status,401);assert.equal(exchange,0);
 });
+
+const redesignCookie=async()=>{const r=await request("/api/register","POST",{name:"Redesign"});return r.headers.get("set-cookie").split(";")[0]};
+const sse=text=>text.split("\n\n").filter(Boolean).map(line=>JSON.parse(line.slice(6)));
+test("chat streams answer text only, saves it once and counts usage",async()=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=await redesignCookie(),user=(await(await request("/api/me","GET",undefined,cookie)).json()).user;
+ const frames=['data: {"response":"Hel"}\n','\ndata: {"choices":[{"delta":{"reasoning_content":"secret","content":"lo"}}]}\n\n','data: {"choices":[{"delta":{},"finish_reason":"length"}],"usage":{"total_tokens":7}}\n\ndata: [DONE]\n\n'];
+ const ai={DB:env.DB,AI:{run:async(model,input)=>{assert.equal(input.stream,true);return new ReadableStream({start(c){for(const f of frames)c.enqueue(new TextEncoder().encode(f));c.close()}})}}};
+ const r=await worker.fetch(new Request("https://q.example/api/chat",{method:"POST",headers:{origin:"https://q.example",cookie,"content-type":"application/json"},body:JSON.stringify({model:"veyra-kestrel",message:"Say hello",stream:true})}),ai);
+ assert.match(r.headers.get("content-type"),/event-stream/);
+ const text=await r.text();assert.doesNotMatch(text,/secret/);
+ const events=sse(text),done=events.at(-1);
+ assert.equal(events.filter(e=>e.delta).map(e=>e.delta).join(""),"Hello");
+ assert.equal(done.finish_reason,"length");
+ assert.deepEqual(db.prepare("SELECT role,content FROM messages WHERE chat_id=? ORDER BY id").all(done.chat_id).map(x=>x.content),["Say hello","Hello"]);
+ assert.equal(db.prepare("SELECT tokens FROM usage WHERE user_id=?").get(user.id).tokens,7);
+});
+test("projects, pins and renames belong to their owner",async()=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=await redesignCookie();
+ const made=await request("/api/projects","POST",{name:"Docs",instructions:"Answer briefly."},cookie);assert.equal(made.status,201);
+ const project=await made.json();
+ let seen;
+ const ai={DB:env.DB,AI:{run:async(model,input)=>{seen=input.messages;return {response:"ok"}}}};
+ const sent=await(await worker.fetch(new Request("https://q.example/api/chat",{method:"POST",headers:{origin:"https://q.example",cookie,"content-type":"application/json"},body:JSON.stringify({model:"veyra-kestrel",message:"Hi",project_id:project.id})}),ai)).json();
+ assert.deepEqual(seen[1],{role:"system",content:"Answer briefly."});
+ assert.equal((await request("/api/chats/"+sent.chat_id,"PATCH",{title:"Renamed",pinned:true},cookie)).status,200);
+ const [chat]=(await(await request("/api/chats","GET",undefined,cookie)).json()).chats;
+ assert.deepEqual([chat.title,chat.pinned,chat.project_id],["Renamed",1,project.id]);
+ const other=await redesignCookie();
+ assert.equal((await request("/api/chats/"+sent.chat_id,"PATCH",{title:"x"},other)).status,404);
+ assert.equal((await request("/api/projects/"+project.id,"DELETE",undefined,other)).status,404);
+ assert.equal((await request("/api/projects/"+project.id,"DELETE",undefined,cookie)).status,200);
+ assert.equal((await request("/api/chats/"+sent.chat_id,"DELETE",undefined,cookie)).status,200);
+ assert.equal(db.prepare("SELECT count(*) n FROM chat_meta WHERE chat_id=?").get(sent.chat_id).n,0);
+});
+test("saved skills and agents are validated and private",async()=>{
+ const cookie=await redesignCookie();
+ const items=[{name:"Reviewer",slug:"reviewer",type:"skill",instructions:"Review code."},{name:"Helper",slug:"helper",type:"agent",instructions:"Help.",model:"veyra-kestrel",skills:["reviewer"]}];
+ assert.equal((await request("/api/library","PUT",{items},cookie)).status,200);
+ assert.equal((await(await request("/api/library","GET",undefined,cookie)).json()).items.length,2);
+ assert.equal((await request("/api/library","PUT",{items:[{name:"bad",slug:"b",type:"mcp",url:"http://x"}]},cookie)).status,400);
+ assert.equal((await(await request("/api/library","GET",undefined,await redesignCookie())).json()).items.length,0);
+ assert.equal((await request("/api/library")).status,401);
+ for(const p of ["/skills","/projects"])assert.equal((await request(p)).status,200);
+ assert.equal((await(await request("/api/health")).json()).database.ok,true);
+});
