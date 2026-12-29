@@ -124,3 +124,5 @@
 
 
 #mcp-review{width:min(94vw,620px);max-height:90dvh;overflow:auto;border-radius:22px}#mcp-review form{display:grid;gap:12px;margin-top:12px}#mcp-review label{display:grid;gap:6px;color:var(--muted)}#mcp-review :is(select,textarea){width:100%;min-width:0;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:10px;padding:10px}#mcp-review pre,.workspace-plugin pre{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+
+.auth-retry-notice{border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.45;color:var(--text);background:var(--panel)}

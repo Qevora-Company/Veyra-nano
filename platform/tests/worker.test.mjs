@@ -329,3 +329,21 @@ test("live Microsoft Learn MCP discovers and calls documentation search",{
  assert.equal(call.status,200);const result=await call.json();assert.ok(result.content.length>30);assert.match(result.content,/powershell|microsoft|Get-Help/i);
  console.log("LIVE MCP: Microsoft Learn tools/list and tools/call returned text");
 });
+
+
+test("Google grants 30 minutes for MFA, rejects expired or missing-cookie callbacks, and offers safe browser recovery",async t=>{
+ const conf={...env,GOOGLE_CLIENT_ID:"fixture",GOOGLE_CLIENT_SECRET:"fixture-secret"};
+ const req=(path,headers={})=>worker.fetch(new Request("https://q.example"+path,{headers}),conf);
+ let exchange=0;t.mock.method(globalThis,"fetch",async()=>{exchange++;throw Error("Invalid state must never be exchanged");});
+ const start=await req("/auth/google?next=/chat");
+ const c=start.headers.getSetCookie().find(x=>x.startsWith("__Host-google="));assert.match(c,/Max-Age=1800/);assert.match(c,/HttpOnly; Secure; SameSite=Lax/);
+ const state=new URL(start.headers.get("location")).searchParams.get("state");
+ const stateHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("google"+state))),x=>x.toString(16).padStart(2,"0")).join("");
+ const expires=db.prepare("SELECT expires FROM oauth_states WHERE hash=?").get(stateHash).expires;
+ assert.ok(expires>=Math.floor(Date.now()/1000)+1798);
+ const callback="/auth/google/callback?state="+state+"&code=fixture-code";
+ const missing=await req(callback,{accept:"text/html"});assert.equal(missing.status,303);assert.equal(missing.headers.get("location"),"/login?auth_error=google_state");assert.equal(missing.headers.get("referrer-policy"),"no-referrer");
+ db.prepare("UPDATE oauth_states SET expires=? WHERE hash=?").run(Math.floor(Date.now()/1000)-1,stateHash);
+ const expired=await req(callback,{accept:"text/html",cookie:c.split(";")[0]});assert.equal(expired.status,303);assert.equal(expired.headers.get("location"),"/login?auth_error=google_state");assert.equal(exchange,0);
+ const jsonExpired=await req(callback,{cookie:c.split(";")[0]});assert.equal(jsonExpired.status,401);assert.equal(exchange,0);
+});

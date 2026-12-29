@@ -80,6 +80,12 @@ if(dialog){
  const identity=$("identity");identity.prepend($("google"));
  if(["/login","/register"].includes(path)){
   const {chooseAccess}=await import("/shared.js");chooseAccess(path==="/register");
+  const authError=new URLSearchParams(location.search).get("auth_error");
+  const messages={google_state:"Your Google sign-in session expired or could not be verified. Please start again using Continue with Google.",google_authorization:"Google authorization was not completed. Please try signing in again.",google_verification:"Google could not verify your account. Please try again with a verified Google account."};
+  if(Object.hasOwn(messages,authError)){
+   const alert=element("p",messages[authError],"auth-retry-notice");alert.setAttribute("role","alert");identity.before(alert);
+   const url=new URL(location.href);url.searchParams.delete("auth_error");history.replaceState(null,"",url.pathname+url.search);
+  }
   dialog.showModal();
   dialog.addEventListener("close",()=>location.replace(next));
   fetch("/api/me").then(r=>r.json()).then(x=>{if(x.user)location.replace(next)}).catch(()=>{})
@@ -150,3 +156,4 @@ async function hub(){
  }
 }
 if(document.body.classList.contains("hub"))hub().catch(e=>$("feedback").textContent=e.message);
+

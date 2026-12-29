@@ -364,6 +364,16 @@ async function passwordAction(req,env,setup){
  if(!row?.digest||await hash(digest)!==await hash(row.digest))return err("Invalid email or password",401);
  return issueEmailSession(env,address,null,false);
 }
+// Give account selection and MFA time to finish while retaining one-time, cookie-bound state.
+const GOOGLE_STATE_TTL=30*60;
+function googleFailure(req,message,status,kind){
+ if((req.headers.get("accept")||"").includes("text/html")){
+  const r=redirect("/login?auth_error="+kind);
+  r.headers.set("referrer-policy","no-referrer");
+  return r;
+ }
+ return err(message,status);
+}
 async function google(req,env,url){
  if(!googleReady(env))return err("Google sign-in unavailable",503);
  const redirect_uri=url.origin+"/auth/google/callback",client_id=env.GOOGLE_CLIENT_ID;
@@ -371,19 +381,19 @@ async function google(req,env,url){
   const target=await linkStart(req,env,url,"gmail");if(!target)return err("Sign in first",401);
  const state=token();
   await run(env,"DELETE FROM oauth_states WHERE expires<?",now());
-  await run(env,"INSERT INTO oauth_states VALUES(?,?,?)",await hash("google"+state),now()+600,target);
-  return redirect("https://accounts.google.com/o/oauth2/v2/auth?"+new URLSearchParams({client_id,redirect_uri,response_type:"code",scope:target.startsWith("link:")?"openid email profile https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose":"openid email profile",state}),[cookie("__Host-google",state,600)]);
+  await run(env,"INSERT INTO oauth_states VALUES(?,?,?)",await hash("google"+state),now()+GOOGLE_STATE_TTL,target);
+  return redirect("https://accounts.google.com/o/oauth2/v2/auth?"+new URLSearchParams({client_id,redirect_uri,response_type:"code",scope:target.startsWith("link:")?"openid email profile https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose":"openid email profile",state}),[cookie("__Host-google",state,GOOGLE_STATE_TTL)]);
  }
  const state=url.searchParams.get("state"),code=url.searchParams.get("code");
- if(!state||state!==getCookie(req,"__Host-google")||!code)return err("Invalid OAuth state");
+ if(!state||! /^[a-f0-9]{64}$/.test(state)||state!==getCookie(req,"__Host-google")||!code)return googleFailure(req,"Invalid OAuth state",400,"google_state");
  const record=await first(env,"DELETE FROM oauth_states WHERE hash=? AND expires>? RETURNING redirect_to",await hash("google"+state),now());
- if(!record)return err("Sign-in expired",401);
+ if(!record)return googleFailure(req,"Sign-in expired",401,"google_state");
  const response=await fetch("https://oauth2.googleapis.com/token",{method:"POST",body:new URLSearchParams({code,client_id,client_secret:env.GOOGLE_CLIENT_SECRET,redirect_uri,grant_type:"authorization_code"})});
  const grant=await response.json(),access=grant.access_token;
- if(!response.ok||!access)return err("Google authorization failed",401);
+ if(!response.ok||!access)return googleFailure(req,"Google authorization failed",401,"google_authorization");
  const profile=await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{authorization:"Bearer "+access}});
  const user=await profile.json();
- if(!profile.ok||!user.sub||user.email_verified!==true)return err("Google verification failed",401);
+ if(!profile.ok||!user.sub||user.email_verified!==true)return googleFailure(req,"Google verification failed",401,"google_verification");
  if(record.redirect_to.startsWith("link:"))return linkFinish(req,env,"gmail",record,user.email,access,grant.expires_in,"__Host-google");
  const uid="google_"+user.sub,raw=token();
  await env.DB.batch([query(env,"INSERT OR IGNORE INTO users VALUES(?,?,?,?)",uid,String(user.name||"Google user").slice(0,100),"Google",now()),query(env,"INSERT INTO sessions VALUES(?,?,?)",await hash(raw),uid,now()+604800)]);
