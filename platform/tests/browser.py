@@ -27,7 +27,7 @@ with sync_playwright() as p:
      scene=t.locator('.voice-scene').bounding_box();form=t.locator('.auth-pane').bounding_box();assert scene['y']+scene['height']<=form['y']+1,(scene,form)
     box=t.locator('.welcome-sphere').bounding_box()
     assert .85 < box["height"]/box["width"] < 1.15
-   if path=="developers/models":assert t.get_by_text("Kestrel Uncensored",exact=True).is_visible()
+   if path=="developers/models":assert t.get_by_role("heading",name="Kestrel Uncensored",exact=True).is_visible()
    if path.startswith('developers'):assert t.locator('#console-content >section').count()==1
    if path=="tools":assert t.locator("article form").count()==7
   assert not errors,errors
