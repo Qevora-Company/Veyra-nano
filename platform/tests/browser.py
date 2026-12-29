@@ -14,7 +14,12 @@ with sync_playwright() as p:
    if path=='chat':
     t.keyboard.press('Control+j');assert t.locator('#commands').is_visible();t.keyboard.press('Escape')
     t.locator('#prompt').fill('count words: small useful test');t.locator('#prompt').press('Enter');t.locator('.message.user .tiny').click(timeout=2000);assert 'small useful' in t.locator('#prompt').input_value()
-   if path in ('login','register'): assert t.locator('#access-field').is_visible()
+   if path in ('login','register'):
+    assert t.locator('#access-field').is_visible()
+    box=t.locator('.welcome-sphere').bounding_box()
+    assert .85 < box["height"]/box["width"] < 1.15
+   if path=="developers":assert t.get_by_text("Kestrel Uncensored",exact=True).is_visible()
+   if path=="tools":assert t.locator("article form").count()==7
   assert not errors,errors
   t.close()
  b.close()

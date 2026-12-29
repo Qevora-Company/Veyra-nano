@@ -31,7 +31,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install playwright
-      - run: node platform/build.mjs && node --test platform/tests/worker.test.mjs
+      - run: node platform/build.mjs && VEYRA_LIVE_TOOLS=1 node --test platform/tests/worker.test.mjs
       - name: Test chat, console and public pages in Chrome
         run: |
           node platform/preview.mjs &

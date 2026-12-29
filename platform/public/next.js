@@ -21,6 +21,7 @@ commands.append(action("Switch theme",()=>{root.dataset.theme=root.dataset.theme
 if($("open"))$("open").onclick=()=>commands.showModal();
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="j"){e.preventDefault();if(commands.open)commands.close();else if(!document.querySelector("dialog[open]"))commands.showModal()}});
 if($("prompt")){
+ const toolsLink=link("Explore live tools ↗","/tools");toolsLink.className="launch";$("catalog").prepend(toolsLink);
  const saved=element("section");commands.append(element("h3","Saved on this device"),saved);
  const list=JSON.parse(localStorage.getItem("veyra-prompts")||"[]");
  function draw(){
@@ -34,7 +35,7 @@ if($("prompt")){
 const dialog=$("auth-dialog")||$("dev-auth");
 if(dialog){
  const form=element("section",null,"auth-pane");form.append(...dialog.childNodes);
- const scene=element("section",null,"voice-scene"),orb=element("div",null,"orb"),line=element("h2","Hello there. How are you?"),voice=element("select"),say=action("Play welcome",play);
+ const scene=element("section",null,"voice-scene"),orb=element("div",null,"welcome-sphere"),line=element("h2","Hello there. How are you?"),voice=element("select"),say=action("Play welcome",play);
  voice.setAttribute("aria-label","Welcome voice");
  scene.append(orb,line,voice,say);dialog.append(scene,form);
  const phrases=["Hello there. How are you? Ready to try me? I’m Veyra.","Welcome to Qevora. What would you like to build today?","Let’s get started. You can talk to me or type your question."];
@@ -48,6 +49,7 @@ if(dialog){
  }
  if("speechSynthesis"in window&&"SpeechSynthesisUtterance"in window){voices();speechSynthesis.addEventListener("voiceschanged",voices);dialog.addEventListener("close",()=>{speechSynthesis.cancel();stop()})}
  else {voice.hidden=true;say.textContent="Voice unavailable";say.disabled=true}
+ const voiceHelp=element("p","Choose an installed English voice and press play.");scene.append(voiceHelp);
  if(["/login","/register"].includes(path)){
   dialog.showModal();$("access-form").closest("details").open=true;$(path==="/login"?"login-tab":"create-tab").click();
   dialog.addEventListener("close",()=>location.replace("/chat"));

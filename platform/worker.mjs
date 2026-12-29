@@ -465,7 +465,15 @@ async function handler(req,env){
       let chat;
       if(data.chat_id){chat=await first(env,"SELECT * FROM chats WHERE id=? AND user_id=?",data.chat_id,user.id);if(!chat)return err("Chat not found",404)}
       const old=chat?await all(env,"SELECT role,content FROM (SELECT id,role,content FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT 24) ORDER BY id",chat.id):[];
-      const result=await complete(env,user.id,{model:data.model,mode:data.mode,messages:[...old,{role:"user",content:data.message}]});
+      // Preserve the latest question and keep a bounded tail of long answers.
+      let budget=(originReady(env)?64000:12000)-data.message.length;
+      const recent=[];
+      for(const msg of old.reverse()){
+        if(budget<=0)break;
+        const content=msg.content.slice(-Math.min(16000,budget));
+        recent.unshift({role:msg.role,content});budget-=content.length;
+      }
+      const result=await complete(env,user.id,{model:data.model,mode:data.mode,messages:[...recent,{role:"user",content:data.message}]});
       if(result.response)return result.response;
       const id=chat?.id||crypto.randomUUID(),answer=result.result.choices[0].message.content;
       const changes=[];
@@ -473,7 +481,7 @@ async function handler(req,env){
       else changes.push(query(env,"UPDATE chats SET updated=?,model=? WHERE id=? AND user_id=?",now(),data.model,id,user.id));
       changes.push(query(env,"INSERT INTO messages(chat_id,role,content) VALUES(?,?,?)",id,"user",data.message),query(env,"INSERT INTO messages(chat_id,role,content) VALUES(?,?,?)",id,"assistant",answer));
       await env.DB.batch(changes);
-      return json({chat_id:id,message:{role:"assistant",content:answer},usage:result.result.usage});
+      return json({chat_id:id,finish_reason:result.result.choices[0].finish_reason,message:{role:"assistant",content:answer},usage:result.result.usage});
     }
     if(p==="/api/keys"&&m==="GET")return json({keys:await all(env,"SELECT id,prefix,name,created FROM api_keys WHERE user_id=? ORDER BY created DESC",user.id)});
     if(p==="/api/keys"&&m==="POST"){

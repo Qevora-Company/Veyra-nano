@@ -171,3 +171,25 @@ test("tools use fixed hosts, reject redirects, return source data",async t=>{
   assert.equal(r.status,200);assert.equal((await r.json()).items.length,1);
  }
 });
+test("hosted prompt avoids mandatory introductions and allows continuation after a long answer",async t=>{
+ let calls=0;
+ env.AI={run:async(id,input)=>{
+  assert.match(input.messages[0].content,/Do not introduce yourself/);
+  assert.equal(input.max_tokens,8192);
+  assert.ok(input.messages.slice(1).reduce((n,x)=>n+x.content.length,0)<=12000);
+  return {choices:[{message:{content:calls++?"done":"x".repeat(18000)},finish_reason:calls===1?"length":"stop"}]};
+ }};
+ t.after(()=>delete env.AI);
+ const data={model:"veyra-kestrel",message:"Explain a tree"};
+ const first=await(await request("/api/chat","POST",data,session)).json();
+ assert.equal(first.finish_reason,"length");
+ const next=await(await request("/api/chat","POST",{...data,chat_id:first.chat_id,message:"continue"},session)).json();
+ assert.equal(next.message.content,"done");
+});
+if(process.env.VEYRA_LIVE_TOOLS==="1")test("public APIs connectivity report",async()=>{
+ for(const [tool,query] of Object.entries({wikipedia:"Cairo",weather:"Alexandria",stack:"javascript",python:"requests",npm:"react",dictionary:"hello",news:"Python"})){
+  const res=await request("/api/lookup","POST",{tool,query},session);
+  const data=await res.json();
+  console.log("LIVE_TOOL",tool,res.status,data.items?.length||0);
+ }
+});
