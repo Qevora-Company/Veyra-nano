@@ -193,3 +193,12 @@ if(process.env.VEYRA_LIVE_TOOLS==="1")test("public APIs connectivity report",asy
   console.log("LIVE_TOOL",tool,res.status,data.items?.length||0);
  }
 });
+test("dictionary fails over without following arbitrary redirects",async t=>{
+ t.mock.method(globalThis,"fetch",async(url,init)=>{
+  assert.equal(init.redirect,"error");
+  if(url.hostname==="api.dictionaryapi.dev")return new Response("",{status:502});
+  assert.equal(url.hostname,"api.datamuse.com");return Response.json([{word:"hello",defs:["n\ta greeting"]}])
+ });
+ const r=await request("/api/lookup","POST",{tool:"dictionary",query:"hello"},session);
+ assert.equal((await r.json()).items[0][1],"a greeting");
+});

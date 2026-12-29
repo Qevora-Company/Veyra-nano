@@ -381,7 +381,7 @@ const sources = {
  dictionary: q => "https://api.dictionaryapi.dev/api/v2/entries/en/"+q,
  news: q => "https://hn.algolia.com/api/v1/search_by_date?tags=story&hitsPerPage=6&query="+q
 };
-const hosts=new Set([...Object.values(sources).map(f=>new URL(f("test")).hostname),"api.open-meteo.com"]);
+const hosts=new Set([...Object.values(sources).map(f=>new URL(f("test")).hostname),"api.open-meteo.com","api.datamuse.com","en.wiktionary.org"]);
 async function publicData(url){
  const u=new URL(url);
  if(u.protocol!=="https:"||!hosts.has(u.host)||u.username||u.password)throw Error("Invalid source");
@@ -396,6 +396,21 @@ async function lookup(req,env){
  if(typeof tool!=="string"||!Object.hasOwn(sources,tool)||typeof query!=="string"||!query.trim()||query.length>140||/^\.+$/.test(query.trim()))return err("Choose a tool and enter a search");
  const q=encodeURIComponent(query.trim());
  try{
+  if(tool==="dictionary"){
+   // Fixed dictionary endpoints only. Keep definitions as text and cite the source.
+   const providers=[
+    [sources.dictionary(q),d=>d[0].meanings.map(x=>[x.partOfSpeech,x.definitions[0].definition,"https://dictionaryapi.dev/"])],
+    ["https://api.datamuse.com/words?sp="+q+"&md=d&max=1",d=>d[0].word.toLowerCase()===query.trim().toLowerCase()?d[0].defs.map(def=>[d[0].word,def.split("\t").at(-1),"https://www.datamuse.com/api/"]):[]],
+    ["https://en.wiktionary.org/api/rest_v1/page/definition/"+q,d=>d.en.flatMap(x=>x.definitions.map(y=>[x.partOfSpeech,y.definition.replace(/<[^>]*>/g,""),"https://en.wiktionary.org/wiki/"+q]))]
+   ];
+   for(const [url,parse] of providers){
+    try{
+     const rows=parse(await publicData(url)).filter(row=>row[1]);
+     if(rows.length)return json({items:rows.slice(0,5).map(row=>row.map(x=>String(x).slice(0,600)))});
+    }catch{continue}
+   }
+   return err("No definition available for this word.",502);
+  }
   const d=await publicData(sources[tool](q));
   let items=[];
   if(tool==="weather"){
@@ -409,7 +424,6 @@ async function lookup(req,env){
   if(tool==="stack")items=d.items.map(x=>[x.title,x.answer_count+" answers",x.link]);
   if(tool==="python")items=[[d.info.name+" "+d.info.version,d.info.summary,d.info.package_url]];
   if(tool==="npm")items=[[d.name+" "+d.version,d.description,"https://www.npmjs.com/package/"+q]];
-  if(tool==="dictionary")items=d[0].meanings.slice(0,5).map(x=>[x.partOfSpeech,x.definitions[0].definition,"https://dictionaryapi.dev/"]);
   if(tool==="news")items=d.hits.map(x=>[x.title,x.created_at.slice(0,10),"https://news.ycombinator.com/item?id="+x.objectID]);
   return json({items:items.slice(0,6).map(row=>row.map(x=>String(x??"").slice(0,600)))});
  }catch{return err("No result or public service unavailable. Try another search.",502)}
