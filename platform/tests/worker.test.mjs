@@ -394,3 +394,9 @@ test("saved skills and agents are validated and private",async()=>{
  for(const p of ["/skills","/projects"])assert.equal((await request(p)).status,200);
  assert.equal((await(await request("/api/health")).json()).database.ok,true);
 });
+test("preview frame is sandboxed, script free and same origin only",async()=>{
+ const send=origin=>worker.fetch(new Request("https://q.example/preview",{method:"POST",headers:{origin,"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({html:"<script>x()</script><h1>Hi</h1>"}).toString()}),env);
+ assert.equal((await send("https://evil.example")).status,403);
+ const r=await send("https://q.example");assert.equal(r.status,200);
+ assert.match(r.headers.get("content-security-policy"),/^sandbox; default-src 'none'/);
+});

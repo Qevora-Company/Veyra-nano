@@ -159,7 +159,7 @@ async function complete(env,uid,data){
 }
 // Server-sent events for the chat page. Only answer text is forwarded, never reasoning.
 // Origins that do not stream deliver their whole answer as a single event.
-async function streamChat(env,ctx,uid,data,save){
+async function streamChat(env,ctx,uid,data,save,chatId){
   const gate=await admit(env,uid,data);if(gate.response)return gate.response;
   let upstream=null,whole=null;
   if(!gate.viaOrigin&&!identityAnswer(data)){
@@ -178,6 +178,7 @@ async function streamChat(env,ctx,uid,data,save){
   let open=true;
   const send=async value=>{if(!open)return;try{await writer.write(enc.encode("data: "+JSON.stringify(value)+"\n\n"))}catch{open=false}};
   const pump=async()=>{
+    await send({chat_id:chatId});
     let answer="",usage=whole?.usage,finish=whole?.finish||"stop",failed=false;
     try{
       if(whole){answer=whole.content;await send({delta:answer})}
@@ -675,6 +676,17 @@ async function mcpRequest(env,input){
  finally{if(sessionId&&!signal.aborted){try{const r=await fetch(policy.url,{method:"DELETE",redirect:"error",headers,signal});await r.body?.cancel()}catch{}}}
 }
 
+// Renders a generated HTML snippet for the chat preview frame. The response is
+// sandboxed with its own policy: no scripts, no forms, no network. Same origin only,
+// so another site cannot use it to show content under this address.
+async function preview(req,url){
+  if(req.headers.get("origin")!==url.origin)return err("Origin not allowed",403);
+  const text=await req.text();
+  if(text.length>600000)return err("Preview is too large",413);
+  const html=new URLSearchParams(text).get("html");
+  if(!html)return err("Nothing to preview");
+  return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","x-frame-options":"SAMEORIGIN","referrer-policy":"no-referrer","content-security-policy":"sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'"}});
+}
 async function handler(req,env,ctx){
   const url=new URL(req.url),p=url.pathname,m=req.method;
   if(m==="GET"&&["/auth/google","/auth/google/callback"].includes(p))return google(req,env,url);
@@ -758,14 +770,14 @@ async function handler(req,env,ctx){
       const id=chat?.id||crypto.randomUUID();
       const save=async answer=>{
         const changes=[];
-        if(!chat)changes.push(query(env,"INSERT INTO chats VALUES(?,?,?,?,?)",id,user.id,data.message.slice(0,52),data.model,now()));
+        if(!chat)changes.push(query(env,"INSERT INTO chats VALUES(?,?,?,?,?)",id,user.id,data.message.split("\n\nFile: ")[0].slice(0,52),data.model,now()));
         else changes.push(query(env,"UPDATE chats SET updated=?,model=? WHERE id=? AND user_id=?",now(),data.model,id,user.id));
         changes.push(query(env,"INSERT INTO messages(chat_id,role,content) VALUES(?,?,?)",id,"user",data.message),query(env,"INSERT INTO messages(chat_id,role,content) VALUES(?,?,?)",id,"assistant",answer));
         if(!chat&&projectId)changes.push(query(env,"INSERT INTO chat_meta(chat_id,project_id) VALUES(?,?)",id,projectId));
         await env.DB.batch(changes);
         return id;
       };
-      if(data.stream===true)return streamChat(env,ctx,user.id,request,save);
+      if(data.stream===true)return streamChat(env,ctx,user.id,request,save,id);
       const result=await complete(env,user.id,request);
       if(result.response)return result.response;
       const answer=result.result.choices[0].message.content;
@@ -785,6 +797,7 @@ async function handler(req,env,ctx){
     if(p==="/api/usage"&&m==="GET")return json({usage:await all(env,"SELECT day,model,requests,tokens FROM usage WHERE user_id=? ORDER BY day DESC LIMIT 60",user.id)});
     return err("Not found",404);
   }
+  if(p==="/preview"&&m==="POST")return preview(req,url);
   if(m!=="GET"&&m!=="HEAD")return err("Method not allowed",405);
   const path=["/home","/tools","/models","/docs","/status","/credits"].includes(p)?"/hub.html":["/login","/register","/plugins","/skills","/projects","/plans"].includes(p)?"/chat.html":p==="/"||p==="/chat"?"/chat.html":Object.hasOwn(DEV_PAGES,p)?"/developers.html":p;
   const asset=typeof ASSETS!=="undefined"?ASSETS[path.replace(/^\/static\/[a-f0-9]{12}\/([\w-]+\.(?:js|css))$/,"/$1")]:null;if(!asset)return err("Not found",404);

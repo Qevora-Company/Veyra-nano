@@ -1,5 +1,5 @@
 import {initProfile,meters,identities,$,api,el,setText,statusLabel,copy,settings} from "/shared.js";
-import {format,save} from "/replies.js";
+import {format,save} from "/markdown.js";
 let user=null,status={auth:false,models:[]},usageRows=[],lastAnswer="";
 const example='from openai import OpenAI\n\nclient = OpenAI(\n    base_url="'+location.origin+'/v1",\n    api_key="YOUR_QEVORA_KEY"\n)\n\nresponse = client.chat.completions.create(\n    model="veyra-kestrel-plus",\n    messages=[{"role": "user", "content": "Design a REST API."}]\n)\nprint(response.choices[0].message.content)';
 const notice=text=>setText("dev-notice",text);

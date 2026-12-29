@@ -20,17 +20,6 @@ setting("size",["normal","large","larger"]);
 commands.append(action("Switch theme",()=>{root.dataset.theme=root.dataset.theme==="dark"?"light":"dark";localStorage.setItem("qevora-theme",root.dataset.theme)}));
 if($("open"))$("open").onclick=()=>commands.showModal();
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="j"){e.preventDefault();if(commands.open)commands.close();else if(!document.querySelector("dialog[open]"))commands.showModal()}});
-if($("prompt")){
- const saved=element("section");commands.append(element("h3","Saved on this device"),saved);
- const list=JSON.parse(localStorage.getItem("veyra-prompts")||"[]");
- function draw(){
-  saved.replaceChildren();for(const [i,text] of list.entries()){
-   const item=element("div");item.append(action(text.slice(0,60),()=>{$("prompt").value=text;commands.close();$("prompt").focus()}),action("Remove",()=>{list.splice(i,1);persist()}));saved.append(item)
-  }
- }
- function persist(){localStorage.setItem("veyra-prompts",JSON.stringify(list));draw()}
- commands.append(action("Save current draft",()=>{const t=$("prompt").value.trim();if(t&&!list.includes(t)){list.unshift(t);list.splice(30);persist()}}));draw()
-}
 const dialog=$("auth-dialog")||$("dev-auth");
 if(dialog){
  const form=element("section",null,"auth-pane");form.append(...dialog.childNodes);
@@ -68,7 +57,7 @@ if(dialog){
  function gesture(){if(dialog.open&&!spoken){if(waiting){serial++;synth?.cancel();waiting=false}greet()}}
  document.addEventListener("click",gesture,{capture:true,passive:true});
  document.addEventListener("keydown",gesture,{capture:true});
- const destination=pathname=>["/plugins","/plans"].includes(pathname)||/^\/developers(?:\/(?:models|playground|downloads|keys|usage|plans|docs|status|account))?$/.test(pathname||"")?pathname:"/chat";
+ const destination=pathname=>["/plugins","/skills","/projects","/plans"].includes(pathname)||/^\/developers(?:\/(?:models|playground|downloads|keys|usage|plans|docs|status|account))?$/.test(pathname||"")?pathname:"/chat";
  const next=destination(new URLSearchParams(location.search).get("next"));
  const access=$("access");
  const links=element("nav",null,"auth-mode-links");

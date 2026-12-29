@@ -48,7 +48,7 @@ export function identities(status){
  for(const [id,active] of Object.entries({google:status.google,github:status.githubOAuth,email:status.email})){
   $(id).hidden=!active;
   const requested=new URLSearchParams(location.search).get("next");
-  const destination=["/plugins","/plans"].includes(requested)||/^\/developers(?:\/(?:models|playground|downloads|keys|usage|plans|docs|status|account))?$/.test(requested||"")?requested:location.pathname;
+  const destination=["/plugins","/skills","/projects","/plans"].includes(requested)||/^\/developers(?:\/(?:models|playground|downloads|keys|usage|plans|docs|status|account))?$/.test(requested||"")?requested:location.pathname;
   $(id).href="/auth/"+id+"?next="+encodeURIComponent(destination);
  }
  if(new URLSearchParams(location.search).has("security")){

@@ -1,0 +1,108 @@
+import {el,copy} from "/shared.js";
+export function save(name,text,type="text/plain"){
+ const a=el("a");a.href=URL.createObjectURL(new Blob([text],{type:type+";charset=utf-8"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+}
+const EXT=new Map(Object.entries({python:"py",javascript:"js",typescript:"ts",rust:"rs",bash:"sh",shell:"sh",powershell:"ps1",markdown:"md",text:"txt",plaintext:"txt",csharp:"cs","c++":"cpp",golang:"go",ruby:"rb",kotlin:"kt",yml:"yaml"}));
+const HASH=new Set(["py","sh","rb","yaml","toml","ps1","r","dockerfile"]),DASH=new Set(["sql","lua","hs"]),MARKUP=new Set(["html","xml","svg","vue"]);
+const WORDS=/^(?:abstract|and|as|assert|async|await|bool|break|case|catch|char|class|const|continue|def|default|defer|del|do|double|elif|else|enum|except|export|extends|false|final|finally|float|fn|for|from|func|function|go|if|impl|import|in|instanceof|int|interface|is|lambda|let|long|loop|match|mod|mut|new|nil|none|not|null|of|or|package|pass|private|protected|pub|public|raise|return|select|self|static|struct|super|switch|this|throw|trait|true|try|type|typeof|undefined|use|var|void|where|while|with|yield|None|True|False|SELECT|FROM|WHERE|INSERT|UPDATE|DELETE|CREATE|TABLE|JOIN|ON|AND|OR|NOT|NULL|ORDER|BY|GROUP|LIMIT|VALUES|INTO|SET)$/;
+// A small tokenizer: comments, strings, numbers and keywords. Text only, never markup.
+export function highlight(code,ext,text){
+ const comment=ext==="css"?"\\/\\*[\\s\\S]*?\\*\\/":MARKUP.has(ext)?"<!--[\\s\\S]*?-->":HASH.has(ext)?"#[^\\n]*":DASH.has(ext)?"--[^\\n]*":"\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/";
+ const re=new RegExp("("+comment+")|(\"\"\"[\\s\\S]*?\"\"\"|\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|`(?:[^`\\\\]|\\\\.)*`)|(\\b\\d+(?:\\.\\d+)?\\b)|([A-Za-z_]\\w*)"+(MARKUP.has(ext)?"|(<\\/?[\\w-]+|\\/?>)":""),"g");
+ let at=0;
+ for(const m of text.matchAll(re)){
+  const cls=m[1]?"comment":m[2]?"string":m[3]?"number":m[4]?(WORDS.test(m[4])&&!MARKUP.has(ext)?"keyword":""):"keyword";
+  if(!cls)continue;
+  if(m.index>at)code.append(text.slice(at,m.index));
+  code.append(el("span",m[0],cls));at=m.index+m[0].length;
+ }
+ code.append(text.slice(at));
+}
+function snippet(info,text,done){
+ const lang=info.split(/\s/)[0].toLowerCase();
+ const ext=EXT.get(lang)||(/^[a-z0-9]{1,10}$/.test(lang)?lang:"txt");
+ const name=info.match(/[\w-]{1,60}\.[a-z0-9]{1,10}$/i)?.[0]||"snippet."+ext;
+ const box=el("section",undefined,"snippet"),bar=el("div"),pre=el("pre"),code=el("code");
+ const button=(label,fn)=>{const b=el("button",label,"tiny");b.type="button";b.onclick=()=>fn(b);return b};
+ bar.append(el("strong",name),button("Wrap",b=>b.textContent=pre.classList.toggle("wrapped")?"Unwrap":"Wrap"),button("Copy",b=>copy(text,b)),button("Download",()=>save(name,text)));
+ if(done&&["html","svg"].includes(ext))bar.append(button("Preview",b=>{
+  const open=box.querySelector("iframe");
+  if(open){open.remove();b.textContent="Preview";return}
+  // Sandboxed without same-origin or script permission, so model output cannot run.
+  const frame=el("iframe"),form=el("form"),field=el("input");frame.setAttribute("sandbox","");frame.title="Preview of "+name;frame.name="preview-"+crypto.randomUUID();
+  form.method="post";form.action="/preview";form.target=frame.name;form.hidden=true;field.type="hidden";field.name="html";field.value=text;form.append(field);
+  box.append(frame,form);form.submit();form.remove();b.textContent="Close preview";
+ }));
+ if(["txt","md","csv"].includes(ext))code.textContent=text;else highlight(code,ext,text);
+ pre.append(code);box.append(bar,pre);return box;
+}
+function inline(node,text){
+ const re=/(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
+ let at=0;
+ for(const m of text.matchAll(re)){
+  if(m.index>at)node.append(text.slice(at,m.index));
+  if(m[1])node.append(el("code",m[1].slice(1,-1)));
+  else if(m[2]){const b=el("strong");inline(b,m[2].slice(2,-2));node.append(b)}
+  else if(m[3])node.append(el("em",m[3].slice(1,-1)));
+  else{const a=el("a",m[4]||m[6]);a.href=m[5]||m[6];a.target="_blank";a.rel="noopener noreferrer nofollow";node.append(a)}
+  at=m.index+m[0].length;
+ }
+ node.append(text.slice(at));
+}
+const row=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(c=>c.trim());
+function blocks(parent,text){
+ const lines=text.split("\n");
+ for(let i=0;i<lines.length;){
+  const line=lines[i];
+  if(!line.trim()){i++;continue}
+  let m;
+  if(m=line.match(/^\s*(#{1,6}) +(.*)/)){const h=el(m[1].length<3?"h3":"h4");h.dir="auto";inline(h,m[2]);parent.append(h);i++;continue}
+  if(/^\s*(?:---|\*\*\*)\s*$/.test(line)){parent.append(el("hr"));i++;continue}
+  if(line.includes("|")&&/^\s*\|?[\s:|-]*-{2,}[\s:|-]*$/.test(lines[i+1]||"")){
+   const wrap=el("div",undefined,"table-wrap"),table=el("table"),head=el("tr");
+   for(const c of row(line)){const th=el("th");inline(th,c);head.append(th)}
+   table.append(head);
+   for(i+=2;i<lines.length&&lines[i].includes("|")&&lines[i].trim();i++){const tr=el("tr");for(const c of row(lines[i])){const td=el("td");inline(td,c);tr.append(td)}table.append(tr)}
+   wrap.append(table);parent.append(wrap);continue;
+  }
+  if(/^\s*>/.test(line)){
+   const quote=[];for(;i<lines.length&&/^\s*>/.test(lines[i]);i++)quote.push(lines[i].replace(/^\s*> ?/,""));
+   const b=el("blockquote");blocks(b,quote.join("\n"));parent.append(b);continue;
+  }
+  const item=/^(\s*)(?:([-*+])|(\d+)[.)]) +(.*)/;
+  if(item.test(line)){
+   const stack=[];
+   for(;i<lines.length&&(m=lines[i].match(item));i++){
+    const depth=m[1].length;
+    while(stack.length&&depth<stack.at(-1).depth)stack.pop();
+    if(!stack.length||depth>stack.at(-1).depth){
+     const list=el(m[3]?"ol":"ul");if(m[3]&&m[3]!=="1")list.start=Number(m[3]);
+     (stack.length?stack.at(-1).list.lastElementChild:parent).append(list);stack.push({depth,list});
+    }
+    const li=el("li");li.dir="auto";inline(li,m[4]);stack.at(-1).list.append(li);
+   }
+   continue;
+  }
+  const p=el("p");p.dir="auto";
+  const para=[line];
+  for(i++;i<lines.length&&lines[i].trim()&&!/^\s*(?:#{1,6} |>|[-*+] |\d+[.)] )/.test(lines[i])&&!lines[i].includes("|");i++)para.push(lines[i]);
+  para.forEach((t,n)=>{if(n)p.append(el("br"));inline(p,t)});
+  parent.append(p);
+ }
+}
+// done=false while streaming: an unfinished code fence still renders, without preview.
+export function format(parent,text,done=true){
+ const nodes=el("div");
+ let rest=text;
+ const approach=rest.match(/^\s*Approach:\s*([^\n]+)\n/i);
+ if(approach){
+  const d=el("details",undefined,"activity-log");d.append(el("summary","Approach"),el("p",approach[1]));nodes.append(d);rest=rest.slice(approach[0].length);
+ }
+ const parts=rest.split(/^[ \t]*```/m);
+ parts.forEach((part,i)=>{
+  if(!(i%2)){blocks(nodes,part);return}
+  const n=part.indexOf("\n");
+  nodes.append(snippet(n<0?"":part.slice(0,n).trim(),(n<0?part:part.slice(n+1)).replace(/\n$/,""),done||i<parts.length-1));
+ });
+ parent.replaceChildren(...nodes.childNodes);
+}
