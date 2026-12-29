@@ -16,7 +16,7 @@ function setting(name,options){
  const apply=()=>{root.dataset[name]=select.value;localStorage.setItem("veyra-"+name,select.value)};
  select.value=localStorage.getItem("veyra-"+name)||options[0];select.onchange=apply;apply();lab.append(select);commands.append(lab)
 }
-setting("accent",["rose","ocean","mint"]);setting("size",["normal","large","larger"]);
+setting("size",["normal","large","larger"]);
 commands.append(action("Switch theme",()=>{root.dataset.theme=root.dataset.theme==="dark"?"light":"dark";localStorage.setItem("qevora-theme",root.dataset.theme)}));
 if($("open"))$("open").onclick=()=>commands.showModal();
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="j"){e.preventDefault();if(commands.open)commands.close();else if(!document.querySelector("dialog[open]"))commands.showModal()}});
