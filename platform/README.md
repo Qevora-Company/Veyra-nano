@@ -60,9 +60,19 @@ browser-local settings, not shared between devices. Create a skill or a
 public API plugin mapped to one of the seven fixed-host lookups; type @handle
 to use it in a cloud conversation. The selected skill or retrieved reference
 is included visibly in the message. Create with Veyra drafts a supported
-JSON configuration for the user to review and approve. Custom HTTPS MCP
-configurations are stored but do not execute; arbitrary remote MCP access
-needs a separate authenticated, allowlisted gateway and tool consent flow.
+JSON configuration for the user to review and approve. Public Streamable HTTP MCP servers can execute after sign-in and explicit
+review of the tool and JSON arguments. For a first integration, add a new
+MCP plugin with https://learn.microsoft.com/api/mcp. Discover & run, or type
+@handle in a cloud chat. The Worker negotiates a session, discovers allowed
+tools and calls only approved read-only names. Only arguments are transmitted;
+text output is bounded and treated as untrusted reference material.
+
+Custom endpoints require administrator review and an MCP_PUBLIC_SERVERS
+Worker JSON variable mapping exact HTTPS URLs to arrays of reviewed read-only
+tool names. Do not configure servers under untrusted control. No redirects,
+arbitrary egress, client tokens, OAuth MCP, local stdio, or write tools are
+supported by this initial gateway. Plugin configurations remain browser-local.
+Microsoft Learn is optional; the gallery is still empty until users add plugins.
 
 Developer URLs are /developers, /developers/models, /developers/playground,
 /developers/downloads, /developers/keys, /developers/usage, /developers/plans,
@@ -77,3 +87,4 @@ automatically and attempts to speak on opening. Browser autoplay rules may
 require a normal click or key press first, or no usable voice may be available.
 No separate play or voice-selection control is shown. Existing OAuth callbacks
 are unchanged; return paths are explicitly allowlisted.
+

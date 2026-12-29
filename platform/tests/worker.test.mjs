@@ -252,3 +252,80 @@ test("Google redirect preserves allowlisted console and chat plan destination; r
    assert.equal(u.searchParams.get("scope"),"openid email profile");assert.equal(db.prepare("SELECT redirect_to FROM oauth_states WHERE redirect_to=?").get(expected).redirect_to,expected);
  }
 });
+
+
+test("Google callback creates one verified session; rejects invalid state, unverified account, and replay",async t=>{
+ const conf={...env,GOOGLE_CLIENT_ID:"test-client",GOOGLE_CLIENT_SECRET:"test-secret"};
+ const req=(path,c)=>worker.fetch(new Request("https://q.example"+path,{headers:c?{cookie:c}:{}}),conf);
+ let verified=true,exchange=0,profile=0;
+ t.mock.method(globalThis,"fetch",async(url,opts)=>{
+  if(url==="https://oauth2.googleapis.com/token"){
+   exchange++;assert.equal(opts.method,"POST");assert.equal(opts.body.get("redirect_uri"),"https://q.example/auth/google/callback");assert.equal(opts.body.get("code"),"fixture-code");
+   return Response.json({access_token:"fixture-grant",expires_in:3600});
+  }
+  assert.equal(url,"https://openidconnect.googleapis.com/v1/userinfo");assert.equal(opts.headers.authorization,"Bearer fixture-grant");profile++;
+  return Response.json({sub:"test-google-019",name:"Google test",email:"fixture@example.invalid",email_verified:verified});
+ });
+ async function begin(){
+  const r=await req("/auth/google?next=/plans");
+  const state=new URL(r.headers.get("location")).searchParams.get("state"),c=r.headers.getSetCookie().find(x=>x.startsWith("__Host-google=")).split(";")[0];
+  return {c,path:"/auth/google/callback?state="+state+"&code=fixture-code"};
+ }
+ const a=await begin();
+ assert.equal((await req(a.path,"__Host-google=wrong")).status,400);assert.equal(exchange,0);
+ verified=false;assert.equal((await req(a.path,a.c)).status,401);assert.equal(db.prepare("SELECT count(*) n FROM users WHERE id=?").get("google_test-google-019").n,0);
+ assert.equal((await req(a.path,a.c)).status,401);assert.equal(exchange,1);
+ verified=true;const b=await begin();
+ const result=await req(b.path,b.c);assert.equal(result.status,303);assert.equal(result.headers.get("location"),"/plans");
+ const cookie=result.headers.getSetCookie().find(x=>x.startsWith("__Host-qevora="));assert.match(cookie,/HttpOnly; Secure; SameSite=Lax/);
+ const me=await(await req("/api/me",cookie.split(";")[0])).json();assert.equal(me.user.id,"google_test-google-019");
+ assert.equal((await req(b.path,b.c)).status,401);assert.equal(exchange,2);assert.equal(profile,2);
+});
+
+test("MCP denies unauthenticated and arbitrary endpoint requests, discovers tools, requires approval, performs one real protocol call",async t=>{
+ const endpoint="https://learn.microsoft.com/api/mcp";
+ const actions=[];let called=0;
+ t.mock.method(globalThis,"fetch",async(url,opts)=>{
+  assert.equal(url,endpoint);assert.equal(opts.redirect,"error");
+  if(opts.method==="DELETE"){assert.equal(opts.headers["mcp-session-id"],"mock-session");actions.push("DELETE");return new Response(null,{status:204})}
+  const msg=JSON.parse(opts.body);actions.push(msg.method);
+  if(msg.method!=="initialize"){assert.equal(opts.headers["mcp-session-id"],"mock-session");assert.equal(opts.headers["mcp-protocol-version"],"2025-06-18")}
+  const response=result=>Response.json({jsonrpc:"2.0",id:msg.id,result});
+  if(msg.method==="initialize")return Response.json({jsonrpc:"2.0",id:msg.id,result:{protocolVersion:"2025-06-18",capabilities:{tools:{}}}},{headers:{"mcp-session-id":"mock-session"}});
+  if(msg.method==="notifications/initialized")return new Response(null,{status:202});
+  if(msg.method==="tools/list")return response({tools:[{name:"microsoft_docs_search",description:"Search docs",inputSchema:{type:"object",properties:{query:{type:"string"}},required:["query"]}},{name:"unapproved_delete",inputSchema:{type:"object"}}]});
+  assert.equal(msg.method,"tools/call");assert.deepEqual(msg.params,{name:"microsoft_docs_search",arguments:{query:"Python documentation"}});called++;
+  return new Response("data: "+JSON.stringify({jsonrpc:"2.0",id:msg.id,result:{content:[{type:"text",text:"Actual fixture output"},{type:"image",data:"skip"}]}})+"\n\n",{headers:{"content-type":"text/event-stream"}});
+ });
+ const path="/api/plugins/mcp",list={action:"list",url:endpoint};
+ assert.equal((await request(path,"POST",list)).status,401);
+ assert.equal((await request(path,"POST",list,session,"https://evil.example")).status,403);
+ for(const url of ["https://127.0.0.1/mcp","https://learn.microsoft.com/api/mcp?x=1","https://learn.microsoft.com.evil.example/api/mcp"]){
+  assert.equal((await request(path,"POST",{...list,url},session)).status,403);
+ }
+ assert.equal(actions.length,0);
+ const listed=await(await request(path,"POST",list,session)).json();assert.deepEqual(listed.tools.map(x=>x.name),["microsoft_docs_search"]);
+ const call={action:"call",url:endpoint,tool:"microsoft_docs_search",arguments:{query:"Python documentation"}};
+ assert.equal((await request(path,"POST",call,session)).status,403);
+ assert.equal((await request(path,"POST",{...call,approved:true,tool:"unapproved_delete"},session)).status,403);
+ const result=await(await request(path,"POST",{...call,approved:true},session)).json();assert.equal(result.content,"Actual fixture output");assert.equal(called,1);
+ assert.deepEqual(actions,["initialize","notifications/initialized","tools/list","DELETE","initialize","notifications/initialized","tools/list","tools/call","DELETE"]);
+});
+
+// External smoke test in Linux GitHub Actions only; no credentials or user data.
+test("live Microsoft Learn MCP discovers and calls documentation search",{
+ skip:!(process.env.GITHUB_ACTIONS==="true"&&process.platform==="linux")
+},async()=>{
+ const endpoint="https://learn.microsoft.com/api/mcp";
+ // Use a new user to avoid sharing rate limits with protocol fixtures.
+ const id="mcp_live_test",rawLive="b".repeat(64),h=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(rawLive))),x=>x.toString(16).padStart(2,"0")).join("");
+ db.prepare("INSERT INTO users VALUES(?,?,?,?)").run(id,"CI","test",0);
+ db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(h,id,Math.floor(Date.now()/1000)+600);
+ const c="__Host-qevora="+rawLive,path="/api/plugins/mcp";
+ const r=await request(path,"POST",{url:endpoint,action:"list"},c);
+ assert.equal(r.status,200);const data=await r.json();
+ assert.ok(data.tools.some(t=>t.name==="microsoft_docs_search"));
+ const call=await request(path,"POST",{url:endpoint,action:"call",tool:"microsoft_docs_search",arguments:{query:"Microsoft PowerShell Get-Help command documentation"},approved:true},c);
+ assert.equal(call.status,200);const result=await call.json();assert.ok(result.content.length>30);assert.match(result.content,/powershell|microsoft|Get-Help/i);
+ console.log("LIVE MCP: Microsoft Learn tools/list and tools/call returned text");
+});

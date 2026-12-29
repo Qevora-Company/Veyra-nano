@@ -121,3 +121,6 @@
 .mention-list{position:absolute;bottom:calc(100% + 8px);left:0;right:0;z-index:7;display:grid;gap:5px;padding:9px;max-height:220px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:15px;box-shadow:var(--shadow)}
 .mention-option{display:block;text-align:left;padding:10px 12px;border-radius:9px}.mention-option:hover{background:var(--panel2)}
 @media(max-width:650px){.chat-workspace{padding:20px 14px}.workspace-heading h1{flex-basis:100%}.workspace-heading button{font-size:12px}.chat-page .welcome .orb{width:52px;height:52px}.chat-page .welcome .orb img{width:36px;height:36px}}
+
+
+#mcp-review{width:min(94vw,620px);max-height:90dvh;overflow:auto;border-radius:22px}#mcp-review form{display:grid;gap:12px;margin-top:12px}#mcp-review label{display:grid;gap:6px;color:var(--muted)}#mcp-review :is(select,textarea){width:100%;min-width:0;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:10px;padding:10px}#mcp-review pre,.workspace-plugin pre{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
