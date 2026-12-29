@@ -5,6 +5,20 @@ export async function api(path,method="GET",data){
   if(!r.ok)throw new Error(value.error?.message||"Request failed");
   return value;
 }
+// POST that reads the reply as server-sent events.
+export async function stream(path,payload,onEvent,signal){
+ const r=await fetch(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...payload,stream:true}),signal});
+ if(!r.ok||!r.headers.get("content-type")?.includes("event-stream")){
+  const data=await r.json().catch(()=>({}));throw Error(data.error?.message||"Request failed");
+ }
+ const reader=r.body.getReader(),decoder=new TextDecoder();let buffer="";
+ for(;;){
+  const {done,value}=await reader.read();if(done)break;
+  buffer+=decoder.decode(value,{stream:true});
+  const events=buffer.split("\n\n");buffer=events.pop();
+  for(const event of events)if(event.startsWith("data: "))onEvent(JSON.parse(event.slice(6)));
+ }
+}
 export function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 export function setText(id,text){const node=$(id);if(node)node.textContent=text}
 export function statusLabel(node,available){if(!node)return;node.textContent=available?"Available":"Not connected";node.classList.toggle("online",available)}
@@ -48,7 +62,7 @@ export function identities(status){
  for(const [id,active] of Object.entries({google:status.google,github:status.githubOAuth,email:status.email})){
   $(id).hidden=!active;
   const requested=new URLSearchParams(location.search).get("next");
-  const destination=["/plugins","/skills","/projects","/plans"].includes(requested)||/^\/developers(?:\/(?:models|playground|downloads|keys|usage|plans|docs|status|account))?$/.test(requested||"")?requested:location.pathname;
+  const destination=["/plugins","/skills","/projects","/plans"].includes(requested)||/^\/developers(?:\/(?:models|playground|downloads|keys|usage|agents|credits|plans|docs|status|account))?$/.test(requested||"")?requested:location.pathname;
   $(id).href="/auth/"+id+"?next="+encodeURIComponent(destination);
  }
  if(new URLSearchParams(location.search).has("security")){

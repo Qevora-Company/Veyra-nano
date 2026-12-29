@@ -10,6 +10,18 @@ node platform/preview.mjs
 ```
 Open http://localhost:4173/chat and /developers. The local static preview has no authentication or cloud inference.
 
+## Redesign notes (December 2026)
+
+One stylesheet, `public/app.css`, serves chat, console, workspace and sign-in. Fonts are self-hosted (SIL OFL, see `public/fonts-license.txt`).
+
+**Before deploying, apply `schema.sql` again.** It adds `projects`, `chat_meta` and `library`; existing tables are unchanged. Without it, chat history still loads, but projects, pins, renaming and library sync return errors.
+
+- `POST /api/chat` and `/api/playground` accept `stream: true` and reply with server-sent events. The public `/v1` API stays non-streaming.
+- `POST /preview` renders a generated HTML snippet in a sandbox with no scripts.
+- `/api/health` times a database query. It does not call a model.
+- New pages: `/projects`, `/skills`, `/developers/agents`, `/developers/credits`.
+- Agents are saved model, instructions and skills. They do not run in the background.
+
 ## Cloudflare
 A Cloudflare Worker serves the compiled `platform/dist/worker.mjs` and API; bind D1 as `DB`, apply `platform/schema.sql`. Build output embeds static files for a single-module REST deployment. Use Cloudflare API / cf CLI; do not commit secrets.
 Personal-key registration uses a display name and generates a private reusable sign-in key shown once. Save it in a password manager. Personal keys cannot be recovered. D1 stores only hashes of credentials and sessions. Sessions last seven days. The console creates separate bearer keys.

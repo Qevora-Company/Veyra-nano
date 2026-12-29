@@ -57,7 +57,7 @@ if(dialog){
  function gesture(){if(dialog.open&&!spoken){if(waiting){serial++;synth?.cancel();waiting=false}greet()}}
  document.addEventListener("click",gesture,{capture:true,passive:true});
  document.addEventListener("keydown",gesture,{capture:true});
- const destination=pathname=>["/plugins","/skills","/projects","/plans"].includes(pathname)||/^\/developers(?:\/(?:models|playground|downloads|keys|usage|plans|docs|status|account))?$/.test(pathname||"")?pathname:"/chat";
+ const destination=pathname=>["/plugins","/skills","/projects","/plans"].includes(pathname)||/^\/developers(?:\/(?:models|playground|downloads|keys|usage|agents|credits|plans|docs|status|account))?$/.test(pathname||"")?pathname:"/chat";
  const next=destination(new URLSearchParams(location.search).get("next"));
  const access=$("access");
  const links=element("nav",null,"auth-mode-links");

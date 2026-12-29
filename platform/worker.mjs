@@ -27,7 +27,7 @@ const uncensoredReady=env=>{
 };
 const cloudModel=id=>id==="veyra-kestrel"?"@cf/qwen/qwen2.5-coder-32b-instruct":"@cf/qwen/qwen3.8-27b";
 const enabled=(env,model)=>isUncensored(model)?uncensoredReady(env):!originReady(env)?Boolean(env.AI):((model==="veyra-kestrel"&&env.KESTREL_ENABLED==="true")||(model==="veyra-kestrel-plus"&&env.PLUS_ENABLED==="true"));
-const DEV_PAGES={"/developers":"overview","/developers/models":"models","/developers/playground":"playground","/developers/downloads":"nano","/developers/keys":"keys","/developers/usage":"usage","/developers/plans":"plans","/developers/docs":"api","/developers/status":"service","/developers/account":"account"};
+const DEV_PAGES={"/developers":"overview","/developers/models":"models","/developers/playground":"playground","/developers/downloads":"nano","/developers/keys":"keys","/developers/usage":"usage","/developers/agents":"agents","/developers/credits":"credits","/developers/plans":"plans","/developers/docs":"api","/developers/status":"service","/developers/account":"account"};
 const safeReturn=s=>["/chat","/plugins","/skills","/projects","/plans"].includes(s)||Object.hasOwn(DEV_PAGES,s)?s:"/chat";
 function developerPage(html,path){
  const id=DEV_PAGES[path];
@@ -36,8 +36,8 @@ function developerPage(html,path){
  const sections=match[1].match(/<section\b[^>]*>[\s\S]*?<\/section>/g)||[];
  const selected=sections.find(x=>new RegExp('^<section[^>]*\\bid="'+id+'"').test(x));
  if(!selected)throw Error("Console page missing");
- const title={overview:"Overview",models:"Models",playground:"Playground",nano:"Downloads",keys:"API keys",usage:"Usage",plans:"Plans",api:"Documentation",service:"Status",account:"Account"}[id];
- return html.replace(match[1],selected).replace("<title>Qevora — Developer platform</title>","<title>"+title+" · Qevora Console</title>").replace('href="'+path+'">'+({overview:"Overview",models:"Models",playground:"Playground",nano:"Downloads",keys:"API keys",usage:"Usage",plans:"Plans & limits",api:"Documentation",service:"Service status",account:"Account"}[id])+"</a>",'href="'+path+'" aria-current="page" class="selected">'+({overview:"Overview",models:"Models",playground:"Playground",nano:"Downloads",keys:"API keys",usage:"Usage",plans:"Plans & limits",api:"Documentation",service:"Service status",account:"Account"}[id])+"</a>");
+ const title={overview:"Overview",models:"Models",playground:"Playground",nano:"Downloads",keys:"API keys",usage:"Usage",agents:"Agents",credits:"Credits and billing",plans:"Plans",api:"Documentation",service:"Status",account:"Account"}[id];
+ return html.replace(match[1],selected).replace("<title>Qevora — Developer platform</title>","<title>"+title+" · Qevora Console</title>").replace('href="'+path+'">'+({overview:"Overview",models:"Models",playground:"Playground",nano:"Downloads",keys:"API keys",usage:"Usage",agents:"Agents",credits:"Credits & billing",plans:"Plans & limits",api:"Documentation",service:"Service status",account:"Account"}[id])+"</a>",'href="'+path+'" aria-current="page" class="selected">'+({overview:"Overview",models:"Models",playground:"Playground",nano:"Downloads",keys:"API keys",usage:"Usage",agents:"Agents",credits:"Credits & billing",plans:"Plans & limits",api:"Documentation",service:"Service status",account:"Account"}[id])+"</a>");
 }
 const publicModels=env=>MODELS.map(m=>({...m,provider:isUncensored(m.id)?(uncensoredReady(env)?"Qevora dedicated origin":null):originReady(env)?"Qevora origin":env.AI?"Cloudflare Workers AI":null,available:enabled(env,m.id),
   capabilities:{streaming:!isUncensored(m.id)&&!originReady(env),thinking:m.id!=="veyra-kestrel",maxOutputTokens:8192,contextCharacters:isUncensored(m.id)||originReady(env)?64000:12000}}));
@@ -732,7 +732,11 @@ async function handler(req,env,ctx){
      const shared=await first(env,"SELECT count FROM quotas WHERE user_id=? AND bucket=?","cloud-budget","w86400-"+day);
      return json({...await plan(env,user.id),...await usageWindows(env,user.id),used:used?.count||0,remaining:originReady(env)?null:Math.max(0,50-(shared?.count||0))});
     }
-    if(p==="/api/playground"&&m==="POST"){const result=await complete(env,user.id,await body(req));return result.response||json(result.result)}
+    if(p==="/api/playground"&&m==="POST"){
+      const data=await body(req);
+      if(data.stream===true){const {stream,...request}=data;return streamChat(env,ctx,user.id,request,async()=>null,null)}
+      const result=await complete(env,user.id,data);return result.response||json(result.result);
+    }
     if(p==="/api/logout"&&m==="POST"){await run(env,"DELETE FROM sessions WHERE hash=?",await hash(getCookie(req,"__Host-qevora")));return json({ok:true},200,{"set-cookie":cookie("__Host-qevora","",0)})}
     if(p==="/api/chats"&&m==="GET")return json({chats:await chatList(env,user.id)});
     if(p==="/api/library"&&["GET","PUT"].includes(m))return library(req,env,user.id);

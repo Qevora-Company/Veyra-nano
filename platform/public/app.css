@@ -100,7 +100,8 @@ progress::-moz-progress-bar{background:var(--red)}
 .chat-main{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:58px;padding:8px 18px}
 .top-left,.top-actions{display:flex;align-items:center;gap:8px}
-.chat-label{font:600 15px var(--display)}
+.chat-label{font:600 15px var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:38vw}
+.top-left{min-width:0}#context-chip{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
 .mobile-menu{display:none}
 
 /* Conversation */
@@ -129,9 +130,9 @@ progress::-moz-progress-bar{background:var(--red)}
 .bubble blockquote{margin:.8em 0;padding:0 0 0 14px;border-left:3px solid var(--line2);color:var(--muted)}
 .bubble :not(pre)>code{background:var(--code);border:1px solid var(--line);border-radius:6px;padding:1px 5px;font-size:.87em}
 .table-wrap{overflow-x:auto;margin:.9em 0;border:1px solid var(--line);border-radius:var(--r)}
-.bubble table{border-collapse:collapse;width:100%;font-size:14px}
-.bubble th,.bubble td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line)}
-.bubble th{background:var(--panel2);font-weight:600}.bubble tr:last-child td{border-bottom:0}
+.bubble table,.response-output table{border-collapse:collapse;width:100%;font-size:14px}
+.bubble th,.bubble td,.response-output th,.response-output td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line)}
+.bubble th,.response-output th{background:var(--panel2);font-weight:600}.bubble tr:last-child td{border-bottom:0}
 .bubble-tools{display:flex;flex-wrap:wrap;gap:2px;margin:8px 0 0 -10px}
 .snippet{border:1px solid var(--line);border-radius:var(--r2);background:var(--code);margin:1em 0;overflow:hidden}
 .snippet>div:first-child{display:flex;align-items:center;flex-wrap:wrap;gap:2px;padding:4px 6px 4px 14px;border-bottom:1px solid var(--line)}
@@ -432,3 +433,13 @@ h2.history-label{font-family:var(--sans);letter-spacing:0;margin:0}
 .voice-overlay .primary{background:#f2efe9;color:#141015}
 @keyframes swell{50%{transform:scale(1.09);box-shadow:0 0 130px #ff5a7488,inset -10px -14px 34px #00000070}}
 @media(pointer:coarse){.history-more{opacity:1;width:44px;min-height:44px}.history-open{min-height:44px}.chips button{min-width:44px;min-height:36px}}
+
+/* Console additions */
+fieldset{border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;margin:0}
+legend{font-size:13px;font-weight:500;padding:0 4px}
+#agent-form{display:flex;flex-direction:column;flex-wrap:nowrap;gap:12px}
+#agent-form label{display:flex;flex-direction:column;gap:6px}
+#agent-form #agent-skills label{flex-direction:row;align-items:center;min-height:32px}
+#agent-form input[type=checkbox]{min-height:0;width:18px;height:18px;accent-color:var(--red)}
+#credit-windows{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));margin-bottom:14px}
+.service-health{display:flex;align-items:center;justify-content:space-between;gap:12px}

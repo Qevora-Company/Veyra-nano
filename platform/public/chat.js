@@ -3,7 +3,7 @@ import {voice,bestVoice} from "/voice.js";
 import {nano} from "/nano.js";
 import {save,format} from "/markdown.js";
 import {find} from "/library.js";
-import {initProfile,meters,identities,$,api,el,setText,copy} from "/shared.js";
+import {initProfile,meters,identities,$,api,el,setText,copy,stream} from "/shared.js";
 let user=null,status={auth:false,models:[]},chatId=null,busy=false,resolving=false,controller=null;
 let chats=[],projects=[],project=null,agent=null,attachments=[];
 const params=new URLSearchParams(location.search);
@@ -118,19 +118,6 @@ function setBusy(on){
  busy=on;$("pick").disabled=on;model.disabled=on;$("send").hidden=on;$("stop").hidden=!on;
 }
 $("stop").onclick=()=>controller?.abort();
-async function deliver(payload,onEvent,signal){
- const r=await fetch("/api/chat",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...payload,stream:true}),signal});
- if(!r.ok||!r.headers.get("content-type")?.includes("event-stream")){
-  const data=await r.json().catch(()=>({}));throw Error(data.error?.message||"Request failed");
- }
- const reader=r.body.getReader(),decoder=new TextDecoder();let buffer="";
- for(;;){
-  const {done,value}=await reader.read();if(done)break;
-  buffer+=decoder.decode(value,{stream:true});
-  const events=buffer.split("\n\n");buffer=events.pop();
-  for(const event of events)if(event.startsWith("data: "))onEvent(JSON.parse(event.slice(6)));
- }
-}
 async function cloud(message,shown,used){
  setBusy(true);warn("");
  const pending=showMessage("user",shown),waiting=showMessage("assistant",""),bubble=waiting.querySelector(".bubble"),body=waiting.querySelector(".answer");
@@ -145,7 +132,7 @@ async function cloud(message,shown,used){
  const steps=()=>[...used,"Sent to "+label+(mode==="thinking"?" in thinking mode":""),first?"First words after "+first:null,finished?.usage?.total_tokens?finished.usage.total_tokens.toLocaleString()+" tokens":null].filter(Boolean);
  let failure=null;
  try{
-  await deliver({chat_id:chatId,project_id:chatId?undefined:project?.id,instructions:agent?.instructions,model:model.value,message,mode},event=>{
+  await stream("/api/chat",{chat_id:chatId,project_id:chatId?undefined:project?.id,instructions:agent?.instructions,model:model.value,message,mode},event=>{
    if(event.chat_id&&!event.done)chatId=event.chat_id;
    if(event.delta){first??=seconds();answer+=event.delta;body.classList.add("streaming");frame||=requestAnimationFrame(paint)}
    if(event.error)failure=event.error;
