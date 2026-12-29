@@ -52,3 +52,28 @@ Workers AI previews are not substituted for this checkpoint. This change
 does not provision an inference host or change any existing credentials.
 The /plugins page is intentionally empty; account connections remain in settings
 and the public information utilities remain at /tools.
+
+### Chat and developer navigation
+
+Chat owns /plugins and /plans. Plugin records are per-account (or guest)
+browser-local settings, not shared between devices. Create a skill or a
+public API plugin mapped to one of the seven fixed-host lookups; type @handle
+to use it in a cloud conversation. The selected skill or retrieved reference
+is included visibly in the message. Create with Veyra drafts a supported
+JSON configuration for the user to review and approve. Custom HTTPS MCP
+configurations are stored but do not execute; arbitrary remote MCP access
+needs a separate authenticated, allowlisted gateway and tool consent flow.
+
+Developer URLs are /developers, /developers/models, /developers/playground,
+/developers/downloads, /developers/keys, /developers/usage, /developers/plans,
+/developers/docs, /developers/status and /developers/account. Each response
+contains only the selected main page, sharing the common navigation and
+account dialogs. Usage comes from D1 and exports actual successful-call rows.
+The playground uses the authenticated inference endpoint and supports the
+existing mode and token limits. Status means configuration, not a live probe.
+
+The full-screen sign-in screen chooses an installed English speech voice
+automatically and attempts to speak on opening. Browser autoplay rules may
+require a normal click or key press first, or no usable voice may be available.
+No separate play or voice-selection control is shown. Existing OAuth callbacks
+are unchanged; return paths are explicitly allowlisted.

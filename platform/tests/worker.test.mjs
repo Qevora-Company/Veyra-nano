@@ -206,7 +206,8 @@ test("dictionary fails over without following arbitrary redirects",async t=>{
 test("plugin route is a page, not a chat dialog",async()=>{
  const chat=await(await request("/chat")).text();
  assert.doesNotMatch(chat,/id="tool-dialog"/);
- assert.match(await(await request("/plugins")).text(),/id="cards"/);
+ assert.match(await(await request("/plugins")).text(),/class="chat-page"/);
+ assert.match(await(await request("/plans")).text(),/class="chat-page"/);
 });
 test("dedicated Kestrel uses only explicitly configured HTTPS origin",async t=>{
  const model="veyra-kestrel-uncensored",data={model,messages:[{role:"user",content:"Hello"}],mode:"thinking"};
@@ -229,4 +230,25 @@ test("dedicated Kestrel uses only explicitly configured HTTPS origin",async t=>{
  assert.equal(r.status,200);assert.equal((await r.json()).message.content,"Hello there.");
  wrong=true;
  assert.equal((await request("/api/chat","POST",{model,message:"Hello",mode:"thinking"},cookie)).status,502);
+});
+
+test("developer console URLs return different actual page sections",async()=>{
+ const pages={overview:"/developers",models:"/developers/models",playground:"/developers/playground",nano:"/developers/downloads",keys:"/developers/keys",usage:"/developers/usage",plans:"/developers/plans",api:"/developers/docs",service:"/developers/status",account:"/developers/account"};
+ for(const [id,path] of Object.entries(pages)){
+  const r=await request(path);assert.equal(r.status,200,path);
+  const html=await r.text(),main=html.match(/<main[^>]+id="console-content">([\s\S]+?)<\/main>/)[1];
+  assert.match(main,new RegExp('<section[^>]*id="'+id+'"'));
+  for(const other of Object.keys(pages).filter(x=>x!==id))assert.doesNotMatch(main,new RegExp('<section[^>]*id="'+other+'"'));
+  assert.match(html,/aria-current="page"/);
+ }
+ assert.equal((await request("/developers/unknown")).status,404);
+});
+test("Google redirect preserves allowlisted console and chat plan destination; rejects external redirect",async()=>{
+ const configured={...env,GOOGLE_CLIENT_ID:"mock-client-id",GOOGLE_CLIENT_SECRET:"mock-client-secret"};
+ for(const [next,expected] of [["/developers/usage","/developers/usage"],["/plans","/plans"],["https://evil.example","/chat"]]){
+   const r=await worker.fetch(new Request("https://q.example/auth/google?next="+encodeURIComponent(next)),configured);
+   assert.equal(r.status,303);
+   const u=new URL(r.headers.get("location"));assert.equal(u.origin,"https://accounts.google.com");assert.equal(u.searchParams.get("redirect_uri"),"https://q.example/auth/google/callback");
+   assert.equal(u.searchParams.get("scope"),"openid email profile");assert.equal(db.prepare("SELECT redirect_to FROM oauth_states WHERE redirect_to=?").get(expected).redirect_to,expected);
+ }
 });

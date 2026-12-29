@@ -6,24 +6,29 @@ with sync_playwright() as p:
  for w,h in [(1360,860),(390,844)]:
   t=b.new_page(viewport={'width':w,'height':h})
   errors=[];t.on("pageerror",lambda e:errors.append(str(e)))
-  for path in ['home','tools','plugins','models','docs','status','credits','chat','developers','login','register']:
+  for path in ['home','tools','plugins','plans','models','docs','status','credits','chat','developers','developers/models','developers/playground','developers/downloads','developers/keys','developers/usage','developers/plans','developers/docs','developers/status','developers/account','login','register']:
    r=t.goto('http://127.0.0.1:4173/'+path);t.wait_for_timeout(250);assert r.status==200
    print(w,path,r.status,t.evaluate('document.documentElement.scrollWidth-innerWidth'),t.locator('body').inner_text()[:28].replace('\n',' '))
-   if path in ('login','models','home','tools','plugins','chat','developers'):
-    t.wait_for_timeout(530);t.screenshot(path=str(root/f'{path}-{w}.png'))
+   if path in ('login','register','models','home','tools','plugins','plans','chat','developers','developers/models','developers/keys','developers/usage','developers/playground'):
+    t.wait_for_timeout(530);t.screenshot(path=str(root/f'{path.replace(chr(47), chr(45))}-{w}.png'))
    if path=='plugins':
     assert t.get_by_text('No plugins yet',exact=True).is_visible()
-    assert t.locator('#cards article').count()==0
+    assert t.locator('#plugin-list article').count()==0
+    t.get_by_role('button',name='Add plugin',exact=True).click();t.locator('#add-plugin input').first.fill('Review code');t.locator('#add-plugin textarea').fill('Review code for clarity.');t.locator('#add-plugin').get_by_role('button',name='Add plugin').click();assert t.get_by_text('@review-code · Skill',exact=True).is_visible();t.get_by_role('button',name='Use in chat').click();t.wait_for_url('**/chat?model=veyra-kestrel');assert t.locator('#prompt').input_value()=='@review-code ';t.locator('#prompt').fill('@rev');assert t.locator('#mention-list').get_by_text('Review code · @review-code').is_visible();t.goto('http://127.0.0.1:4173/plugins');t.once('dialog',lambda d:d.accept());t.get_by_role('button',name='Remove',exact=True).click();assert t.get_by_text('No plugins yet',exact=True).is_visible()
    if path=='chat':
     t.keyboard.press('Control+j');assert t.locator('#commands').is_visible();t.keyboard.press('Escape')
     t.locator('#prompt').fill('count words: small useful test');t.locator('#prompt').press('Enter');t.locator('.message.user .tiny').click(timeout=2000);assert 'small useful' in t.locator('#prompt').input_value()
     if w>700:
      t.locator('#plugins').click();t.wait_for_url('**/plugins');assert t.get_by_text('No plugins yet',exact=True).is_visible()
    if path in ('login','register'):
-    assert t.locator('#access-field').is_visible()
+    assert t.locator('.auth-pane').is_visible()
+    assert t.locator('.voice-scene select,.voice-scene button').count()==0
+    if w<700:
+     scene=t.locator('.voice-scene').bounding_box();form=t.locator('.auth-pane').bounding_box();assert scene['y']+scene['height']<=form['y']+1,(scene,form)
     box=t.locator('.welcome-sphere').bounding_box()
     assert .85 < box["height"]/box["width"] < 1.15
-   if path=="developers":assert t.get_by_text("Kestrel Uncensored",exact=True).is_visible()
+   if path=="developers/models":assert t.get_by_text("Kestrel Uncensored",exact=True).is_visible()
+   if path.startswith('developers'):assert t.locator('#console-content >section').count()==1
    if path=="tools":assert t.locator("article form").count()==7
   assert not errors,errors
   t.close()

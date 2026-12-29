@@ -6,8 +6,8 @@ export async function api(path,method="GET",data){
   return value;
 }
 export function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
-export function setText(id,text){$(id).textContent=text}
-export function statusLabel(node,available){node.textContent=available?"Available":"Not connected";node.classList.toggle("online",available)}
+export function setText(id,text){const node=$(id);if(node)node.textContent=text}
+export function statusLabel(node,available){if(!node)return;node.textContent=available?"Available":"Not connected";node.classList.toggle("online",available)}
 export async function copy(text,button){try{await navigator.clipboard.writeText(text);const label=button.textContent;button.textContent="Copied";setTimeout(()=>button.textContent=label,1300)}catch{button.textContent="Copy unavailable"}}
 $("theme").onclick=()=>{
  const root=document.documentElement;
@@ -16,7 +16,7 @@ $("theme").onclick=()=>{
 };
 const dialog=$("dev-auth")||$("auth-dialog");
 let creating=true;
-function switchTab(create){
+function switchTab(create,focus=true){
  creating=create;
  $("create-tab").setAttribute("aria-pressed",String(create));
  $("login-tab").setAttribute("aria-pressed",String(!create));
@@ -24,9 +24,10 @@ function switchTab(create){
  f.autocomplete=create?"nickname":"current-password";f.placeholder=create?"Your name":"veyra_…";
  setText("access-label",create?"Display name":"Personal sign-in key");
  setText("access-submit",create?"Create account":"Sign in");
- $("account-hint").hidden=!create;setText("account-error","");f.focus()
+ $("account-hint").hidden=!create;setText("account-error","");if(focus)f.focus()
 }
 $("create-tab").onclick=()=>switchTab(true);
+export function chooseAccess(create){switchTab(create,false)}
 $("login-tab").onclick=()=>switchTab(false);
 $("close-account").onclick=()=>dialog.close();
 $("access-form").onsubmit=async e=>{
@@ -46,7 +47,9 @@ $("access-form").onsubmit=async e=>{
 export function identities(status){
  for(const [id,active] of Object.entries({google:status.google,github:status.githubOAuth,email:status.email})){
   $(id).hidden=!active;
-  $(id).href+="?next="+encodeURIComponent(location.pathname);
+  const requested=new URLSearchParams(location.search).get("next");
+  const destination=["/plugins","/plans"].includes(requested)||/^\/developers(?:\/(?:models|playground|downloads|keys|usage|plans|docs|status|account))?$/.test(requested||"")?requested:location.pathname;
+  $(id).href="/auth/"+id+"?next="+encodeURIComponent(destination);
  }
  if(new URLSearchParams(location.search).has("security")){
   window.history.replaceState(null,"",location.pathname);
@@ -99,7 +102,7 @@ function pane(id){
   b.setAttribute("aria-pressed",String(b.dataset.view===id));
  }
 }
-function settings(id){
+export function settings(id){
  if(!profileSession){dialog.showModal();return}
  pane(id);$("settings").showModal();meters().catch(e=>setText("profile-message",e.message))
 }

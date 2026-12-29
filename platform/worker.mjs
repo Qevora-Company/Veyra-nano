@@ -27,7 +27,18 @@ const uncensoredReady=env=>{
 };
 const cloudModel=id=>id==="veyra-kestrel"?"@cf/qwen/qwen2.5-coder-32b-instruct":"@cf/qwen/qwen3.8-27b";
 const enabled=(env,model)=>isUncensored(model)?uncensoredReady(env):!originReady(env)?Boolean(env.AI):((model==="veyra-kestrel"&&env.KESTREL_ENABLED==="true")||(model==="veyra-kestrel-plus"&&env.PLUS_ENABLED==="true"));
-const safeReturn=s=>s==="/developers"||s==="/chat"?s:"/chat";
+const DEV_PAGES={"/developers":"overview","/developers/models":"models","/developers/playground":"playground","/developers/downloads":"nano","/developers/keys":"keys","/developers/usage":"usage","/developers/plans":"plans","/developers/docs":"api","/developers/status":"service","/developers/account":"account"};
+const safeReturn=s=>["/chat","/plugins","/plans"].includes(s)||Object.hasOwn(DEV_PAGES,s)?s:"/chat";
+function developerPage(html,path){
+ const id=DEV_PAGES[path];
+ const match=html.match(/<main class="dev-content" id="console-content">([\s\S]*?)<\/main>/);
+ if(!match)return html;
+ const sections=match[1].match(/<section\b[^>]*>[\s\S]*?<\/section>/g)||[];
+ const selected=sections.find(x=>new RegExp('^<section[^>]*\\bid="'+id+'"').test(x));
+ if(!selected)throw Error("Console page missing");
+ const title={overview:"Overview",models:"Models",playground:"Playground",nano:"Downloads",keys:"API keys",usage:"Usage",plans:"Plans",api:"Documentation",service:"Status",account:"Account"}[id];
+ return html.replace(match[1],selected).replace("<title>Qevora — Developer platform</title>","<title>"+title+" · Qevora Console</title>").replace('href="'+path+'">'+({overview:"Overview",models:"Models",playground:"Playground",nano:"Downloads",keys:"API keys",usage:"Usage",plans:"Plans & limits",api:"Documentation",service:"Service status",account:"Account"}[id])+"</a>",'href="'+path+'" aria-current="page" class="selected">'+({overview:"Overview",models:"Models",playground:"Playground",nano:"Downloads",keys:"API keys",usage:"Usage",plans:"Plans & limits",api:"Documentation",service:"Service status",account:"Account"}[id])+"</a>");
+}
 const publicModels=env=>MODELS.map(m=>({...m,provider:isUncensored(m.id)?(uncensoredReady(env)?"Qevora dedicated origin":null):originReady(env)?"Qevora origin":env.AI?"Cloudflare Workers AI":null,available:enabled(env,m.id)}));
 async function body(req){
   if(!(req.headers.get("content-type")||"").includes("application/json"))throw new Error("Expected JSON body");
@@ -519,8 +530,10 @@ async function handler(req,env){
     return err("Not found",404);
   }
   if(m!=="GET"&&m!=="HEAD")return err("Method not allowed",405);
-  const path=["/home","/tools","/plugins","/models","/docs","/status","/credits"].includes(p)?"/hub.html":["/login","/register"].includes(p)?"/chat.html":p==="/"||p==="/chat"?"/chat.html":p==="/developers"?"/developers.html":p;
+  const path=["/home","/tools","/models","/docs","/status","/credits"].includes(p)?"/hub.html":["/login","/register","/plugins","/plans"].includes(p)?"/chat.html":p==="/"||p==="/chat"?"/chat.html":Object.hasOwn(DEV_PAGES,p)?"/developers.html":p;
   const asset=typeof ASSETS!=="undefined"?ASSETS[path.replace(/^\/static\/[a-f0-9]{12}\/([\w-]+\.(?:js|css))$/,"/$1")]:null;if(!asset)return err("Not found",404);
-  return new Response(m==="HEAD"?null:Uint8Array.from(atob(asset.data),c=>c.charCodeAt(0)),{headers:{...C,...(path==="/Veyra-Nano-Local.html"?{"content-disposition":"attachment; filename=Veyra-Nano-Local.html"}:{}),"content-type":asset.type,"cache-control":path.endsWith(".html")?"no-cache":"public, max-age=3600"}});
+  const bytes=Uint8Array.from(atob(asset.data),c=>c.charCodeAt(0));
+  const content=Object.hasOwn(DEV_PAGES,p)?developerPage(new TextDecoder().decode(bytes),p):bytes;
+  return new Response(m==="HEAD"?null:content,{headers:{...C,...(path==="/Veyra-Nano-Local.html"?{"content-disposition":"attachment; filename=Veyra-Nano-Local.html"}:{}),"content-type":asset.type,"cache-control":path.endsWith(".html")?"no-cache":"public, max-age=3600"}});
 }
 export default {async fetch(req,env){try{return await handler(req,env)}catch(e){if(e instanceof SyntaxError||e.message==="Expected JSON body"||e.message==="Request too large")return err("Invalid request",400);console.error("Qevora request failed",e?.name);return err("Service unavailable",503)}}};

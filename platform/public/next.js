@@ -2,12 +2,12 @@ const $=id=>document.getElementById(id),path=location.pathname;
 function element(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}
 function link(text,url){const n=element("a",text);n.href=url;return n}
 function action(label,fn){const b=element("button",label,"launch");b.type="button";b.onclick=fn;return b}
-const routes={home:"Home",chat:"Chat",models:"Models",tools:"Tools",plugins:"Plugins",developers:"Console",docs:"Docs",credits:"Credits",status:"Status"};
+const routes={home:"Home",chat:"Chat",models:"Models",tools:"Tools",plugins:"Plugins",plans:"Plans",developers:"Console",docs:"Docs",credits:"Credits",status:"Status"};
 const commands=element("dialog");commands.id="commands";document.body.append(commands);
 commands.append(action("Close ×",()=>commands.close()),element("h2","Go to"));
 for(const [url,label] of Object.entries(routes)){
  const a=link(label,"/"+url);if(path==="/"+url)a.setAttribute("aria-current","page");
- $("links")?.append(a);commands.append(a.cloneNode(true))
+ if(document.body.classList.contains("hub"))$("links")?.append(a);commands.append(a.cloneNode(true))
 }
 const root=document.documentElement;
 function setting(name,options){
@@ -34,26 +34,56 @@ if($("prompt")){
 const dialog=$("auth-dialog")||$("dev-auth");
 if(dialog){
  const form=element("section",null,"auth-pane");form.append(...dialog.childNodes);
- const scene=element("section",null,"voice-scene"),orb=element("div",null,"welcome-sphere"),line=element("h2","Hello there. How are you?"),voice=element("select"),say=action("Play welcome",play);
- voice.setAttribute("aria-label","Welcome voice");
- scene.append(orb,line,voice,say);dialog.append(scene,form);
- const phrases=["Hello there. How are you? Ready to try me? I’m Veyra.","Welcome to Qevora. What would you like to build today?","Let’s get started. You can talk to me or type your question."];
- let idx=0;
- function voices(){const old=voice.value;voice.replaceChildren(new Option("Default voice",""));for(const v of speechSynthesis.getVoices().filter(v=>v.lang.startsWith("en")))voice.add(new Option(v.name,v.voiceURI));voice.value=old}
- function stop(){scene.classList.remove("speaking");say.textContent="Play welcome"}
- function play(){
-  if(scene.classList.contains("speaking")){speechSynthesis.cancel();stop();return}
-  const text=phrases[idx++%phrases.length];line.textContent=text;const u=new SpeechSynthesisUtterance(text);u.lang="en-US";u.voice=speechSynthesis.getVoices().find(v=>v.voiceURI===voice.value)||null;
-  u.onstart=()=>{scene.classList.add("speaking");say.textContent="Stop voice"};u.onend=stop;u.onerror=()=>{stop();say.textContent="Voice unavailable · Retry"};speechSynthesis.speak(u)
+ const scene=element("section",null,"voice-scene"),orb=element("div",null,"welcome-sphere"),line=element("h2","Hello there. Ready to try Veyra?");
+ const art=element("div",null,"welcome-art");art.append(orb);
+ const words=element("div",null,"welcome-words");words.append(line,element("p","Your space to think, create and build."));
+ scene.append(art,words);dialog.append(scene,form);
+ const phrase="Hello there. How are you? Ready to try me? I'm Veyra.";
+ const synth=window.speechSynthesis;
+ let attempted=false,spoken=false,waiting=false,serial=0;
+ function bestVoice(){
+  if(!synth)return null;
+  const english=synth.getVoices().filter(v=>/^en(?:[-_]|$)/i.test(v.lang));
+  const score=v=>(/natural|neural|enhanced|premium/i.test(v.name)?12:0)+(/google|samantha|jenny|aria|ava|sonia/i.test(v.name)?5:0)+(v.lang==="en-US"?3:0)+(v.localService?2:0)+(v.default?1:0);
+  return english.sort((a,b)=>score(b)-score(a))[0]||null;
  }
- if("speechSynthesis"in window&&"SpeechSynthesisUtterance"in window){voices();speechSynthesis.addEventListener("voiceschanged",voices);dialog.addEventListener("close",()=>{speechSynthesis.cancel();stop()})}
- else {voice.hidden=true;say.textContent="Voice unavailable";say.disabled=true}
- const voiceHelp=element("p","Choose an installed English voice and press play.");scene.append(voiceHelp);
+ function greet(){
+  if(!dialog.open||spoken||waiting||!synth||!("SpeechSynthesisUtterance"in window))return;
+  attempted=true;waiting=true;const session=++serial,u=new SpeechSynthesisUtterance(phrase);u.lang="en-US";const v=bestVoice();if(v){u.voice=v;u.lang=v.lang}u.rate=.96;u.pitch=1.02;u.volume=.85;
+  u.onstart=()=>{if(session!==serial)return;spoken=true;scene.classList.add("speaking")};
+  function done(){if(session!==serial)return;waiting=false;scene.classList.remove("speaking")}
+  u.onend=done;u.onerror=done;
+  try{synth.speak(u)}catch{done()}
+  setTimeout(()=>{if(session===serial&&waiting&&!spoken){waiting=false;serial++;synth.cancel()}},2300);
+ }
+ function opened(){
+  attempted=false;spoken=false;waiting=false;
+  if(!synth)return;
+  if(synth.getVoices().length)greet();else setTimeout(()=>{if(!attempted)greet()},300);
+ }
+ new MutationObserver(()=>{if(dialog.open)opened();else{serial++;synth?.cancel();waiting=false;scene.classList.remove("speaking")}}).observe(dialog,{attributes:true,attributeFilter:["open"]});
+ synth?.addEventListener("voiceschanged",()=>{if(dialog.open&&!attempted)greet()});
+ // Chrome/iOS can reject autoplay without activation. Use the first ordinary gesture,
+ // never a separate voice control, and only while this sign-in screen is open.
+ function gesture(){if(dialog.open&&!spoken){if(waiting){serial++;synth?.cancel();waiting=false}greet()}}
+ document.addEventListener("click",gesture,{capture:true,passive:true});
+ document.addEventListener("keydown",gesture,{capture:true});
+ const destination=pathname=>["/plugins","/plans"].includes(pathname)||/^\/developers(?:\/(?:models|playground|downloads|keys|usage|plans|docs|status|account))?$/.test(pathname||"")?pathname:"/chat";
+ const next=destination(new URLSearchParams(location.search).get("next"));
+ const access=$("access");
+ const links=element("nav",null,"auth-mode-links");
+ const query=next==="/chat"?"":"?next="+encodeURIComponent(next);
+ links.append(link("Sign in","/login"+query),link("Create account","/register"+query));
+ if(path==="/register"){links.lastElementChild.setAttribute("aria-current","page");access.querySelector(".hello").textContent="Create your Veyra account"}
+ else links.firstElementChild.setAttribute("aria-current","page");
+ access.prepend(links);
+ const identity=$("identity");identity.prepend($("google"));
  if(["/login","/register"].includes(path)){
-  dialog.showModal();$("access-form").closest("details").open=true;$(path==="/login"?"login-tab":"create-tab").click();
-  dialog.addEventListener("close",()=>location.replace("/chat"));
-  fetch("/api/me").then(r=>r.json()).then(x=>{if(x.user)location.replace("/chat")}).catch(()=>{})
- }
+  const {chooseAccess}=await import("/shared.js");chooseAccess(path==="/register");
+  dialog.showModal();
+  dialog.addEventListener("close",()=>location.replace(next));
+  fetch("/api/me").then(r=>r.json()).then(x=>{if(x.user)location.replace(next)}).catch(()=>{})
+ }else if(dialog.open)opened();
 }
 async function request(url,body){
  const r=await fetch(url,body?{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}:{});
@@ -98,7 +128,7 @@ async function hub(){
   for(const [label,max,used,end] of [["5 hours",p.short,p.shortUsed,p.shortEnd],["Today",p.day,p.used,(Math.floor(Date.now()/86400000)+1)*86400],["This week",p.weekly,p.weekUsed,p.weekEnd]]){
    const c=card(label,Math.max(0,max-used)+" of "+max+" requests left"),meter=element("progress");meter.max=max;meter.value=Math.max(0,max-used);c.append(meter,element("p",end?"Resets "+new Date(end*1000).toLocaleString():"Starts on first use"))
   }
-  card(p.tier+" plan","Requests count toward each window. Failed attempts can count too."+(p.remaining===null?"":" Shared preview remaining today: "+p.remaining),"Manage plan","/developers#plans")
+  card(p.tier+" plan","Requests count toward each window. Failed attempts can count too."+(p.remaining===null?"":" Shared preview remaining today: "+p.remaining),"Manage plan","/developers/plans")
  }
  if(key==="tools"){
   const entries={wikipedia:["Wikipedia","Black holes"],weather:["Weather","Alexandria"],stack:["Stack Overflow","Python list sorting"],python:["PyPI","requests"],npm:["npm","react"],dictionary:["Dictionary","serendipity"],news:["Hacker News","Rust"]};
