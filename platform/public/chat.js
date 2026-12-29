@@ -51,10 +51,15 @@ $("calc-use").onclick=()=>{prompt.value+=(prompt.value?"\n":"")+lastCalc;close("
 function showMessage(role,content){$("welcome").hidden=true;const item=el("div",undefined,"message "+role);if(role==="assistant"){const img=el("img",undefined,"message-logo");img.src="/logo.png";img.alt="Veyra";item.append(img)}
  item.dataset.md="## "+(role==="assistant"?"Veyra":"You")+"\n\n"+content;
  const bubble=el("div",content,"bubble");if(role==="assistant"){format(bubble,content);const tools=el("div",undefined,"bubble-tools"),c=el("button","Copy","tiny"),s=el("button","Read aloud","tiny");c.onclick=()=>copy(content,c);s.onclick=()=>{if(call.active)call.stop();if(!("speechSynthesis"in window)){warn("Voice playback not supported.");return}speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(content);u.lang=$("language").value;speechSynthesis.speak(u)};const d=el("button","Save .txt","tiny");d.onclick=()=>save("veyra.txt",content);const mail=el("button","Gmail draft","tiny");mail.onclick=()=>{$("browse").click();document.querySelector('[data-tool="gmail-form"]').click();$("mail-body").value=content;};tools.append(c,s,d,mail);bubble.append(tools)}
+ if(role==="user"){
+  const edit=el("button","Edit & resend","tiny");edit.onclick=()=>{if(busy)return;prompt.value=content;prompt.focus();prompt.select();warn("Edit the message and press Send to append a new turn.")};bubble.append(edit)
+ }
  item.append(bubble);$("messages").append(item);$("chat-scroll").scrollTop=$("chat-scroll").scrollHeight;return item}
 async function history(){if(!user)return;const {chats}=await api("/api/chats");$("history").replaceChildren();if(!chats.length)$("history").append(el("p","No conversations yet.","small muted"));
+ const pinned=chat=>localStorage.getItem("pin:"+user.id+":"+chat.id)==="yes";
+ chats.sort((a,b)=>Number(pinned(b))-Number(pinned(a)));
  for(const chat of chats){const row=el("div",undefined,"history-row"),b=el("button",chat.title),d=el("button","×","delete");d.setAttribute("aria-label","Delete "+chat.title);b.onclick=async()=>{if(busy)return;if(call.active)call.stop();try{const data=await api("/api/chats/"+chat.id);chatId=chat.id;model.value=data.chat.model;updateMode();$("messages").replaceChildren();data.messages.forEach(x=>showMessage(x.role,x.content));$("rail").classList.remove("open")}catch(e){warn(e.message)}};
- d.onclick=async()=>{if(busy||!confirm("Delete this conversation?"))return;try{await api("/api/chats/"+chat.id,"DELETE");if(chatId===chat.id)newChat();await history()}catch(e){warn(e.message)}};row.append(b,d);$("history").append(row)}}
+ d.onclick=async()=>{if(busy||!confirm("Delete this conversation?"))return;try{await api("/api/chats/"+chat.id,"DELETE");if(chatId===chat.id)newChat();await history()}catch(e){warn(e.message)}};const pin=el("button",pinned(chat)?"★":"☆","tiny");pin.title=pinned(chat)?"Unpin":"Pin";pin.onclick=()=>{localStorage.setItem("pin:"+user.id+":"+chat.id,pinned(chat)?"no":"yes");history()};row.append(b,pin,d);$("history").append(row)}}
 $("composer").onsubmit=async e=>{e.preventDefault();const message=prompt.value.trim();if(!message||busy)return;
  if(local()){
   warn("");prompt.value="";showMessage("user",message);
@@ -122,3 +127,6 @@ document.addEventListener("keydown",event=>{
   event.preventDefault();if($("rail").getBoundingClientRect().left<0)$("menu").click();findChat.focus();findChat.select()
  }
 });
+
+const shelf=el("button","Prompts · Ctrl J","launch");shelf.type="button";shelf.onclick=()=>document.getElementById("commands").showModal();$("new-chat").after(shelf);
+const incoming=sessionStorage.getItem("tool-draft");if(incoming){sessionStorage.removeItem("tool-draft");prompt.value=incoming;prompt.focus()}

@@ -155,3 +155,19 @@ for(const provider of ["github","gmail"])test(provider+" session connection, pro
  assert.equal((await request(path,"DELETE",undefined,session)).status,200);
  assert.equal((await request(path,"POST",payload,session)).status,401);
 });
+test("workspace routes, provider limits and unauthenticated lookups",async()=>{
+ for(const p of ["/home","/models","/tools","/docs","/credits","/status","/login","/register"])assert.equal((await request(p)).status,200);
+ assert.equal((await request("/api/lookup","POST",{tool:"news",query:"Rust"})).status,401);
+ assert.equal((await request("/api/lookup","POST",{tool:"https://example.org",query:"x"},session)).status,400);
+ const data={messages:[{role:"user",content:"hello"}],model:"veyra-kestrel",max_tokens:8192};
+ assert.equal(validateCompletion(data,{AI:{}}),null);
+ assert.match(validateCompletion({...data,max_tokens:8193},{AI:{}}),/8192/);
+});
+test("tools use fixed hosts, reject redirects, return source data",async t=>{
+ const fixtures={"en.wikipedia.org":{query:{search:[{title:"Earth",snippet:"planet",pageid:1}]}},"geocoding-api.open-meteo.com":{results:[{name:"Cairo",country:"Egypt",latitude:30,longitude:31}]},"api.open-meteo.com":{current:{temperature_2m:21,wind_speed_10m:10,time:"12:00"}},"api.stackexchange.com":{items:[{title:"Question",answer_count:1,link:"https://stackoverflow.com"}]},"pypi.org":{info:{name:"example",version:"1",summary:"Package",package_url:"https://pypi.org"}},"registry.npmjs.org":{name:"react",version:"1",description:"test"},"api.dictionaryapi.dev":[{meanings:[{partOfSpeech:"noun",definitions:[{definition:"example"}]}]}],"hn.algolia.com":{hits:[{title:"Test",created_at:"2026-12-01",objectID:1}]}};
+ t.mock.method(globalThis,"fetch",async(url,init)=>{assert.equal(init.redirect,"error");assert.ok(Object.hasOwn(fixtures,url.host));return Response.json(fixtures[url.host])});
+ for(const tool of ["wikipedia","weather","stack","python","npm","dictionary","news"]){
+  const r=await request("/api/lookup","POST",{tool,query:"test"},session);
+  assert.equal(r.status,200);assert.equal((await r.json()).items.length,1);
+ }
+});

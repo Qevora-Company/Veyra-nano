@@ -82,16 +82,20 @@ code and the `get-data` sets. Turn on GPU T4 and Internet, then **Save Version >
 `my-kestrel-plus` from the Output tab and put it beside `Kestrel.exe` to chat (do not train that folder on
 your PC). To continue, add that output as input and run again. It has not been run on Kaggle or any GPU.
 
-## Kestrel Q (built on Qwen2.5)
+## Kestrel Uncensored by Qevora
 
-`Kestrel-Q-chat.bat` (beside `Kestrel.exe`) or `python -m kestrel q`. The first run downloads Qwen2.5-0.5B-Instruct
-(about 1 GB, Apache-2.0) and converts it to run on Kestrel's model code. The knowledge is Qwen's, not a
-from-scratch model. Add `--size 1.5b` for the better, roughly three times larger one. Python code in answers is
-checked for syntax mistakes (not run, and logic mistakes are not found).
+Run `python -m kestrel q` for the default 1.7B, or add `--size 0.6b` for lower memory use.
+Use `/think`, `/think on` or `/think off` in the terminal. Thinking is off by default.
+The local model uses mlabonne/Qwen3-0.6B-abliterated or mlabonne/Qwen3-1.7B-abliterated
+with the corresponding official Qwen3 tokenizer and Apache-2.0 license. Qevora supplies
+the runtime and UI. The community modification may still decline requests and may give
+inaccurate or unsafe advice. No generated commands run automatically.
 
-`Kestrel-Q-api.bat` or `python -m kestrel q-api` serves `http://127.0.0.1:8001/v1/chat/completions` (OpenAI
-style, no streaming) to programs on this PC; send `Authorization: Bearer <key>` with the key in
-`kestrel-q/api-key.txt`.
+Run `python -m kestrel q-api --size 0.6b` and open http://127.0.0.1:8001/ on this PC.
+Use the local key from `kestrel-q/api-key.txt` only on that loopback page. The local endpoint
+`/v1/chat/completions` requires bearer authentication. Set `thinking` to true to include
+model-generated thinking. Default output budget 8192 tokens, total context 16384.
+Long requests on CPU can take significant time and memory.
 
 ## Speed
 

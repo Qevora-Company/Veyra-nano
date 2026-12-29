@@ -1,5 +1,5 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/theme.js"></script><title>Veyra — Chat</title><link rel="icon" href="/logo.png"><link rel="stylesheet" href="/style.css"><script type="module" src="/chat.js"></script><link rel="stylesheet" href="/studio.css"></head>
-<body class="chat-page"><aside class="rail" id="rail"><a class="brand" href="/chat"><img src="/logo.png" alt=""><span>veyra<span class="brand-dot">.</span><small>BY QEVORA</small></span></a><button id="new-chat" class="new-chat"><svg
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script src="/theme.js"></script><title>Veyra — Chat</title><link rel="icon" href="/logo.png"><link rel="stylesheet" href="/style.css"><script type="module" src="/chat.js"></script><link rel="stylesheet" href="/studio.css"><link rel="stylesheet" href="/next.css"><script type="module" src="/next.js"></script></head>
+<body class="chat-page"><aside class="rail" id="rail"><a class="brand" href="/chat"><img src="/logo.png" alt=""><span>veyra<span class="brand-dot">.</span><small>BY QEVORA</small></span></a><a class="launch" href="/home">Workspace ↗</a><button id="new-chat" class="new-chat"><svg
   class="lucide lucide-square-pen"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -361,7 +361,7 @@
 >
   <path d="m6 9 6 6 6-6" />
 </svg>
-</button><div id="choices" hidden><small>CHOOSE A MODEL</small></div><select hidden id="model"><option value="nano-local" selected>Nano Local</option><option value="veyra-kestrel">Kestrel</option><option value="veyra-kestrel-plus">Kestrel Plus</option></select></div><select id="language" title="Voice language" aria-label="Voice language"><option value="en-US">EN</option><option value="ar-EG">AR</option></select><button type="button" id="call" aria-label="Start voice chat" aria-pressed="false" title="Start hands-free voice chat. Speech uses browser services and transcripts are submitted automatically.">
+</button><div id="choices" hidden><small>CHOOSE A MODEL</small><a class="launch" href="/models#uncensored">Kestrel Uncensored · Local ↗</a></div><select hidden id="model"><option value="nano-local" selected>Nano Local</option><option value="veyra-kestrel">Kestrel</option><option value="veyra-kestrel-plus">Kestrel Plus</option></select></div><select id="language" title="Voice language" aria-label="Voice language"><option value="en-US">EN</option><option value="ar-EG">AR</option></select><button type="button" id="call" aria-label="Start voice chat" aria-pressed="false" title="Start hands-free voice chat. Speech uses browser services and transcripts are submitted automatically.">
 <svg
   class="lucide lucide-audio-lines"
   xmlns="http://www.w3.org/2000/svg"
@@ -396,7 +396,7 @@
   <path d="m5 12 7-7 7 7" />
   <path d="M12 19V5" />
 </svg>
-</button></div></div></form><p class="footnote"><span id="privacy">Local actions · No cloud chat history</span> <a href="/developers#models">Model details</a></p></div></main>
+</button></div></div></form><p class="footnote"><span id="privacy">Local actions · No cloud chat history</span> <a href="/models">Model details</a></p></div></main>
 <dialog id="tool-dialog"><div class="dialog-head"><div><div class="eyebrow">WORKSPACE TOOLS</div><h2>Plugins</h2></div><button class="icon-button" data-close="tool-dialog" aria-label="Close"><svg
   class="lucide lucide-x"
   xmlns="http://www.w3.org/2000/svg"

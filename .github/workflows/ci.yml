@@ -19,3 +19,28 @@ jobs:
       - run: python -m pytest -q -rs tests
       - name: Learn command smoke test (tiny settings)
         run: python -m kestrel learn --preset micro --steps 12 --tune-steps 8
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install playwright
+      - run: node platform/build.mjs && node --test platform/tests/worker.test.mjs
+      - name: Test chat, console and public pages in Chrome
+        run: |
+          node platform/preview.mjs &
+          server=$!
+          trap 'kill "$server"' EXIT
+          python platform/tests/browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: veyra-browser-screens
+          path: docs/screens/*.png
+          retention-days: 14

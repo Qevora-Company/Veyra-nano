@@ -1,0 +1,20 @@
+from playwright.sync_api import sync_playwright
+from pathlib import Path
+root=Path('docs/screens');root.mkdir(exist_ok=True,parents=True)
+with sync_playwright() as p:
+ b=p.chromium.launch(channel="chrome",headless=True)
+ for w,h in [(1360,860),(390,844)]:
+  t=b.new_page(viewport={'width':w,'height':h})
+  errors=[];t.on("pageerror",lambda e:errors.append(str(e)))
+  for path in ['home','tools','models','docs','status','credits','chat','developers','login','register']:
+   r=t.goto('http://127.0.0.1:4173/'+path);t.wait_for_timeout(250);assert r.status==200
+   print(w,path,r.status,t.evaluate('document.documentElement.scrollWidth-innerWidth'),t.locator('body').inner_text()[:28].replace('\n',' '))
+   if path in ('login','models','home','tools','chat','developers'):
+    t.wait_for_timeout(530);t.screenshot(path=str(root/f'{path}-{w}.png'))
+   if path=='chat':
+    t.keyboard.press('Control+j');assert t.locator('#commands').is_visible();t.keyboard.press('Escape')
+    t.locator('#prompt').fill('count words: small useful test');t.locator('#prompt').press('Enter');t.locator('.message.user .tiny').click(timeout=2000);assert 'small useful' in t.locator('#prompt').input_value()
+   if path in ('login','register'): assert t.locator('#access-field').is_visible()
+  assert not errors,errors
+  t.close()
+ b.close()

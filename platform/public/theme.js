@@ -1,1 +1,1 @@
-try{document.documentElement.dataset.theme=localStorage.getItem("qevora-theme")==="dark"?"dark":"light"}catch{document.documentElement.dataset.theme="light"}
+try{document.documentElement.dataset.theme=localStorage.getItem("qevora-theme")==="light"?"light":"dark"}catch{document.documentElement.dataset.theme="dark"}

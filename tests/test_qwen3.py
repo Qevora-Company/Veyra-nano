@@ -42,3 +42,49 @@ def test_real_06b(tmp_path, capsys):
         answer=qwen.reply(model,tok,[{"role":"user","content":question}],max_new_tokens=80)
         print("KESTREL_REAL_06B",answer,flush=True)
         assert "cairo" in answer.lower()
+
+
+def test_thinking_switch_and_large_budget():
+    from types import SimpleNamespace
+    class Tokens:
+        def encode(self,text,**kwargs):
+            self.last=text
+            return SimpleNamespace(ids=[1,2])
+        def decode(self,ids,**kwargs):
+            return "<think>test</think>Answer"
+        def token_to_id(self,name):
+            return 7
+    class Model:
+        config=SimpleNamespace(max_seq_len=16384)
+        def generate(self,ids,room,**kwargs):
+            assert room==8192
+            return [3,4]
+    tok=Tokens()
+    messages=[dict(role="user",content="Example")]
+    assert qwen.reply(Model(),tok,messages)=="Answer"
+    assert tok.last.endswith("<think>\n\n</think>\n\n")
+    assert qwen.completion(Model(),tok,messages,thinking=True)["thinking"]=="test"
+    assert tok.last.endswith("assistant\n")
+
+
+def test_loopback_page():
+    from kestrel.api import make_server
+    from http.client import HTTPConnection
+    import threading, secrets
+    key=secrets.token_urlsafe(32)
+    server=make_server(lambda messages,n:"ok",key,port=0)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    try:
+        assert server.server_address[0]=="127.0.0.1"
+        def request(method,path,headers):
+            conn=HTTPConnection(*server.server_address,timeout=5)
+            conn.request(method,path,headers=headers)
+            r=conn.getresponse();data=r.read();conn.close()
+            assert key.encode() not in data
+            return r.status
+        assert request("GET","/",{})==200
+        assert request("POST","/unlock",{})==401
+        assert request("POST","/unlock",{"Authorization":"Bearer "+key})==200
+        assert request("POST","/unlock",{"Origin":"https://example.org","Authorization":"Bearer "+key})==403
+    finally:
+        server.shutdown();server.server_close()
