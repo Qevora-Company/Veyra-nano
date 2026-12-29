@@ -10,7 +10,7 @@ const request=(path,method="GET",body,cookie,origin="https://q.example")=>worker
 const raw="a".repeat(64),hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))),x=>x.toString(16).padStart(2,"0")).join("");
 db.prepare("INSERT INTO users VALUES(?,?,?,?)").run("gh_1","Tester","tester",0);db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(hash,"gh_1",Math.floor(Date.now()/1000)+600);
 const session="__Host-qevora="+raw;
-test("static sites and offline state",async()=>{for(const p of ["/","/developers","/logo.png"]){assert.equal((await request(p)).status,200)}const s=await(await request("/api/status")).json();assert.equal(s.auth,true);assert.equal(s.githubOAuth,false);assert.equal(s.models.length,2);assert.equal(s.models[0].available,false);assert.equal((await request("/auth/github")).status,503)});
+test("static sites and offline state",async()=>{for(const p of ["/","/developers","/logo.png"]){assert.equal((await request(p)).status,200)}const s=await(await request("/api/status")).json();assert.equal(s.auth,true);assert.equal(s.githubOAuth,false);assert.equal(s.models.length,3);assert.equal(s.models[0].available,false);assert.equal((await request("/auth/github")).status,503)});
 test("auth and origin isolation",async()=>{assert.equal((await request("/api/keys")).status,401);assert.equal((await request("/api/keys","POST",{name:"test"},session,"https://evil.example")).status,403);assert.equal((await(await request("/api/me","GET",undefined,session)).json()).user.id,"gh_1");assert.equal((await request("/v1/chat/completions","POST",{})).status,401)});
 test("API keys hashed and revoked",async()=>{const r=await request("/api/keys","POST",{name:"Test"},session);assert.equal(r.status,201);const k=await r.json();assert.match(k.key,/^qv_[a-f0-9]{64}$/);const rows=await(await request("/api/keys","GET",undefined,session)).json();assert.equal(rows.keys[0].name,"Test");assert.equal(rows.keys[0].key,undefined);assert.notEqual(db.prepare("SELECT hash FROM api_keys").get().hash,k.key);assert.equal((await request("/api/keys/"+k.id,"DELETE",undefined,session)).status,200);assert.equal(db.prepare("SELECT count(*) n FROM api_keys").get().n,0)});
 test("completion never fakes a model",()=>{assert.match(validateCompletion({model:"veyra-kestrel-plus"},env),/not connected/);assert.match(validateCompletion({model:"other"},env),/Unknown/);const conf={INFERENCE_URL:"https://origin.example",INFERENCE_TOKEN:"secret",PLUS_ENABLED:"true"};assert.equal(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}]},conf),null);assert.match(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}],stream:true},conf),/Streaming/)});
@@ -156,7 +156,7 @@ for(const provider of ["github","gmail"])test(provider+" session connection, pro
  assert.equal((await request(path,"POST",payload,session)).status,401);
 });
 test("workspace routes, provider limits and unauthenticated lookups",async()=>{
- for(const p of ["/home","/models","/tools","/docs","/credits","/status","/login","/register"])assert.equal((await request(p)).status,200);
+ for(const p of ["/home","/models","/tools","/plugins","/docs","/credits","/status","/login","/register"])assert.equal((await request(p)).status,200);
  assert.equal((await request("/api/lookup","POST",{tool:"news",query:"Rust"})).status,401);
  assert.equal((await request("/api/lookup","POST",{tool:"https://example.org",query:"x"},session)).status,400);
  const data={messages:[{role:"user",content:"hello"}],model:"veyra-kestrel",max_tokens:8192};
@@ -201,4 +201,32 @@ test("dictionary fails over without following arbitrary redirects",async t=>{
  });
  const r=await request("/api/lookup","POST",{tool:"dictionary",query:"hello"},session);
  assert.equal((await r.json()).items[0][1],"a greeting");
+});
+
+test("plugin route is a page, not a chat dialog",async()=>{
+ const chat=await(await request("/chat")).text();
+ assert.doesNotMatch(chat,/id="tool-dialog"/);
+ assert.match(await(await request("/plugins")).text(),/id="cards"/);
+});
+test("dedicated Kestrel uses only explicitly configured HTTPS origin",async t=>{
+ const model="veyra-kestrel-uncensored",data={model,messages:[{role:"user",content:"Hello"}],mode:"thinking"};
+ assert.match(validateCompletion(data,{AI:{}}),/not connected/);
+ assert.match(validateCompletion(data,{UNCENSORED_INFERENCE_URL:"http://example.org",UNCENSORED_INFERENCE_TOKEN:"fixture"}),/not connected/);
+ env.UNCENSORED_INFERENCE_URL="https://origin.example";
+ env.UNCENSORED_INFERENCE_TOKEN="fixture";
+ t.after(()=>{delete env.UNCENSORED_INFERENCE_URL;delete env.UNCENSORED_INFERENCE_TOKEN});
+ assert.equal(validateCompletion(data,env),null);
+ const reg=await request("/api/register","POST",{name:"Dedicated origin test"});
+ const cookie=reg.headers.get("set-cookie").split(";")[0];
+ let wrong=false;
+ t.mock.method(globalThis,"fetch",async(url,init)=>{
+   assert.equal(url,"https://origin.example/v1/chat/completions");
+   assert.equal(init.redirect,"error");const payload=JSON.parse(init.body);
+   assert.equal(payload.model,"kestrel-uncensored");assert.equal(payload.thinking,true);
+   return Response.json({model:wrong?"other":"kestrel-uncensored",choices:[{message:{content:"Hello there."}}]});
+ });
+ const r=await request("/api/chat","POST",{model,message:"Hello",mode:"thinking"},cookie);
+ assert.equal(r.status,200);assert.equal((await r.json()).message.content,"Hello there.");
+ wrong=true;
+ assert.equal((await request("/api/chat","POST",{model,message:"Hello",mode:"thinking"},cookie)).status,502);
 });

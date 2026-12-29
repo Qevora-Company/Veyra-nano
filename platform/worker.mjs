@@ -1,7 +1,8 @@
 /* Qevora API. build.mjs prepends embedded assets for direct Worker deployment. */
 const MODELS = [
   {id:"veyra-kestrel",name:"Veyra Kestrel",family:"Veyra",description:"Lightweight conversation and coding."},
-  {id:"veyra-kestrel-plus",name:"Veyra Kestrel Plus",family:"Veyra",description:"Experimental software engineering and reasoning."}
+  {id:"veyra-kestrel-plus",name:"Veyra Kestrel Plus",family:"Veyra",description:"Experimental software engineering and reasoning."},
+  {id:"veyra-kestrel-uncensored",name:"Kestrel Uncensored · Cloud",family:"Veyra",description:"Qwen3 community weights on Qevora’s Kestrel engine. Requires a dedicated inference origin."}
 ];
 const C = {"x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin","x-frame-options":"DENY","permissions-policy":"camera=(), microphone=(self), geolocation=()","content-security-policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"};
 const enc = new TextEncoder();
@@ -19,10 +20,15 @@ const all=async(env,sql,...args)=>(await query(env,sql,...args).all()).results;
 const run=(env,sql,...args)=>query(env,sql,...args).run();
 const oauthReady=env=>Boolean(env.GITHUB_CLIENT_ID&&env.GITHUB_CLIENT_SECRET);
 const originReady=env=>Boolean(env.INFERENCE_URL&&env.INFERENCE_TOKEN);
+const isUncensored=id=>id==="veyra-kestrel-uncensored";
+const uncensoredReady=env=>{
+  try{const u=new URL(env.UNCENSORED_INFERENCE_URL);return Boolean(env.UNCENSORED_INFERENCE_TOKEN&&u.protocol==="https:"&&!u.username&&!u.password&&!u.search&&!u.hash)}
+  catch{return false}
+};
 const cloudModel=id=>id==="veyra-kestrel"?"@cf/qwen/qwen2.5-coder-32b-instruct":"@cf/qwen/qwen3.8-27b";
-const enabled=(env,model)=>!originReady(env)?Boolean(env.AI):((model==="veyra-kestrel"&&env.KESTREL_ENABLED==="true")||(model==="veyra-kestrel-plus"&&env.PLUS_ENABLED==="true"));
+const enabled=(env,model)=>isUncensored(model)?uncensoredReady(env):!originReady(env)?Boolean(env.AI):((model==="veyra-kestrel"&&env.KESTREL_ENABLED==="true")||(model==="veyra-kestrel-plus"&&env.PLUS_ENABLED==="true"));
 const safeReturn=s=>s==="/developers"||s==="/chat"?s:"/chat";
-const publicModels=env=>MODELS.map(m=>({...m,provider:originReady(env)?"Qevora origin":env.AI?"Cloudflare Workers AI":null,available:enabled(env,m.id)}));
+const publicModels=env=>MODELS.map(m=>({...m,provider:isUncensored(m.id)?(uncensoredReady(env)?"Qevora dedicated origin":null):originReady(env)?"Qevora origin":env.AI?"Cloudflare Workers AI":null,available:enabled(env,m.id)}));
 async function body(req){
   if(!(req.headers.get("content-type")||"").includes("application/json"))throw new Error("Expected JSON body");
   if(Number(req.headers.get("content-length")||0)>120000)throw new Error("Request too large");
@@ -85,15 +91,16 @@ export function validateCompletion(data,env){
   if(data.messages.reduce((n,m)=>n+m.content.length,0)>64000)return "Conversation too long";
   if(data.max_tokens!==undefined&&(!Number.isInteger(data.max_tokens)||data.max_tokens<1||data.max_tokens>8192))return "max_tokens must be 1–8192";
   if(data.mode!==undefined&&!["fast","thinking"].includes(data.mode))return "Invalid mode";
-  if(data.mode==="thinking"&&data.model!=="veyra-kestrel-plus")return "Thinking mode requires Kestrel Plus";
+  if(data.mode==="thinking"&&!["veyra-kestrel-plus","veyra-kestrel-uncensored"].includes(data.model))return "Thinking mode requires Kestrel Plus or Uncensored";
   return null;
 }
 async function complete(env,uid,data){
   const bad=validateCompletion(data,env);if(bad)return {response:err(bad,bad.includes("not connected")?503:400)};
-  if(!originReady(env)&&data.messages.reduce((n,m)=>n+m.content.length,0)>12000)return {response:err("Start a new conversation or shorten the prompt")};
+  const custom=isUncensored(data.model),viaOrigin=custom||originReady(env);
+  if(!viaOrigin&&data.messages.reduce((n,m)=>n+m.content.length,0)>12000)return {response:err("Start a new conversation or shorten the prompt")};
   if(!await throttle(env,uid))return {response:err("Request limit reached",429)};
   let result;
-  if(!originReady(env)){
+  if(!viaOrigin){
     if(!await limit(env,"cloud-budget",86400,50))return {response:err("Shared preview quota reached for today",429)};
 
     const name=data.model==="veyra-kestrel"?"Kestrel":"Kestrel Plus";
@@ -103,18 +110,19 @@ async function complete(env,uid,data){
      result=output.choices?output:{choices:[{message:{content:output.response}}],usage:output.usage};
     }catch{return {response:err("Cloud inference unavailable. Please retry shortly.",502)}}
   }else{
-  const base=new URL(env.INFERENCE_URL);
+  const base=new URL(custom?env.UNCENSORED_INFERENCE_URL:env.INFERENCE_URL);
   if(base.protocol!=="https:")return {response:err("Inference origin must use HTTPS",503)};
   let upstream;
   try{
-    upstream=await fetch(base.toString().replace(/\/$/,"")+"/v1/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+env.INFERENCE_TOKEN},body:JSON.stringify({model:data.model,messages:data.messages,stream:false,max_tokens:data.max_tokens||8192,mode:data.mode||"fast"}),signal:AbortSignal.timeout(90000)});
+    upstream=await fetch(base.toString().replace(/\/$/,"")+"/v1/chat/completions",{method:"POST",redirect:"error",headers:{"content-type":"application/json",authorization:"Bearer "+(custom?env.UNCENSORED_INFERENCE_TOKEN:env.INFERENCE_TOKEN)},body:JSON.stringify({model:custom?"kestrel-uncensored":data.model,messages:data.messages,stream:false,max_tokens:data.max_tokens||8192,mode:data.mode||"fast",...(custom?{thinking:data.mode==="thinking"}:{})}),signal:AbortSignal.timeout(90000)});
   }catch{return {response:err("Inference server unavailable",502)}}
   if(!upstream.ok)return {response:err("Inference server could not complete the request",502)};
   try{result=await upstream.json()}catch{return {response:err("Invalid inference response",502)}}
   }
+  if(custom&&result.model!=="kestrel-uncensored")return {response:err("Unexpected inference model",502)};
   let answer=result.choices?.[0]?.message?.content;
   const question=data.messages.at(-1)?.content.trim()||"";
-  if(/^(?:(?:hello|hi|hey)[ ,!]+)?(?:who (?:are|r) (?:you|u)|what(?: is|.s) your name|who (?:made|created|developed) (?:you|u)|introduce yourself|انت مين|مين عملك|اسمك ايه)[?!.؟ ]*$/i.test(question)){
+  if(!custom&&/^(?:(?:hello|hi|hey)[ ,!]+)?(?:who (?:are|r) (?:you|u)|what(?: is|.s) your name|who (?:made|created|developed) (?:you|u)|introduce yourself|انت مين|مين عملك|اسمك ايه)[?!.؟ ]*$/i.test(question)){
    const label=data.model==="veyra-kestrel"?"Kestrel":"Kestrel Plus";
    answer=/[ء-ي]/.test(question)?"أنا Veyra "+label+" من عائلة Veyra، طورتني شركة Qevora.":"I’m Veyra "+label+", part of the Veyra family created by Qevora.";
   }
@@ -433,7 +441,7 @@ async function handler(req,env){
   if(m==="GET"&&["/auth/google","/auth/google/callback"].includes(p))return google(req,env,url);
   if(m==="GET"&&["/auth/email","/verify-email"].includes(p))return verifyEmail(req,env,url);
   if(m==="GET"&&(p==="/auth/github"||p==="/auth/callback"))return oauth(req,env,url);
-  if(m==="GET"&&["/api/status","/api/capabilities"].includes(p))return json({auth:Boolean(env.DB),githubOAuth:oauthReady(env),google:googleReady(env),email:emailReady(env),accountKey:Boolean(env.DB),inference:originReady(env)||Boolean(env.AI),models:publicModels(env)});
+  if(m==="GET"&&["/api/status","/api/capabilities"].includes(p))return json({auth:Boolean(env.DB),githubOAuth:oauthReady(env),google:googleReady(env),email:emailReady(env),accountKey:Boolean(env.DB),inference:originReady(env)||uncensoredReady(env)||Boolean(env.AI),models:publicModels(env)});
   if(m==="GET"&&p==="/v1/models")return json({object:"list",data:publicModels(env).filter(x=>x.available).map(x=>({id:x.id,object:"model",owned_by:"qevora"}))});
   if(p==="/v1/chat/completions"&&m==="POST"){
     const user=await apiUser(req,env);if(!user)return err("Invalid API key",401);
@@ -480,7 +488,7 @@ async function handler(req,env){
       if(data.chat_id){chat=await first(env,"SELECT * FROM chats WHERE id=? AND user_id=?",data.chat_id,user.id);if(!chat)return err("Chat not found",404)}
       const old=chat?await all(env,"SELECT role,content FROM (SELECT id,role,content FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT 24) ORDER BY id",chat.id):[];
       // Preserve the latest question and keep a bounded tail of long answers.
-      let budget=(originReady(env)?64000:12000)-data.message.length;
+      let budget=((isUncensored(data.model)?uncensoredReady(env):originReady(env))?64000:12000)-data.message.length;
       const recent=[];
       for(const msg of old.reverse()){
         if(budget<=0)break;
@@ -511,7 +519,7 @@ async function handler(req,env){
     return err("Not found",404);
   }
   if(m!=="GET"&&m!=="HEAD")return err("Method not allowed",405);
-  const path=["/home","/tools","/models","/docs","/status","/credits"].includes(p)?"/hub.html":["/login","/register"].includes(p)?"/chat.html":p==="/"||p==="/chat"?"/chat.html":p==="/developers"?"/developers.html":p;
+  const path=["/home","/tools","/plugins","/models","/docs","/status","/credits"].includes(p)?"/hub.html":["/login","/register"].includes(p)?"/chat.html":p==="/"||p==="/chat"?"/chat.html":p==="/developers"?"/developers.html":p;
   const asset=typeof ASSETS!=="undefined"?ASSETS[path.replace(/^\/static\/[a-f0-9]{12}\/([\w-]+\.(?:js|css))$/,"/$1")]:null;if(!asset)return err("Not found",404);
   return new Response(m==="HEAD"?null:Uint8Array.from(atob(asset.data),c=>c.charCodeAt(0)),{headers:{...C,...(path==="/Veyra-Nano-Local.html"?{"content-disposition":"attachment; filename=Veyra-Nano-Local.html"}:{}),"content-type":asset.type,"cache-control":path.endsWith(".html")?"no-cache":"public, max-age=3600"}});
 }

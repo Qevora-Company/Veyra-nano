@@ -18,7 +18,7 @@ function predict(f){
  const index=p.indexOf(max);
  if(confidence<.78||index===p.length-1)return;
  const [reply,tool]=model.actions[index];
- return {reply,tool};
+ return {reply:reply.replace(/open the plugin gallery/gi,"browse the Tools page"),tool};
 }
 function features(s){
  const a=" "+s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim()+" ";

@@ -39,3 +39,16 @@ Free is the default. The console reads GET /api/plan and posts a requested tier 
 Nano Local runs an on-device neural intent classifier and explicit text operations. It uses reviewed responses, not generative inference. Rebuild with NumPy using OPENBLAS_NUM_THREADS=1 python platform/tests/train-local.py. This regenerates public/router.js from intent-data.json. The Worker build also packages a self-contained offline HTML download. Browser voice uses the browser vendor's speech recognition and synthesis and can transmit audio for processing. Voice chat submits recognized speech automatically until stopped. Model request activity is measured on the client. No token streaming or access to private reasoning.
 
 The separate Windows Nano experiment uses the Rust engine pinned by .github/workflows/nano-talk.yml. It runs small CPU pretraining and supervised tuning, reports three held-out example losses plus sample completions, and packages the executable and checkpoints. The artifact is experimental, requires access to the repository and expires after 30 days. Replace the console download URL when publishing a later verified artifact.
+
+### Dedicated Kestrel Uncensored origin
+
+The public model ID `veyra-kestrel-uncensored` is unavailable until both
+`UNCENSORED_INFERENCE_URL` (trusted HTTPS base URL) and
+`UNCENSORED_INFERENCE_TOKEN` (secret) are configured on the Worker.
+The origin must serve Kestrel's /v1/chat/completions endpoint and report
+`kestrel-uncensored` as its model. Never expose the loopback server directly;
+use a separately secured inference host or authenticated tunnel. Cloudflare
+Workers AI previews are not substituted for this checkpoint. This change
+does not provision an inference host or change any existing credentials.
+The /plugins page is intentionally empty; account connections remain in settings
+and the public information utilities remain at /tools.

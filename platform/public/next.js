@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id),path=location.pathname;
 function element(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}
 function link(text,url){const n=element("a",text);n.href=url;return n}
 function action(label,fn){const b=element("button",label,"launch");b.type="button";b.onclick=fn;return b}
-const routes={home:"Home",chat:"Chat",models:"Models",tools:"Tools",developers:"Console",docs:"Docs",credits:"Credits",status:"Status"};
+const routes={home:"Home",chat:"Chat",models:"Models",tools:"Tools",plugins:"Plugins",developers:"Console",docs:"Docs",credits:"Credits",status:"Status"};
 const commands=element("dialog");commands.id="commands";document.body.append(commands);
 commands.append(action("Close ×",()=>commands.close()),element("h2","Go to"));
 for(const [url,label] of Object.entries(routes)){
@@ -21,7 +21,6 @@ commands.append(action("Switch theme",()=>{root.dataset.theme=root.dataset.theme
 if($("open"))$("open").onclick=()=>commands.showModal();
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="j"){e.preventDefault();if(commands.open)commands.close();else if(!document.querySelector("dialog[open]"))commands.showModal()}});
 if($("prompt")){
- const toolsLink=link("Explore live tools ↗","/tools");toolsLink.className="launch";$("catalog").prepend(toolsLink);
  const saved=element("section");commands.append(element("h3","Saved on this device"),saved);
  const list=JSON.parse(localStorage.getItem("veyra-prompts")||"[]");
  function draw(){
@@ -69,10 +68,17 @@ async function hub(){
   $("heading").textContent="Your Veyra workspace";
   card("Start a conversation","Ask a question, work on code or talk with Veyra.","Open chat","/chat").classList.add("featured");
   card("Kestrel Uncensored","Run Qwen3 on your computer with a private local key.","Explore models","/models#uncensored");
+  card("Plugins","Your dedicated plugin workspace.","Open plugins","/plugins");
   card("Explore tools","Search packages, reference sources, weather and news.","Browse tools","/tools");
   card("Developer console","Manage keys, account access and usage.","Open console","/developers");
   card("Request credits","Check your available requests and reset times.","View credits","/credits");
   const me=await request("/api/me");if(!me.user)card("Your account","Sign in to save conversations.","Sign in","/login").append(link("Register","/register"))
+ }
+ if(key==="plugins"){
+  document.body.classList.add("plugins-page");
+  const empty=element("section",null,"plugins-empty");
+  empty.append(element("div",null,"plugin-mark"),element("h2","No plugins yet"),element("p","Your plugins will appear here."));
+  $("cards").append(empty);
  }
  if(key==="models"||key==="status"){
   const status=await request("/api/status");
