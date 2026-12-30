@@ -48,7 +48,7 @@ Google OAuth requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET Worker secrets a
 
 Free is the default. The console reads GET /api/plan and posts a requested tier or null. Requests do not collect payments or grant access. The owner reviews them on the private dashboard, `/admin/<link>`: it lists who asked and sets anyone's plan. It opens only with both the link and the owner's own session. The `admins` table holds the owner's user id and the SHA-256 of the link; to change the link, store a new hash. Everything else gets the same 404.
 
-Kestrel Plus Work (`veyra-kestrel-plus-work`) runs the same hosted model as Kestrel Plus with a work prompt (finished files, stated assumptions, a list of points to check) and 24,000 characters of context instead of 12,000. It is limited to the Plus and Team plans in `admit`, which every delivery path passes through. All tiers still share the hosted daily cap. There is no billing integration.
+Kestrel Plus Work (`veyra-kestrel-plus-work`) runs the same hosted model as Kestrel Plus with a work prompt (finished files, stated assumptions, a list of points to check) and 24,000 characters of context instead of 12,000. Both Kestrel Plus models belong to the Plus and Team plans. `/api/status` and `/v1/models` list only the models on the caller's plan, so Free accounts and guests do not see them, and `admit`, which every delivery path passes through, refuses them with a 403. All tiers still share the hosted daily cap. There is no billing integration.
 
 ## Nano and voice
 

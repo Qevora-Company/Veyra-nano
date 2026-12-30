@@ -3,7 +3,7 @@ import {voice,bestVoice} from "/voice.js";
 import {save,format} from "/markdown.js";
 import {find} from "/library.js";
 import {mark} from "/mark.js";
-import {offerModels,pickModel,modelName,locked,initProfile,meters,identities,$,api,el,setText,copy,stream} from "/shared.js";
+import {offerModels,pickModel,modelName,initProfile,meters,identities,$,api,el,setText,copy,stream} from "/shared.js";
 let user=null,status={auth:false,models:[]},chatId=null,busy=false,resolving=false,controller=null;
 let chats=[],projects=[],project=null,agent=null,attachments=[];
 const params=new URLSearchParams(location.search);
@@ -67,11 +67,10 @@ function drawModels(){
   const info=status.models.find(x=>x.id===option.value),c=info?.capabilities;
   const b=el("button");b.type="button";b.dataset.value=option.value;
   const ready=info?.available;
-  const closed=locked(info,user);
-  b.append(el("strong",info?modelName(info):option.text),el("span",!ready?"Not connected":closed?"Plus and Team":"Available",ready&&!closed?"state online":"state"),el("small",ABOUT[option.value]||info?.description||""));
+  b.append(el("strong",info?modelName(info):option.text),el("span",ready?"Available":"Not connected",ready?"state online":"state"),el("small",ABOUT[option.value]||info?.description||""));
   const facts=c?[c.streaming&&"Streaming",c.thinking&&"Thinking mode","Up to "+c.maxOutputTokens.toLocaleString()+" output tokens"].filter(Boolean):[];
   if(facts.length)b.append(el("small",facts.join(" · ")));
-  b.onclick=()=>{if(busy)return;if(closed){location.assign("/plans");return}if(call.active)call.stop();model.value=option.value;updateMode();menu(false);prompt.focus()};
+  b.onclick=()=>{if(busy)return;if(call.active)call.stop();model.value=option.value;updateMode();menu(false);prompt.focus()};
   after.after(b);
  });
 }
@@ -233,7 +232,7 @@ async function loadHistory(){
 $("find-chat").oninput=drawHistory;
 
 try{
- [status,{user}]=await Promise.all([api("/api/capabilities"),api("/api/me")]);identities(status);offerModels(model,status,user);drawModels();
+ [status,{user}]=await Promise.all([api("/api/capabilities"),api("/api/me")]);identities(status);offerModels(model,status);drawModels();
  const profile=await initProfile(user,status);
  if(!busy&&!chatId&&(requested||!prompt.value))pickModel(model,requested||profile?.model);
  updateMode();

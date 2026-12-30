@@ -1,7 +1,7 @@
 /* Qevora API. build.mjs prepends embedded assets for direct Worker deployment. */
 const MODELS = [
   {id:"veyra-kestrel",name:"Veyra Kestrel",family:"Veyra",description:"Lightweight conversation and coding."},
-  {id:"veyra-kestrel-plus",name:"Veyra Kestrel Plus",family:"Veyra",description:"Experimental software engineering and reasoning."},
+  {id:"veyra-kestrel-plus",name:"Veyra Kestrel Plus",family:"Veyra",description:"Experimental software engineering and reasoning.",plans:["plus","team"]},
   {id:"veyra-kestrel-plus-work",name:"Veyra Kestrel Plus Work",family:"Veyra",description:"Kestrel Plus set up to hand back finished work: documents, tables, plans and code as files.",plans:["plus","team"]},
   {id:"veyra-kestrel-uncensored",name:"Kestrel Uncensored · Cloud",family:"Veyra",description:"Qwen3 community weights on Qevora’s Kestrel engine. Requires a dedicated inference origin."}
 ];
@@ -43,8 +43,9 @@ function developerPage(html,path){
  const title={overview:"Overview",models:"Models",playground:"Playground",keys:"API keys",usage:"Usage",agents:"Agents",credits:"Credits and billing",plans:"Plans",api:"Documentation",service:"Status",account:"Account"}[id];
  return html.replace(match[1],selected).replace("<title>Qevora — Developer platform</title>","<title>"+title+" · Qevora Console</title>").replace('href="'+path+'">'+({overview:"Overview",models:"Models",playground:"Playground",keys:"API keys",usage:"Usage",agents:"Agents",credits:"Credits & billing",plans:"Plans & limits",api:"Documentation",service:"Service status",account:"Account"}[id])+"</a>",'href="'+path+'" aria-current="page" class="selected">'+({overview:"Overview",models:"Models",playground:"Playground",keys:"API keys",usage:"Usage",agents:"Agents",credits:"Credits & billing",plans:"Plans & limits",api:"Documentation",service:"Service status",account:"Account"}[id])+"</a>");
 }
-// A dedicated-origin model is listed only while its origin is configured.
-const publicModels=env=>MODELS.filter(m=>!isUncensored(m.id)||uncensoredReady(env)).map(m=>({...m,provider:isUncensored(m.id)?(uncensoredReady(env)?"Qevora dedicated origin":null):originReady(env)?"Qevora origin":env.AI?"Cloudflare Workers AI":null,available:enabled(env,m.id),
+// Lists what this plan can use. A dedicated-origin model also needs its origin.
+const onPlan=(m,tier)=>!m.plans||m.plans.includes(tier);
+const publicModels=(env,tier="free")=>MODELS.filter(m=>onPlan(m,tier)&&(!isUncensored(m.id)||uncensoredReady(env))).map(m=>({...m,provider:isUncensored(m.id)?(uncensoredReady(env)?"Qevora dedicated origin":null):originReady(env)?"Qevora origin":env.AI?"Cloudflare Workers AI":null,available:enabled(env,m.id),
   capabilities:{streaming:!isUncensored(m.id)&&!originReady(env),thinking:m.id!=="veyra-kestrel",maxOutputTokens:8192,contextCharacters:contextLimit(env,m.id)}}));
 async function body(req){
   if(!(req.headers.get("content-type")||"").includes("application/json"))throw new Error("Expected JSON body");
@@ -147,8 +148,7 @@ const identityAnswer=data=>{
 // Validates and charges the quota. Every delivery path must pass through here.
 async function admit(env,uid,data){
   const bad=validateCompletion(data,env);if(bad)return {response:err(bad,bad.includes("not connected")?503:400)};
-  const allowed=MODELS.find(x=>x.id===data.model).plans;
-  if(allowed&&!allowed.includes((await plan(env,uid)).tier))return {response:err(shortName(data.model)+" is part of the Plus and Team plans. Request access on the Plans page.",403)};
+  if(!onPlan(MODELS.find(x=>x.id===data.model),(await plan(env,uid)).tier))return {response:err(shortName(data.model)+" is part of the Plus and Team plans. Request access on the Plans page.",403)};
   const viaOrigin=isUncensored(data.model)||originReady(env);
   if(!viaOrigin&&data.messages.reduce((n,m)=>n+m.content.length,0)>contextLimit(env,data.model))return {response:err("Start a new conversation or shorten the prompt")};
   if(!await throttle(env,uid))return {response:err("Request limit reached",429)};
@@ -722,13 +722,19 @@ async function handler(req,env,ctx){
   if(m==="GET"&&["/auth/google","/auth/google/callback"].includes(p))return google(req,env,url);
   if(m==="GET"&&["/auth/email","/verify-email"].includes(p))return verifyEmail(req,env,url);
   if(m==="GET"&&(p==="/auth/github"||p==="/auth/callback"))return oauth(req,env,url);
-  if(m==="GET"&&["/api/status","/api/capabilities"].includes(p))return json({auth:Boolean(env.DB),githubOAuth:oauthReady(env),google:googleReady(env),email:emailReady(env),accountKey:Boolean(env.DB),inference:originReady(env)||uncensoredReady(env)||Boolean(env.AI),models:publicModels(env)});
+  if(m==="GET"&&["/api/status","/api/capabilities"].includes(p)){
+   let tier="free";try{const user=await session(req,env);if(user)tier=(await plan(env,user.id)).tier}catch{}
+   return json({auth:Boolean(env.DB),githubOAuth:oauthReady(env),google:googleReady(env),email:emailReady(env),accountKey:Boolean(env.DB),inference:originReady(env)||uncensoredReady(env)||Boolean(env.AI),models:publicModels(env,tier)});
+  }
   if(m==="GET"&&p==="/api/health"){
     const started=Date.now();let database=false;
     try{await first(env,"SELECT 1 AS ok");database=true}catch{}
     return json({database:{ok:database,ms:Date.now()-started},inference:{checked:false,configured:publicModels(env).some(x=>x.available)},checked:now()});
   }
-  if(m==="GET"&&p==="/v1/models")return json({object:"list",data:publicModels(env).filter(x=>x.available).map(x=>({id:x.id,object:"model",owned_by:"qevora"}))});
+  if(m==="GET"&&p==="/v1/models"){
+   const user=await apiUser(req,env);
+   return json({object:"list",data:publicModels(env,user?(await plan(env,user.id)).tier:"free").filter(x=>x.available).map(x=>({id:x.id,object:"model",owned_by:"qevora"}))});
+  }
   if(p==="/v1/chat/completions"&&m==="POST"){
     const user=await apiUser(req,env);if(!user)return err("Invalid API key",401);
     const output=await complete(env,user.id,await body(req));return output.response||json(output.result);

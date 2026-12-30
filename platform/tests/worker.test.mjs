@@ -10,7 +10,7 @@ const request=(path,method="GET",body,cookie,origin="https://q.example")=>worker
 const raw="a".repeat(64),hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))),x=>x.toString(16).padStart(2,"0")).join("");
 db.prepare("INSERT INTO users VALUES(?,?,?,?)").run("gh_1","Tester","tester",0);db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(hash,"gh_1",Math.floor(Date.now()/1000)+600);
 const session="__Host-qevora="+raw;
-test("static sites and offline state",async()=>{for(const p of ["/","/developers","/logo.png"]){assert.equal((await request(p)).status,200)}const s=await(await request("/api/status")).json();assert.equal(s.auth,true);assert.equal(s.githubOAuth,false);assert.deepEqual(s.models.map(m=>m.id),["veyra-kestrel","veyra-kestrel-plus","veyra-kestrel-plus-work"]);assert.equal(s.models[0].available,false);assert.equal((await request("/auth/github")).status,503)});
+test("static sites and offline state",async()=>{for(const p of ["/","/developers","/logo.png"]){assert.equal((await request(p)).status,200)}const s=await(await request("/api/status")).json();assert.equal(s.auth,true);assert.equal(s.githubOAuth,false);assert.deepEqual(s.models.map(m=>m.id),["veyra-kestrel"]);assert.equal(s.models[0].available,false);assert.equal((await request("/auth/github")).status,503)});
 test("auth and origin isolation",async()=>{assert.equal((await request("/api/keys")).status,401);assert.equal((await request("/api/keys","POST",{name:"test"},session,"https://evil.example")).status,403);assert.equal((await(await request("/api/me","GET",undefined,session)).json()).user.id,"gh_1");assert.equal((await request("/v1/chat/completions","POST",{})).status,401)});
 test("API keys hashed and revoked",async()=>{const r=await request("/api/keys","POST",{name:"Test"},session);assert.equal(r.status,201);const k=await r.json();assert.match(k.key,/^qv_[a-f0-9]{64}$/);const rows=await(await request("/api/keys","GET",undefined,session)).json();assert.equal(rows.keys[0].name,"Test");assert.equal(rows.keys[0].key,undefined);assert.notEqual(db.prepare("SELECT hash FROM api_keys").get().hash,k.key);assert.equal((await request("/api/keys/"+k.id,"DELETE",undefined,session)).status,200);assert.equal(db.prepare("SELECT count(*) n FROM api_keys").get().n,0)});
 test("completion never fakes a model",()=>{assert.match(validateCompletion({model:"veyra-kestrel-plus"},env),/not connected/);assert.match(validateCompletion({model:"other"},env),/Unknown/);const conf={INFERENCE_URL:"https://origin.example",INFERENCE_TOKEN:"secret",PLUS_ENABLED:"true"};assert.equal(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}]},conf),null);assert.match(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}],stream:true},conf),/Streaming/)});
@@ -233,7 +233,7 @@ test("dedicated Kestrel uses only explicitly configured HTTPS origin",async t=>{
  assert.equal((await request("/api/chat","POST",{model,message:"Hello",mode:"thinking"},cookie)).status,502);
 });
 
-test("Kestrel Plus Work needs a Plus or Team plan on every path",async()=>{
+test("Kestrel Plus models are hidden and blocked outside the Plus and Team plans",async()=>{
  const reg=await request("/api/register","POST",{name:"Work test"}),cookie=reg.headers.get("set-cookie").split(";")[0];
  const me=async()=>(await(await request("/api/me","GET",undefined,cookie)).json()).user,{id}=await me(),model="veyra-kestrel-plus-work";
  const {key}=await(await request("/api/keys","POST",{name:"Work"},cookie)).json();
@@ -244,10 +244,12 @@ test("Kestrel Plus Work needs a Plus or Team plan on every path",async()=>{
   request("/api/playground","POST",{model,messages:[{role:"user",content:"Plan a launch"}]},cookie),
   worker.fetch(new Request("https://q.example/v1/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+key},body:JSON.stringify({model,messages:[{role:"user",content:"Plan a launch"}]})}),env)]);
  try{
-  assert.equal((await me()).plan,"free");
+  const listed=async()=>[(await(await request("/api/capabilities","GET",undefined,cookie)).json()).models.map(m=>m.id),(await(await worker.fetch(new Request("https://q.example/v1/models",{headers:{authorization:"Bearer "+key}}),env)).json()).data.map(m=>m.id)];
+  assert.equal((await me()).plan,"free");assert.deepEqual(await listed(),[["veyra-kestrel"],["veyra-kestrel"]]);
+  assert.equal((await request("/api/playground","POST",{model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}]},cookie)).status,403);
   assert.deepEqual((await paths()).map(r=>r.status),[403,403,403,403]);assert.equal(sent,undefined);
   db.prepare("INSERT INTO subscriptions(user_id,plan,updated) VALUES(?,'team',0)").run(id);
-  assert.equal((await me()).plan,"team");
+  assert.equal((await me()).plan,"team");const every=["veyra-kestrel","veyra-kestrel-plus","veyra-kestrel-plus-work"];assert.deepEqual(await listed(),[every,every]);
   assert.deepEqual((await paths()).map(r=>r.status),[200,200,200,200]);
   assert.match(sent.messages[0].content,/Veyra Kestrel Plus Work.*Work mode/s);
   await request("/api/playground","POST",{model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}]},cookie);

@@ -193,17 +193,16 @@ function plugins(){
  }
 }
 export const modelName=m=>m.name.replace(/^Veyra | · Cloud$/g,"");
-export const locked=(m,user)=>!!m?.plans&&!m.plans.includes(user?.plan);
-// The menus list only what the server lists, so a model appears once it is connected.
-export function offerModels(select,status,user){
+// The server lists only the models on this account's plan, and the menus show only those.
+export function offerModels(select,status){
  for(const m of status.models){
   let option=[...select.options].find(o=>o.value===m.id);
   if(!option){option=new Option("",m.id);select.add(option)}
-  option.disabled=!m.available||locked(m,user);
-  option.textContent=modelName(m)+(!m.available?" · unavailable":locked(m,user)?" · Plus and Team plans":"");
+  option.disabled=!m.available;
+  option.textContent=modelName(m)+(m.available?"":" · unavailable");
  }
 }
-// Saved chats and profiles can name a model that is not offered, or not on this plan.
+// Saved chats and profiles can name a model that is not on this plan.
 export function pickModel(select,id){const o=[...select.options].find(o=>o.value===id);select.value=o&&!o.disabled?id:"veyra-kestrel"}
 export async function initProfile(user,status){
  profileSession=user;
@@ -211,7 +210,7 @@ export async function initProfile(user,status){
  if(!user)return;
  $("profile-toggle").hidden=false;
  const p=await api("/api/profile");
- $("nickname").value=p.name;offerModels($("preferred"),status,user);pickModel($("preferred"),p.model);$("speech").value=p.language||"en-US";
+ $("nickname").value=p.name;offerModels($("preferred"),status);pickModel($("preferred"),p.model);$("speech").value=p.language||"en-US";
  linked=new Set(p.connections.map(x=>x.provider));
  for(const provider of ["github","gmail"]){
   $("providers-list").append(connection(provider,provider==="github"?status.githubOAuth:status.google,p.connections.find(c=>c.provider===provider)));

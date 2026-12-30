@@ -111,7 +111,7 @@ async function hub(){
    card("Public API","Status endpoint responded at "+new Date().toLocaleTimeString());
    for(const [k,name] of Object.entries({auth:"Account database",google:"Google sign-in",githubOAuth:"GitHub sign-in",email:"Email verification"}))card(name,status[k]?"Configured":"Not configured")
   }
-  for(const m of status.models)card(m.name,m.description+" "+(m.available?"Configured · "+m.provider:"Unavailable"),m.plans?"See plans":"Open chat",!m.available?null:m.plans?"/plans":"/chat?model="+m.id)
+  for(const m of status.models)card(m.name,m.description+" "+(m.available?"Configured · "+m.provider:"Unavailable"),"Open chat",m.available?"/chat?model="+m.id:null)
  }
  if(key==="credits"){
   const me=await request("/api/me");if(!me.user){card("Sign in to see credits","Credits are request allowances for your account.","Sign in","/login");return}

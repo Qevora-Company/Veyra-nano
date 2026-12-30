@@ -1,9 +1,9 @@
-import {offerModels,modelName,locked,initProfile,meters,identities,$,api,el,setText,statusLabel,copy,settings,stream} from "/shared.js";
+import {offerModels,modelName,initProfile,meters,identities,$,api,el,setText,statusLabel,copy,settings,stream} from "/shared.js";
 import * as library from "/library.js";
 import {format,save} from "/markdown.js";
 import {mark} from "/mark.js";
 let user=null,status={auth:false,models:[]},usageRows=[],lastAnswer="";
-const example='from openai import OpenAI\n\nclient = OpenAI(\n    base_url="'+location.origin+'/v1",\n    api_key="YOUR_QEVORA_KEY"\n)\n\nresponse = client.chat.completions.create(\n    model="veyra-kestrel-plus",\n    messages=[{"role": "user", "content": "Design a REST API."}]\n)\nprint(response.choices[0].message.content)';
+const example='from openai import OpenAI\n\nclient = OpenAI(\n    base_url="'+location.origin+'/v1",\n    api_key="YOUR_QEVORA_KEY"\n)\n\nresponse = client.chat.completions.create(\n    model="veyra-kestrel",\n    messages=[{"role": "user", "content": "Design a REST API."}]\n)\nprint(response.choices[0].message.content)';
 const notice=text=>setText("dev-notice",text);
 function auth(){if(user){api("/api/logout","POST",{}).then(()=>location.reload());return}$("dev-auth").showModal()}
 $("dev-login").onclick=auth;
@@ -43,12 +43,12 @@ function reportStatus(){
 }
 async function getStatus(){
  status=await api("/api/capabilities");identities(status);
- const modelOk=status.models.some(m=>m.available);for(const list of document.querySelectorAll("[data-facts]")){const c=status.models.find(m=>m.id===list.dataset.facts)?.capabilities;list.replaceChildren(...(c?[c.streaming&&"Streaming in chat",c.thinking&&"Thinking mode",c.maxOutputTokens.toLocaleString()+" output tokens max",c.contextCharacters.toLocaleString()+" characters of context"].filter(Boolean).map(t=>el("li",t)):[]))}
+ const modelOk=status.models.some(m=>m.available);for(const card of document.querySelectorAll("#models .model-card"))card.hidden=!status.models.some(m=>m.id===card.querySelector("[data-facts]").dataset.facts);for(const list of document.querySelectorAll("[data-facts]")){const c=status.models.find(m=>m.id===list.dataset.facts)?.capabilities;list.replaceChildren(...(c?[c.streaming&&"Streaming in chat",c.thinking&&"Thinking mode",c.maxOutputTokens.toLocaleString()+" output tokens max",c.contextCharacters.toLocaleString()+" characters of context"].filter(Boolean).map(t=>el("li",t)):[]))}
  health();setText("dev-status",modelOk?"API online":"Developer preview · inference not connected");$("dev-dot")?.classList.toggle("online",modelOk);
  statusLabel($("normal-status"),status.models.find(m=>m.id==="veyra-kestrel")?.available);statusLabel($("plus-status"),status.models.find(m=>m.id==="veyra-kestrel-plus")?.available);statusLabel($("work-status"),status.models.find(m=>m.id==="veyra-kestrel-plus-work")?.available);
- if($("play-model")){offerModels($("play-model"),status,user);if($("play-model").selectedOptions[0]?.disabled){const available=[...$("play-model").options].find(x=>!x.disabled);if(available)$("play-model").value=available.value}playMode()}
+ if($("play-model")){offerModels($("play-model"),status);if($("play-model").selectedOptions[0]?.disabled){const available=[...$("play-model").options].find(x=>!x.disabled);if(available)$("play-model").value=available.value}playMode()}
  reportStatus();
- $("model-strip")?.replaceChildren(...status.models.map(m=>{const a=el("a",undefined,m.available?"online":"");a.href="/developers/models";a.append(mark(),el("strong",modelName(m)),el("span",!m.available?"Not connected":m.plans?"Plus and Team":"Available"));return a}));
+ $("model-strip")?.replaceChildren(...status.models.map(m=>{const a=el("a",undefined,m.available?"online":"");a.href="/developers/models";a.append(mark(),el("strong",modelName(m)),el("span",m.available?"Available":"Not connected"));return a}));
 }
 $("menu").onclick=e=>{e.stopPropagation();$("console-menu").classList.toggle("open")};
 document.addEventListener("click",e=>{if(!e.target.closest("#console-menu"))$("console-menu").classList.remove("open")});
@@ -120,8 +120,7 @@ if($("new-agent")){
  }catch(e){setText("agent-error",e.message)}};
 }
 try{
- ({user}=await api("/api/me"));await getStatus();if($("agent-model"))offerModels($("agent-model"),status,user);
- for(const b of document.querySelectorAll(".try-model"))if(locked(status.models.find(m=>m.id===b.dataset.model),user)){b.firstChild.textContent="See plans ";b.onclick=()=>location.href="/developers/plans"}
+ ({user}=await api("/api/me"));await getStatus();if($("agent-model"))offerModels($("agent-model"),status);
  const p=await initProfile(user,status);
  if($("agent-list")){await library.init(user);library.onChange(drawAgents);drawAgents()}
  if(user){
