@@ -1,4 +1,5 @@
-Instrument Sans and Bricolage Grotesque, SIL Open Font License 1.1.
+Instrument Sans and Saira (subset, width 118), SIL Open Font License 1.1.
+Copyright 2020 The Saira Project Authors (https://github.com/Omnibus-Type/Saira)
 Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
@@ -93,4 +94,3 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
-Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage)

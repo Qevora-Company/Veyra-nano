@@ -14,6 +14,8 @@ Open http://localhost:4173/chat and /developers. The local static preview has no
 
 One stylesheet, `public/app.css`, serves chat, console, workspace and sign-in. Fonts are self-hosted (SIL OFL, see `public/fonts-license.txt`).
 
+The look comes from the icon: near-black ground, steel plates, one red core, corners cut at 45 degrees top-left and bottom-right (`corner-shape: bevel`, with a rounded fallback). `public/mark.js` draws the icon as live geometry; put `data-mark` on an element for the flat mark or `data-mark="deep"` for the 3D one. Dark is the default theme; a saved choice wins. Under 850px the menus become drawers, pickers become bottom sheets and the composer stays at the bottom.
+
 **Before deploying, apply `schema.sql` again.** It adds `projects`, `chat_meta` and `library`; existing tables are unchanged. Without it, chat history still loads, but projects, pins, renaming and library sync return errors.
 
 - `POST /api/chat` and `/api/playground` accept `stream: true` and reply with server-sent events. The public `/v1` API stays non-streaming.

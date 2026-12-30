@@ -3,6 +3,7 @@ import {voice,bestVoice} from "/voice.js";
 import {nano} from "/nano.js";
 import {save,format} from "/markdown.js";
 import {find} from "/library.js";
+import {mark} from "/mark.js";
 import {initProfile,meters,identities,$,api,el,setText,copy,stream} from "/shared.js";
 let user=null,status={auth:false,models:[]},chatId=null,busy=false,resolving=false,controller=null;
 let chats=[],projects=[],project=null,agent=null,attachments=[];
@@ -12,7 +13,7 @@ const warn=text=>notice.textContent=text;
 const requested=params.get("model");if([...model.options].some(x=>x.value===requested))model.value=requested;
 const local=()=>model.value==="nano-local";
 const closeRail=()=>$("rail").classList.remove("open");
-function auth(){if(call.active)call.stop();if(user){api("/api/logout","POST",{}).then(()=>location.reload());return}$("auth-dialog").showModal()}
+function auth(){if(call.active)call.stop();if(!user&&prompt.value.trim())sessionStorage.setItem("tool-draft",prompt.value);if(user){api("/api/logout","POST",{}).then(()=>location.reload());return}$("auth-dialog").showModal()}
 function button(label,fn,cls="tiny"){const b=el("button",label,cls);b.type="button";b.onclick=fn;return b}
 function title(text){setText("chat-title",text||"Veyra")}
 function context(){
@@ -56,8 +57,11 @@ function menu(open){
  if(open)$("choices").querySelector('[aria-pressed="true"]')?.focus();
 }
 $("pick").onclick=()=>menu($("choices").hidden);
-document.addEventListener("click",e=>{if(!e.target.closest(".model-selector"))menu(false)});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("choices").hidden){menu(false);$("pick").focus()}});
+const tray=open=>{$("tools").hidden=!open;$("more").setAttribute("aria-expanded",String(open))};
+$("more").onclick=()=>tray($("tools").hidden);
+$("tools").addEventListener("click",e=>{if(e.target.closest("button"))tray(false)});
+document.addEventListener("click",e=>{if(e.target.id==="choices"||!e.target.closest(".model-selector"))menu(false);if(!e.target.closest(".tool-menu"))tray(false)});
+document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(!$("choices").hidden){menu(false);$("pick").focus()}if(!$("tools").hidden){tray(false);$("more").focus()}});
 function drawModels(){
  for(const b of $("choices").querySelectorAll("button"))b.remove();
  const after=$("choices").querySelector("small");
@@ -76,7 +80,7 @@ const starters=[...document.querySelectorAll(".suggestion")].map(b=>[b,b.dataset
 const examples=[["Sort a list","sort: mango, lime, apple","Put lines in order"],["Format JSON",'format json: {"hello":"world"}',"Indent and check"],["Count words","count words: ","Count what you paste"],["Remove duplicates","deduplicate: red, blue, red","Keep one of each"]];
 function updateMode(){
  setText("selection",model.selectedOptions[0].text);
- setText("privacy",local()?(user?"Nano Local · Text stays in this tab":"Nano Local runs text tools only. Sign in to chat with Kestrel."):"Veyra can make mistakes. Check important answers.");
+ setText("privacy",local()?(user?"Nano Local · Text stays in this tab":"Nano Local runs text tools only. Sign in to chat with Kestrel."):user?"Veyra can make mistakes. Check important answers.":"Sign in to send. Nano Local works without an account.");
  prompt.placeholder=local()?"Try “sort: mango, lime, apple” or type help":"Ask Veyra anything…";
  for(const b of $("choices").querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.value===model.value));
  starters.forEach(([b,p,t,d],i)=>{b.dataset.prompt=local()?examples[i][1]:p;b.querySelector("strong").textContent=local()?examples[i][0]:t;b.querySelector("small").textContent=local()?examples[i][2]:d});
@@ -101,7 +105,7 @@ function tools(bubble,content){
 }
 function showMessage(role,content){
  $("welcome").hidden=true;const item=el("div",undefined,"message "+role);
- if(role==="assistant"){const img=el("img",undefined,"message-logo");img.src="/logo.png";img.alt="Veyra";item.append(img)}
+ if(role==="assistant"){const logo=el("span",undefined,"message-logo");logo.append(mark());item.append(logo)}
  item.dataset.md="## "+(role==="assistant"?"Veyra":"You")+"\n\n"+content;
  const bubble=el("div",role==="user"?content:undefined,"bubble");bubble.dir="auto";
  if(role==="assistant"){const body=el("div",undefined,"answer");format(body,content);bubble.append(body);if(content)tools(bubble,content)}
@@ -251,12 +255,12 @@ try{
  const profile=await initProfile(user,status);
  if(!requested&&!busy&&!chatId&&!prompt.value){
   if(profile?.model)model.value=profile.model;
-  else if(user&&status.models.find(m=>m.id==="veyra-kestrel")?.available)model.value="veyra-kestrel";
+  else if(status.models.find(m=>m.id==="veyra-kestrel")?.available)model.value="veyra-kestrel";
  }
  updateMode();
  const online=status.models.some(x=>x.available);$("status-dot").classList.toggle("online",online);setText("status-text",online?"Models connected":"Cloud models offline");
  if(user){
-  setText("account-name",user.name);setText("account-sub",user.github_login);setText("signin","Sign out");setText("account-button","Profile");$("account-button").onclick=()=>$("profile-toggle").click();
+  setText("account-name",user.name);const hour=new Date().getHours();setText("hello","Good "+(hour<12?"morning":hour<18?"afternoon":"evening")+", "+user.name.split(" ")[0]);$("avatar").textContent=user.name.trim()[0]?.toUpperCase()||"V";setText("account-sub",user.github_login);$("signin").hidden=true;setText("account-button","Profile");$("account-button").onclick=()=>$("profile-toggle").click();
   projects=await api("/api/projects").then(x=>x.projects).catch(()=>[]);
   await loadHistory();
  }
@@ -270,8 +274,10 @@ if(!workspacePage){
  context();
  if(params.size&&!params.has("next"))window.history.replaceState(null,"","/chat");
 }
+// On phones the composer always sits at the bottom, within thumb reach.
+const small=matchMedia("(max-width:850px)");small.addEventListener("change",()=>dock());
 function dock(){
- const target=$("welcome").hidden?$("dock"):$("start-composer");
+ const target=$("welcome").hidden||small.matches?$("dock"):$("start-composer");
  if($("composer-wrap").parentElement!==target)target.append($("composer-wrap"));
 }
 new MutationObserver(dock).observe($("welcome"),{attributes:true,attributeFilter:["hidden"]});dock();

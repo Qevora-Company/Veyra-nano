@@ -1,5 +1,6 @@
 import {$,api,el} from "/shared.js";
 import * as library from "/library.js";
+import {mark} from "/mark.js";
 const {TOOL_NAMES}=library;
 let workspaceUser=null,data={projects:[],chats:[]};
 export const workspacePage=["/plugins","/skills","/projects","/plans"].includes(location.pathname);
@@ -77,7 +78,7 @@ async function reviewMcp(record,query=""){
  });
 }
 
-function emptyState(title,text){const n=el("section",undefined,"workspace-empty");n.append(el("h2",title),el("p",text));return n}
+function emptyState(title,text){const n=el("section",undefined,"workspace-empty");n.append(mark(),el("h2",title),el("p",text));return n}
 function renderLibrary(){
  const host=$("plugin-list");if(!host)return;
  const skills=location.pathname==="/skills",rows=library.all().filter(x=>skills?x.type==="skill":x.type==="tool"||x.type==="mcp");
@@ -190,7 +191,7 @@ export async function initWorkspace(user,extra){
   const note=el("p",undefined,"muted");note.id="sync-note";main.append(note,host);renderLibrary();
  }else{
   const p=$("prompt"),host=el("div",undefined,"mention-list");host.id="mention-list";host.hidden=true;p.after(host);
-  const at=button("@",()=>{p.focus();p.setRangeText((p.value.slice(0,p.selectionStart).endsWith(" ")||p.selectionStart===0?"":" ")+"@",p.selectionStart,p.selectionEnd,"end");renderMentions()},"icon-button");at.title="Mention a plugin or skill";at.setAttribute("aria-label","Mention a plugin or skill");$("browse").after(at);
+  const at=button("",()=>{p.focus();p.setRangeText((p.value.slice(0,p.selectionStart).endsWith(" ")||p.selectionStart===0?"":" ")+"@",p.selectionStart,p.selectionEnd,"end");renderMentions()},"tool-item");at.append(el("span","@","at"),el("span","Mention a skill or plugin"));$("browse").after(at);
   p.addEventListener("input",renderMentions);p.addEventListener("click",renderMentions);p.addEventListener("keydown",e=>{if(e.key==="Escape")host.hidden=true});
   const draft=sessionStorage.getItem("plugin-draft");if(draft){sessionStorage.removeItem("plugin-draft");p.value=draft;p.focus();renderMentions()}
  }

@@ -1,6 +1,7 @@
 import {initProfile,meters,identities,$,api,el,setText,statusLabel,copy,settings,stream} from "/shared.js";
 import * as library from "/library.js";
 import {format,save} from "/markdown.js";
+import {mark} from "/mark.js";
 let user=null,status={auth:false,models:[]},usageRows=[],lastAnswer="";
 const example='from openai import OpenAI\n\nclient = OpenAI(\n    base_url="'+location.origin+'/v1",\n    api_key="YOUR_QEVORA_KEY"\n)\n\nresponse = client.chat.completions.create(\n    model="veyra-kestrel-plus",\n    messages=[{"role": "user", "content": "Design a REST API."}]\n)\nprint(response.choices[0].message.content)';
 const notice=text=>setText("dev-notice",text);
@@ -47,7 +48,10 @@ async function getStatus(){
  statusLabel($("normal-status"),status.models.find(m=>m.id==="veyra-kestrel")?.available);statusLabel($("plus-status"),status.models.find(m=>m.id==="veyra-kestrel-plus")?.available);
  if($("play-model")){for(const option of $("play-model").options){const model=status.models.find(m=>m.id===option.value);option.disabled=!model?.available;option.textContent=option.textContent.replace(/ · unavailable$/,"")+(option.disabled?" · unavailable":"")}if($("play-model").selectedOptions[0]?.disabled){const available=[...$("play-model").options].find(x=>!x.disabled);if(available)$("play-model").value=available.value}playMode()}
  reportStatus();
+ $("model-strip")?.replaceChildren(...status.models.map(m=>{const a=el("a",undefined,m.available?"online":"");a.href="/developers/models";a.append(mark(),el("strong",m.name.replace(/^Veyra | · Cloud$/g,"")),el("span",m.available?"Available":"Not connected"));return a}));
 }
+$("menu").onclick=e=>{e.stopPropagation();$("console-menu").classList.toggle("open")};
+document.addEventListener("click",e=>{if(!e.target.closest("#console-menu"))$("console-menu").classList.remove("open")});
 async function health(){
  if(!$("health"))return;
  try{const h=await api("/api/health");$("health").textContent=h.database.ok?"Responding · "+h.database.ms+" ms":"Not responding";$("health").classList.toggle("online",h.database.ok)}
@@ -119,7 +123,8 @@ try{
  await getStatus();({user}=await api("/api/me"));const p=await initProfile(user,status);
  if($("agent-list")){await library.init(user);library.onChange(drawAgents);drawAgents()}
  if(user){
-  const hour=new Date().getHours();setText("greeting","Good "+(hour<12?"morning":hour<18?"afternoon":"evening")+", "+user.name);setText("dev-login","Sign out");setText("dev-account",user.name);
+  for(const n of document.querySelectorAll(".needs-user"))n.hidden=false;
+  const hour=new Date().getHours();setText("greeting","Good "+(hour<12?"morning":hour<18?"afternoon":"evening")+", "+user.name);$("dev-login").hidden=true;setText("dev-account",user.name);
   setText("account-summary",user.name);setText("account-description","Your Veyra account · "+(user.github_login||"Personal account"));
   if($("account-details")){$("account-details").hidden=false;setText("manage-account","Edit profile");const target=$("account-connections");for(const provider of ["github","gmail"]){const c=p?.connections?.find(x=>x.provider===provider);target.append(el("p",(provider==="github"?"GitHub":"Gmail")+" · "+(c?c.identity:"Not connected")))}}
   await refresh();await planStatus().catch(e=>setText("plan-status",e.message));

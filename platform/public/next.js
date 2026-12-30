@@ -1,10 +1,11 @@
+import {mark} from "/mark.js";
 const $=id=>document.getElementById(id),path=location.pathname;
 function element(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}
 function link(text,url){const n=element("a",text);n.href=url;return n}
 function action(label,fn){const b=element("button",label,"launch");b.type="button";b.onclick=fn;return b}
 const routes={home:"Home",chat:"Chat",models:"Models",tools:"Tools",plugins:"Plugins",plans:"Plans",developers:"Console",docs:"Docs",credits:"Credits",status:"Status"};
 const commands=element("dialog");commands.id="commands";document.body.append(commands);
-commands.append(action("Close ×",()=>commands.close()),element("h2","Go to"));
+const commandHead=element("div",null,"dialog-head");commandHead.append(element("h2","Go to"),action("Close",()=>commands.close()));commands.append(commandHead);
 for(const [url,label] of Object.entries(routes)){
  const a=link(label,"/"+url);if(path==="/"+url)a.setAttribute("aria-current","page");
  if(document.body.classList.contains("hub"))$("links")?.append(a);commands.append(a.cloneNode(true))
@@ -24,9 +25,9 @@ const dialog=$("auth-dialog")||$("dev-auth");
 if(dialog){
  const form=element("section",null,"auth-pane");form.append(...dialog.childNodes);
  const scene=element("section",null,"voice-scene"),orb=element("div",null,"welcome-sphere"),line=element("h2","Hello there. Ready to try Veyra?");
- const art=element("div",null,"welcome-art");art.append(orb);
+ const art=element("div",null,"welcome-art");orb.append(mark(true));art.append(orb);
  const words=element("div",null,"welcome-words");words.append(line,element("p","Your space to think, create and build."));
- scene.append(art,words);dialog.append(scene,form);
+ scene.append(art,words);dialog.append(scene,form);dialog.setAttribute("autofocus","");dialog.tabIndex=-1;
  const phrase="Hello there. How are you? Ready to try me? I'm Veyra.";
  const synth=window.speechSynthesis;
  let attempted=false,spoken=false,waiting=false,serial=0;
@@ -50,7 +51,7 @@ if(dialog){
   if(!synth)return;
   if(synth.getVoices().length)greet();else setTimeout(()=>{if(!attempted)greet()},300);
  }
- new MutationObserver(()=>{if(dialog.open)opened();else{serial++;synth?.cancel();waiting=false;scene.classList.remove("speaking")}}).observe(dialog,{attributes:true,attributeFilter:["open"]});
+ new MutationObserver(()=>{if(dialog.open){dialog.focus();dialog.scrollTop=0;opened()}else{serial++;synth?.cancel();waiting=false;scene.classList.remove("speaking")}}).observe(dialog,{attributes:true,attributeFilter:["open"]});
  synth?.addEventListener("voiceschanged",()=>{if(dialog.open&&!attempted)greet()});
  // Chrome/iOS can reject autoplay without activation. Use the first ordinary gesture,
  // never a separate voice control, and only while this sign-in screen is open.
@@ -102,7 +103,7 @@ async function hub(){
  if(key==="plugins"){
   document.body.classList.add("plugins-page");
   const empty=element("section",null,"plugins-empty");
-  empty.append(element("div",null,"plugin-mark"),element("h2","No plugins yet"),element("p","Your plugins will appear here."));
+  empty.append(mark(),element("h2","No plugins yet"),element("p","Your plugins will appear here."));
   $("cards").append(empty);
  }
  if(key==="models"||key==="status"){
