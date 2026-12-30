@@ -27,11 +27,12 @@ function snippet(info,text,done){
  bar.append(el("strong",name),button("Wrap",b=>b.textContent=pre.classList.toggle("wrapped")?"Unwrap":"Wrap"),button("Copy",b=>copy(text,b)),button("Download",()=>save(name,text)));
  if(done&&["html","svg"].includes(ext))bar.append(button("Preview",b=>{
   const open=box.querySelector("iframe");
-  if(open){open.remove();b.textContent="Preview";return}
-  // Sandboxed without same-origin or script permission, so model output cannot run.
-  const frame=el("iframe"),form=el("form"),field=el("input");frame.setAttribute("sandbox","");frame.title="Preview of "+name;frame.name="preview-"+crypto.randomUUID();
+  if(open){box.querySelector(".full-preview")?.remove();open.remove();b.textContent="Preview";return}
+  // The page runs its own scripts in an isolated origin: no cookies, no network, no access to Veyra.
+  const frame=el("iframe"),form=el("form"),field=el("input");frame.setAttribute("sandbox","allow-scripts");frame.title="Preview of "+name;frame.name="preview-"+crypto.randomUUID();
   form.method="post";form.action="/preview";form.target=frame.name;form.hidden=true;field.type="hidden";field.name="html";field.value=text;form.append(field);
-  box.append(frame,form);form.submit();form.remove();b.textContent="Close preview";
+  const full=button("Full screen",()=>frame.requestFullscreen?.());full.classList.add("full-preview");
+  box.append(full,frame,form);form.submit();form.remove();b.textContent="Close preview";
  }));
  if(["txt","md","csv"].includes(ext))code.textContent=text;else highlight(code,ext,text);
  pre.append(code);box.append(bar,pre);return box;

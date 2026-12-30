@@ -11,7 +11,9 @@ export function record(value){
  const name=String(value.name||"").trim(),type=String(value.type||""),slug=String(value.slug||name.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")).trim();
  if(!name||name.length>48||!/^[a-z0-9][a-z0-9-]{0,39}$/.test(slug)||!["skill","tool","mcp","agent"].includes(type))throw Error("Choose a name and a valid handle.");
  const out={name,slug,type};
- if(type==="skill"||type==="agent"){const text=String(value.instructions||"").trim();if(!text||text.length>4000)throw Error("Instructions must contain 1–4000 characters.");out.instructions=text}
+ const max=type==="skill"?10000:4000;
+ if(type==="skill"||type==="agent"){const text=String(value.instructions||"").trim();if(!text||text.length>max)throw Error("Instructions must contain 1–"+max+" characters.");out.instructions=text}
+ if(type==="skill"&&value.description)out.description=String(value.description).trim().slice(0,200);
  if(type==="tool"){if(!Object.hasOwn(TOOL_NAMES,value.tool))throw Error("Choose one of the supported public tools.");out.tool=value.tool}
  if(type==="mcp"){let u;try{u=new URL(value.url)}catch{throw Error("Enter an HTTPS endpoint.")}if(u.protocol!=="https:"||u.username||u.password||u.search||u.hash)throw Error("Use HTTPS without credentials, query parameters or fragments.");if(u.href.length>500)throw Error("Endpoint URL too long.");out.url=u.href}
  if(type==="agent"){out.model=String(value.model||"veyra-kestrel");out.skills=Array.isArray(value.skills)?value.skills.slice(0,5):[]}
@@ -26,6 +28,10 @@ export function add(value){
  if(items.some(x=>x.slug===item.slug))throw Error("That @handle already exists.");
  if(items.length>=50)throw Error("Maximum 50 saved items.");
  commit([...items,item]);return item;
+}
+export function update(slug,value){
+ const item=record({...value,slug});
+ commit(items.map(x=>x.slug===slug?item:x));return item;
 }
 export const remove=slug=>commit(items.filter(x=>x.slug!==slug));
 const read=k=>{try{return JSON.parse(localStorage.getItem(k)||"[]").map(record)}catch{return []}};

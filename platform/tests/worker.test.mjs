@@ -176,7 +176,7 @@ test("hosted prompt avoids mandatory introductions and allows continuation after
  env.AI={run:async(id,input)=>{
   assert.match(input.messages[0].content,/Do not introduce yourself/);
   assert.equal(input.max_tokens,8192);
-  assert.ok(input.messages.slice(1).reduce((n,x)=>n+x.content.length,0)<=12000);
+  assert.ok(input.messages.slice(1).reduce((n,x)=>n+x.content.length,0)<=24000);
   return {choices:[{message:{content:calls++?"done":"x".repeat(18000)},finish_reason:calls===1?"length":"stop"}]};
  }};
  t.after(()=>delete env.AI);
@@ -288,6 +288,34 @@ test("a file requested from another build is never cached",async()=>{
 test("privacy and terms pages are public",async()=>{
  for(const p of ["/privacy","/terms"]){const r=await request(p);assert.equal(r.status,200,p);assert.match(await r.text(),/Contact/)}
  assert.match(await(await request("/chat")).text(),/href="\/privacy"/);
+});
+test("website requests get the design brief and more room",async()=>{
+ const reg=await request("/api/register","POST",{name:"Site test"}),cookie=reg.headers.get("set-cookie").split(";")[0];
+ let sent;env.AI={run:async(_,input)=>{sent=input;return {response:"Done"}}};
+ try{
+  const ask=content=>request("/api/playground","POST",{model:"veyra-kestrel",messages:[{role:"user",content}]},cookie);
+  await ask("Make me a website for a bakery");assert.match(sent.messages[0].content,/single fenced html block/);assert.equal(sent.max_tokens,16000);
+  await ask("Explain recursion");assert.doesNotMatch(sent.messages[0].content,/single fenced html block/);assert.equal(sent.max_tokens,8192);
+ }finally{delete env.AI}
+});
+test("spoken lines are made once; replies are spoken for signed-in users within a daily cap",async()=>{
+ let calls=0;env.AI={run:async(model,input)=>{calls++;assert.equal(model,"@cf/deepgram/aura-2-en");assert.equal(input.speaker,"thalia");return new Response("ID3fake")}};
+ try{
+  for(let i=0;i<2;i++){const r=await request("/voice/welcome/0");assert.equal(r.status,200);assert.equal(r.headers.get("content-type"),"audio/mpeg");assert.equal(await r.text(),"ID3fake")}
+  assert.equal(calls,1);
+  assert.equal((await request("/voice/welcome/99")).status,404);assert.equal((await request("/voice/nope/0")).status,404);
+  assert.equal((await request("/api/speech","POST",{text:"Hello"})).status,401);
+  const say=text=>request("/api/speech","POST",{text},session);
+  assert.equal((await say("مرحبا")).status,400);assert.equal((await say("x".repeat(321))).status,400);
+  for(let i=0;i<3;i++)assert.equal((await say("x".repeat(300))).status,200);
+  assert.equal((await say("x")).status,429);assert.equal(calls,4);
+ }finally{delete env.AI}
+});
+test("long skills with a description sync to the account",async()=>{
+ const item={name:"Long skill",slug:"long-skill",type:"skill",description:"Use for tests",instructions:"x".repeat(10000)};
+ const r=await request("/api/library","PUT",{items:Array.from({length:14},(_,i)=>({...item,slug:"skill-"+i}))},session);
+ assert.equal(r.status,200);const {items}=await r.json();assert.equal(items[13].description,"Use for tests");
+ assert.equal((await request("/api/library","PUT",{items:[{...item,instructions:"x".repeat(10001)}]},session)).status,400);
 });
 test("pages list only models that work",async()=>{
  for(const path of ["/chat","/plans","/developers","/developers/models","/developers/playground","/developers/plans","/developers/docs","/models","/home"]){
@@ -457,9 +485,9 @@ test("saved skills and agents are validated and private",async()=>{
  for(const p of ["/skills","/projects"])assert.equal((await request(p)).status,200);
  assert.equal((await(await request("/api/health")).json()).database.ok,true);
 });
-test("preview frame is sandboxed, script free and same origin only",async()=>{
+test("preview frame runs isolated, offline and same origin only",async()=>{
  const send=origin=>worker.fetch(new Request("https://q.example/preview",{method:"POST",headers:{origin,"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({html:"<script>x()</script><h1>Hi</h1>"}).toString()}),env);
  assert.equal((await send("https://evil.example")).status,403);
  const r=await send("https://q.example");assert.equal(r.status,200);
- assert.match(r.headers.get("content-security-policy"),/^sandbox; default-src 'none'/);
+ const csp=r.headers.get("content-security-policy");assert.match(csp,/^sandbox allow-scripts; default-src 'none'/);assert.doesNotMatch(csp,/allow-same-origin|connect-src/);
 });

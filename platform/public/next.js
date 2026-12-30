@@ -1,4 +1,5 @@
 import {mark} from "/mark.js";
+import * as sound from "/speech.js";
 const $=id=>document.getElementById(id),path=location.pathname;
 function element(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}
 function link(text,url){const n=element("a",text);n.href=url;return n}
@@ -37,7 +38,16 @@ if(dialog){
   const score=v=>(/natural|neural|enhanced|premium/i.test(v.name)?12:0)+(/google|samantha|jenny|aria|ava|sonia/i.test(v.name)?5:0)+(v.lang==="en-US"?3:0)+(v.localService?2:0)+(v.default?1:0);
   return english.sort((a,b)=>score(b)-score(a))[0]||null;
  }
- function greet(){
+ async function greet(){
+  if(!dialog.open||spoken||waiting)return;
+  waiting=true;attempted=true;const turn=++serial;
+  const played=await sound.line("welcome",()=>{if(turn===serial){spoken=true;scene.classList.add("speaking")}});
+  if(turn!==serial)return;
+  waiting=false;scene.classList.remove("speaking");
+  // No server voice: use the browser's, when sound is allowed at all.
+  if(!played&&await sound.unlock())speak();
+ }
+ function speak(){
   if(!dialog.open||spoken||waiting||!synth||!("SpeechSynthesisUtterance"in window))return;
   attempted=true;waiting=true;const session=++serial,u=new SpeechSynthesisUtterance(phrase);u.lang="en-US";const v=bestVoice();if(v){u.voice=v;u.lang=v.lang}u.rate=.96;u.pitch=1.02;u.volume=.85;
   u.onstart=()=>{if(session!==serial)return;spoken=true;scene.classList.add("speaking")};
@@ -46,16 +56,11 @@ if(dialog){
   try{synth.speak(u)}catch{done()}
   setTimeout(()=>{if(session===serial&&waiting&&!spoken){waiting=false;serial++;synth.cancel()}},2300);
  }
- function opened(){
-  attempted=false;spoken=false;waiting=false;
-  if(!synth)return;
-  if(synth.getVoices().length)greet();else setTimeout(()=>{if(!attempted)greet()},300);
- }
- new MutationObserver(()=>{if(dialog.open){dialog.focus();dialog.scrollTop=0;opened()}else{serial++;synth?.cancel();waiting=false;scene.classList.remove("speaking")}}).observe(dialog,{attributes:true,attributeFilter:["open"]});
- synth?.addEventListener("voiceschanged",()=>{if(dialog.open&&!attempted)greet()});
+ function opened(){attempted=false;spoken=false;waiting=false;greet()}
+ new MutationObserver(()=>{if(dialog.open){dialog.focus();dialog.scrollTop=0;opened()}else{serial++;sound.hush();synth?.cancel();waiting=false;scene.classList.remove("speaking")}}).observe(dialog,{attributes:true,attributeFilter:["open"]});
  // Chrome/iOS can reject autoplay without activation. Use the first ordinary gesture,
  // never a separate voice control, and only while this sign-in screen is open.
- function gesture(){if(dialog.open&&!spoken){if(waiting){serial++;synth?.cancel();waiting=false}greet()}}
+ function gesture(){if(dialog.open&&!spoken){sound.unlock().then(()=>{if(spoken)return;if(waiting){serial++;synth?.cancel();waiting=false}greet()})}}
  document.addEventListener("click",gesture,{capture:true,passive:true});
  document.addEventListener("keydown",gesture,{capture:true});
  const destination=pathname=>["/plugins","/skills","/projects","/plans"].includes(pathname)||/^\/developers(?:\/(?:models|playground|downloads|keys|usage|agents|credits|plans|docs|status|account))?$/.test(pathname||"")?pathname:"/chat";

@@ -1,5 +1,6 @@
 import {initWorkspace,workspacePage,expandPluginMessage,offerPluginImport,hasPluginMention,mentioned} from "/workspace.js";
 import {voice,bestVoice} from "/voice.js";
+import * as sound from "/speech.js";
 import {save,format} from "/markdown.js";
 import {find} from "/library.js";
 import {mark} from "/mark.js";
@@ -43,7 +44,7 @@ $("composer").addEventListener("drop",e=>{e.preventDefault();warn("");attach(e.d
 const withFiles=message=>message+attachments.map(f=>{const ext=f.name.split(".").pop().toLowerCase(),fence=f.text.includes("```")?"":"```";return "\n\nFile: "+f.name+"\n"+(fence?fence+ext+" "+f.name+"\n":"")+f.text+(fence?"\n"+fence:"")}).join("");
 
 document.querySelectorAll(".suggestion").forEach(b=>b.onclick=()=>{prompt.value=b.dataset.prompt+" ";prompt.focus()});
-const call=voice({$,setText,warn,interrupt:()=>controller?.abort(),ready:()=>!busy&&(!!user||!!auth()),send:text=>{if(busy||prompt.value.trim()){call.stop("Your draft was kept. Start voice chat again when ready.");return}prompt.value=text;$("composer").requestSubmit()}});
+const call=voice({$,setText,warn,sound,interrupt:()=>controller?.abort(),ready:()=>!busy&&(!!user||!!auth()),send:text=>{if(busy||prompt.value.trim()){call.stop("Your draft was kept. Start voice chat again when ready.");return}prompt.value=text;$("composer").requestSubmit()}});
 
 // Model selector
 const ABOUT={"veyra-kestrel":"Everyday conversation, code reviews and quick fixes.",
@@ -90,7 +91,13 @@ const nearBottom=()=>scroller.scrollHeight-scroller.scrollTop-scroller.clientHei
 const toBottom=()=>scroller.scrollTop=scroller.scrollHeight;
 function readAloud(content){
  if(call.active)call.stop();if(!("speechSynthesis"in window)){warn("Voice playback not supported.");return}
- speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(content.replace(/```[\s\S]*?```/g," ").replace(/[*_#`|>]/g,""));const v=bestVoice($("language").value);if(v)u.voice=v;u.lang=v?.lang||$("language").value;speechSynthesis.speak(u);
+ speechSynthesis.cancel();sound.hush();
+ const text=content.replace(/```[\s\S]*?```/g," ").replace(/[*_#`|>]/g,""),language=$("language").value;
+ const browser=()=>{const u=new SpeechSynthesisUtterance(text),v=bestVoice(language);if(v)u.voice=v;u.lang=v?.lang||language;speechSynthesis.speak(u)};
+ if(language==="ar-EG"||/[\u0600-\u06ff]/.test(text))return browser();
+ // Veyra's voice for short replies; the browser's voice for long ones or when the daily voice allowance is used up.
+ sound.unlock();if(text.length>300)return browser();
+ sound.say(text).then(ok=>{if(!ok)browser()});
 }
 function tools(bubble,content){
  const bar=el("div",undefined,"bubble-tools");
