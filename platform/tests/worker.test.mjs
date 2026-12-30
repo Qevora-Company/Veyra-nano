@@ -285,6 +285,10 @@ test("a file requested from another build is never cached",async()=>{
  assert.match((await request(current)).headers.get("cache-control"),/max-age/);
  assert.equal((await request("/static/000000000000/chat.js")).headers.get("cache-control"),"no-store");
 });
+test("privacy and terms pages are public",async()=>{
+ for(const p of ["/privacy","/terms"]){const r=await request(p);assert.equal(r.status,200,p);assert.match(await r.text(),/Contact/)}
+ assert.match(await(await request("/chat")).text(),/href="\/privacy"/);
+});
 test("pages list only models that work",async()=>{
  for(const path of ["/chat","/plans","/developers","/developers/models","/developers/playground","/developers/plans","/developers/docs","/models","/home"]){
   const html=await(await request(path)).text();assert.doesNotMatch(html,/Nano|Uncensored/,path);

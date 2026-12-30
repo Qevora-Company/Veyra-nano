@@ -448,6 +448,8 @@ legend{font-size:13px;font-weight:500;padding:0 4px}
 .admin-actions{display:flex;flex-wrap:wrap;gap:8px}.admin-actions select{min-width:104px}
 @media(max-width:850px){.hub .admin-row{grid-template-columns:minmax(0,1fr);gap:14px}.admin-actions select{flex:1}}
 
+.legal main{max-width:760px}.legal h2{font-size:20px;margin:30px 0 8px}.legal li{margin-bottom:8px}.legal main a{color:var(--red)}.legal nav a{color:var(--muted)}
+
 :root[data-size=large] :is(.bubble,#prompt,.hub article p){font-size:18px}
 :root[data-size=larger] :is(.bubble,#prompt,.hub article p){font-size:21px}
 
