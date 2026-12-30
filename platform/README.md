@@ -50,13 +50,16 @@ Free is the default. The console reads GET /api/plan and posts a requested tier 
 
 ## Nano and voice
 
+**Nano is not listed on the website.** It is still in training. Add it back only when a trained build passes its checks. Nano Local (`public/nano.js`, `public/router.js`, `local.template`) stays in the source and at the unlinked `/Veyra-Nano-Local.html`.
+
 Nano Local runs an on-device neural intent classifier and explicit text operations. It uses reviewed responses, not generative inference. Rebuild with NumPy using OPENBLAS_NUM_THREADS=1 python platform/tests/train-local.py. This regenerates public/router.js from intent-data.json. The Worker build also packages a self-contained offline HTML download. Browser voice uses the browser vendor's speech recognition and synthesis and can transmit audio for processing. Voice chat submits recognized speech automatically until stopped. Model request activity is measured on the client. No token streaming or access to private reasoning.
 
-The separate Windows Nano experiment uses the Rust engine pinned by .github/workflows/nano-talk.yml. It runs small CPU pretraining and supervised tuning, reports three held-out example losses plus sample completions, and packages the executable and checkpoints. The artifact is experimental, requires access to the repository and expires after 30 days. Replace the console download URL when publishing a later verified artifact.
+The separate Windows Nano experiment uses the Rust engine pinned by .github/workflows/nano-talk.yml. It runs small CPU pretraining and supervised tuning, reports three held-out example losses plus sample completions, and packages the executable and checkpoints. The artifact is experimental, requires access to the repository and expires after 30 days.
 
 ### Dedicated Kestrel Uncensored origin
 
-The public model ID `veyra-kestrel-uncensored` is unavailable until both
+The public model ID `veyra-kestrel-uncensored` is unavailable, and hidden from every
+model list, until both
 `UNCENSORED_INFERENCE_URL` (trusted HTTPS base URL) and
 `UNCENSORED_INFERENCE_TOKEN` (secret) are configured on the Worker.
 The origin must serve Kestrel's /v1/chat/completions endpoint and report
@@ -89,7 +92,7 @@ supported by this initial gateway. Plugin configurations remain browser-local.
 Microsoft Learn is optional; the gallery is still empty until users add plugins.
 
 Developer URLs are /developers, /developers/models, /developers/playground,
-/developers/downloads, /developers/keys, /developers/usage, /developers/plans,
+/developers/keys, /developers/usage, /developers/plans,
 /developers/docs, /developers/status and /developers/account. Each response
 contains only the selected main page, sharing the common navigation and
 account dialogs. Usage comes from D1 and exports actual successful-call rows.

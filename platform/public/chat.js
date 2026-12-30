@@ -1,17 +1,15 @@
 import {initWorkspace,workspacePage,expandPluginMessage,offerPluginImport,hasPluginMention,mentioned} from "/workspace.js";
 import {voice,bestVoice} from "/voice.js";
-import {nano} from "/nano.js";
 import {save,format} from "/markdown.js";
 import {find} from "/library.js";
 import {mark} from "/mark.js";
-import {initProfile,meters,identities,$,api,el,setText,copy,stream} from "/shared.js";
+import {offerModels,pickModel,initProfile,meters,identities,$,api,el,setText,copy,stream} from "/shared.js";
 let user=null,status={auth:false,models:[]},chatId=null,busy=false,resolving=false,controller=null;
 let chats=[],projects=[],project=null,agent=null,attachments=[];
 const params=new URLSearchParams(location.search);
 const prompt=$("prompt"),model=$("model"),thinking=$("thinking"),notice=$("notice"),scroller=$("chat-scroll");
 const warn=text=>notice.textContent=text;
 const requested=params.get("model");if([...model.options].some(x=>x.value===requested))model.value=requested;
-const local=()=>model.value==="nano-local";
 const closeRail=()=>$("rail").classList.remove("open");
 function auth(){if(call.active)call.stop();if(!user&&prompt.value.trim())sessionStorage.setItem("tool-draft",prompt.value);if(user){api("/api/logout","POST",{}).then(()=>location.reload());return}$("auth-dialog").showModal()}
 function button(label,fn,cls="tiny"){const b=el("button",label,cls);b.type="button";b.onclick=fn;return b}
@@ -45,13 +43,11 @@ $("composer").addEventListener("drop",e=>{e.preventDefault();warn("");attach(e.d
 const withFiles=message=>message+attachments.map(f=>{const ext=f.name.split(".").pop().toLowerCase(),fence=f.text.includes("```")?"":"```";return "\n\nFile: "+f.name+"\n"+(fence?fence+ext+" "+f.name+"\n":"")+f.text+(fence?"\n"+fence:"")}).join("");
 
 document.querySelectorAll(".suggestion").forEach(b=>b.onclick=()=>{prompt.value=b.dataset.prompt+" ";prompt.focus()});
-const call=voice({$,setText,warn,interrupt:()=>controller?.abort(),ready:()=>!busy&&(local()||!!user||!!auth()),send:text=>{if(busy||prompt.value.trim()){call.stop("Your draft was kept. Start voice chat again when ready.");return}prompt.value=text;$("composer").requestSubmit()}});
+const call=voice({$,setText,warn,interrupt:()=>controller?.abort(),ready:()=>!busy&&(!!user||!!auth()),send:text=>{if(busy||prompt.value.trim()){call.stop("Your draft was kept. Start voice chat again when ready.");return}prompt.value=text;$("composer").requestSubmit()}});
 
 // Model selector
-const ABOUT={"nano-local":["On-device text tools: sort, count, format JSON, calculate. Experimental.",["Runs in your browser","Not a chat model"]],
- "veyra-kestrel":["Everyday conversation, code reviews and quick fixes."],
- "veyra-kestrel-plus":["Longer problems, software design and reasoning. Experimental."],
- "veyra-kestrel-uncensored":["Community Qwen3 weights on Qevora’s Kestrel engine."]};
+const ABOUT={"veyra-kestrel":"Everyday conversation, code reviews and quick fixes.",
+ "veyra-kestrel-plus":"Longer problems, software design and reasoning. Experimental."};
 function menu(open){
  $("choices").hidden=!open;$("pick").setAttribute("aria-expanded",String(open));
  if(open)$("choices").querySelector('[aria-pressed="true"]')?.focus();
@@ -66,24 +62,20 @@ function drawModels(){
  for(const b of $("choices").querySelectorAll("button"))b.remove();
  const after=$("choices").querySelector("small");
  [...model.options].reverse().forEach(option=>{
-  const info=status.models.find(x=>x.id===option.value),isLocal=option.value==="nano-local",c=info?.capabilities;
+  const info=status.models.find(x=>x.id===option.value),c=info?.capabilities;
   const b=el("button");b.type="button";b.dataset.value=option.value;
-  const ready=isLocal||info?.available;
-  b.append(el("strong",option.text),el("span",isLocal?"On device":ready?"Available":"Not connected",ready?"state online":"state"),el("small",ABOUT[option.value][0]));
-  const facts=isLocal?ABOUT[option.value][1]:c?[c.streaming&&"Streaming",c.thinking&&"Thinking mode","Up to "+c.maxOutputTokens.toLocaleString()+" output tokens"].filter(Boolean):[];
+  const ready=info?.available;
+  b.append(el("strong",option.text),el("span",ready?"Available":"Not connected",ready?"state online":"state"),el("small",ABOUT[option.value]||info?.description||""));
+  const facts=c?[c.streaming&&"Streaming",c.thinking&&"Thinking mode","Up to "+c.maxOutputTokens.toLocaleString()+" output tokens"].filter(Boolean):[];
   if(facts.length)b.append(el("small",facts.join(" · ")));
   b.onclick=()=>{if(busy)return;if(call.active)call.stop();model.value=option.value;updateMode();menu(false);prompt.focus()};
   after.after(b);
  });
 }
-const starters=[...document.querySelectorAll(".suggestion")].map(b=>[b,b.dataset.prompt,b.querySelector("strong").textContent,b.querySelector("small").textContent]);
-const examples=[["Sort a list","sort: mango, lime, apple","Put lines in order"],["Format JSON",'format json: {"hello":"world"}',"Indent and check"],["Count words","count words: ","Count what you paste"],["Remove duplicates","deduplicate: red, blue, red","Keep one of each"]];
 function updateMode(){
  setText("selection",model.selectedOptions[0].text);
- setText("privacy",local()?(user?"Nano Local · Text stays in this tab":"Nano Local runs text tools only. Sign in to chat with Kestrel."):user?"Veyra can make mistakes. Check important answers.":"Sign in to send. Nano Local works without an account.");
- prompt.placeholder=local()?"Try “sort: mango, lime, apple” or type help":"Ask Veyra anything…";
+ setText("privacy",user?"Veyra can make mistakes. Check important answers.":"Sign in to send a message.");
  for(const b of $("choices").querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.value===model.value));
- starters.forEach(([b,p,t,d],i)=>{b.dataset.prompt=local()?examples[i][1]:p;b.querySelector("strong").textContent=local()?examples[i][0]:t;b.querySelector("small").textContent=local()?examples[i][2]:d});
  const plus=["veyra-kestrel-plus","veyra-kestrel-uncensored"].includes(model.value);thinking.disabled=!plus;if(!plus)thinking.setAttribute("aria-pressed","false")}
 thinking.onclick=()=>thinking.setAttribute("aria-pressed",String(thinking.getAttribute("aria-pressed")!=="true"));model.onchange=updateMode;drawModels();updateMode();
 
@@ -167,26 +159,13 @@ $("composer").onsubmit=async e=>{e.preventDefault();let message=prompt.value.tri
  const used=[];
  const names=[...(agent?.skills||[]).filter(s=>find(s)),...mentioned(message)];
  if(hasPluginMention(message)||agent?.skills?.length){
-  if(!user&&!local()){auth();return}
-  if(local()){warn("Switch to Kestrel to use skills and plugins.");return}
+  if(!user){auth();return}
   resolving=true;
   try{
    const extra=(agent?.skills||[]).filter(s=>find(s)&&!mentioned(message).includes(s)).map(s=>"@"+s+" ").join("");
    message=await expandPluginMessage(extra+message,user);if(prompt.value.trim()!==typed)return;
    for(const name of new Set(names))used.push("Used @"+name);
   }catch(e){warn(e.message);return}finally{resolving=false}
- }
- if(local()){
-  if(attachments.length)message=withFiles(message);
-  warn("");prompt.value="";attachments=[];drawAttachments();showMessage("user",typed||message);
-  const {reply,tool,retry}=nano(message),item=showMessage("assistant",reply),panel=item.querySelector(".bubble");
-  panel.prepend(el("small","Nano Local · On device","activity"));
-  if(tool||retry)panel.append(button(retry?"Use Kestrel for this prompt":"Open tool",()=>{
-   if(busy)return;if(call.active)call.stop();
-   if(retry){if(prompt.value.trim())return warn("Clear your draft first.");model.value="veyra-kestrel";updateMode();prompt.value=message;prompt.focus()}
-   else if(tool==="plugin-attach")$("file").click();else if(tool==="plugin-voice")listen();else location.assign("/tools")
-  },"launch"));
-  call.speak(reply);return
  }
  if(!user){auth();return}if(!status.models.find(x=>x.id===model.value)?.available){if(call.active)call.stop();warn("This model is not yet connected to inference.");return}
  if(attachments.length){
@@ -206,7 +185,7 @@ async function openChat(id){
  try{
   const data=await api("/api/chats/"+encodeURIComponent(id));chatId=data.chat.id;agent=null;
   project=projects.find(p=>p.id===chats.find(c=>c.id===chatId)?.project_id)||null;context();title(data.chat.title);
-  model.value=data.chat.model;updateMode();$("messages").replaceChildren();data.messages.forEach(x=>showMessage(x.role,x.content));$("welcome").hidden=!!data.messages.length;closeRail();drawHistory();
+  pickModel(model,data.chat.model);updateMode();$("messages").replaceChildren();data.messages.forEach(x=>showMessage(x.role,x.content));$("welcome").hidden=!!data.messages.length;closeRail();drawHistory();
  }catch(e){warn(e.message)}
 }
 const patch=(id,data)=>api("/api/chats/"+id,"PATCH",data).then(loadHistory);
@@ -251,11 +230,10 @@ async function loadHistory(){
 $("find-chat").oninput=drawHistory;
 
 try{
- [status,{user}]=await Promise.all([api("/api/capabilities"),api("/api/me")]);identities(status);drawModels();
+ [status,{user}]=await Promise.all([api("/api/capabilities"),api("/api/me")]);identities(status);offerModels(model,status);drawModels();
  const profile=await initProfile(user,status);
  if(!requested&&!busy&&!chatId&&!prompt.value){
-  if(profile?.model)model.value=profile.model;
-  else if(status.models.find(m=>m.id==="veyra-kestrel")?.available)model.value="veyra-kestrel";
+  pickModel(model,profile?.model);
  }
  updateMode();
  const online=status.models.some(x=>x.available);$("status-dot").classList.toggle("online",online);setText("status-text",online?"Models connected":"Cloud models offline");
@@ -270,7 +248,7 @@ if(!workspacePage){
  if(params.get("conversation"))await openChat(params.get("conversation"));
  project=projects.find(p=>p.id===params.get("project"))||project;
  const chosen=find(params.get("agent"));
- if(chosen?.type==="agent"){agent=chosen;model.value=chosen.model;updateMode()}
+ if(chosen?.type==="agent"){agent=chosen;pickModel(model,chosen.model);updateMode()}
  context();
  if(params.size&&!params.has("next"))window.history.replaceState(null,"","/chat");
 }

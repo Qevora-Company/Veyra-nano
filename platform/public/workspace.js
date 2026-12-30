@@ -119,7 +119,7 @@ function renderMentions(){
  const host=$("mention-list"),p=$("prompt");if(!host||!p)return;
  host.replaceChildren();const m=activeMention();host.hidden=!m;if(!m)return;
  const found=mentionable().filter(x=>x.slug.startsWith(m[1].toLowerCase()));
- for(const record of found){const b=button(record.name+" · @"+record.slug,()=>{const end=p.selectionStart??p.value.length,start=end-m[1].length-1;p.setRangeText("@"+record.slug+" ",start,end,"end");host.hidden=true;if($("model").value==="nano-local"){$("model").value="veyra-kestrel";$("model").dispatchEvent(new Event("change"))}p.focus()},"mention-option");host.append(b)}
+ for(const record of found){const b=button(record.name+" · @"+record.slug,()=>{const end=p.selectionStart??p.value.length,start=end-m[1].length-1;p.setRangeText("@"+record.slug+" ",start,end,"end");host.hidden=true;p.focus()},"mention-option");host.append(b)}
  if(!found.length)host.append(link("Manage plugins","/plugins"),link("Manage skills","/skills"));
 }
 const MENTION=/(?:^|\s)@([a-z0-9-]{1,40})(?=\s|$)/g;

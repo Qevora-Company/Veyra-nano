@@ -10,7 +10,7 @@ const request=(path,method="GET",body,cookie,origin="https://q.example")=>worker
 const raw="a".repeat(64),hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))),x=>x.toString(16).padStart(2,"0")).join("");
 db.prepare("INSERT INTO users VALUES(?,?,?,?)").run("gh_1","Tester","tester",0);db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(hash,"gh_1",Math.floor(Date.now()/1000)+600);
 const session="__Host-qevora="+raw;
-test("static sites and offline state",async()=>{for(const p of ["/","/developers","/logo.png"]){assert.equal((await request(p)).status,200)}const s=await(await request("/api/status")).json();assert.equal(s.auth,true);assert.equal(s.githubOAuth,false);assert.equal(s.models.length,3);assert.equal(s.models[0].available,false);assert.equal((await request("/auth/github")).status,503)});
+test("static sites and offline state",async()=>{for(const p of ["/","/developers","/logo.png"]){assert.equal((await request(p)).status,200)}const s=await(await request("/api/status")).json();assert.equal(s.auth,true);assert.equal(s.githubOAuth,false);assert.deepEqual(s.models.map(m=>m.id),["veyra-kestrel","veyra-kestrel-plus"]);assert.equal(s.models[0].available,false);assert.equal((await request("/auth/github")).status,503)});
 test("auth and origin isolation",async()=>{assert.equal((await request("/api/keys")).status,401);assert.equal((await request("/api/keys","POST",{name:"test"},session,"https://evil.example")).status,403);assert.equal((await(await request("/api/me","GET",undefined,session)).json()).user.id,"gh_1");assert.equal((await request("/v1/chat/completions","POST",{})).status,401)});
 test("API keys hashed and revoked",async()=>{const r=await request("/api/keys","POST",{name:"Test"},session);assert.equal(r.status,201);const k=await r.json();assert.match(k.key,/^qv_[a-f0-9]{64}$/);const rows=await(await request("/api/keys","GET",undefined,session)).json();assert.equal(rows.keys[0].name,"Test");assert.equal(rows.keys[0].key,undefined);assert.notEqual(db.prepare("SELECT hash FROM api_keys").get().hash,k.key);assert.equal((await request("/api/keys/"+k.id,"DELETE",undefined,session)).status,200);assert.equal(db.prepare("SELECT count(*) n FROM api_keys").get().n,0)});
 test("completion never fakes a model",()=>{assert.match(validateCompletion({model:"veyra-kestrel-plus"},env),/not connected/);assert.match(validateCompletion({model:"other"},env),/Unknown/);const conf={INFERENCE_URL:"https://origin.example",INFERENCE_TOKEN:"secret",PLUS_ENABLED:"true"};assert.equal(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}]},conf),null);assert.match(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}],stream:true},conf),/Streaming/)});
@@ -217,6 +217,7 @@ test("dedicated Kestrel uses only explicitly configured HTTPS origin",async t=>{
  env.UNCENSORED_INFERENCE_TOKEN="fixture";
  t.after(()=>{delete env.UNCENSORED_INFERENCE_URL;delete env.UNCENSORED_INFERENCE_TOKEN});
  assert.equal(validateCompletion(data,env),null);
+ assert.equal((await(await request("/api/status")).json()).models.some(m=>m.id===model),true);
  const reg=await request("/api/register","POST",{name:"Dedicated origin test"});
  const cookie=reg.headers.get("set-cookie").split(";")[0];
  let wrong=false;
@@ -232,8 +233,13 @@ test("dedicated Kestrel uses only explicitly configured HTTPS origin",async t=>{
  assert.equal((await request("/api/chat","POST",{model,message:"Hello",mode:"thinking"},cookie)).status,502);
 });
 
+test("pages list only models that work",async()=>{
+ for(const path of ["/chat","/plans","/developers","/developers/models","/developers/playground","/developers/plans","/developers/docs","/models","/home"]){
+  const html=await(await request(path)).text();assert.doesNotMatch(html,/Nano|Uncensored/,path);
+ }
+});
 test("developer console URLs return different actual page sections",async()=>{
- const pages={overview:"/developers",models:"/developers/models",playground:"/developers/playground",nano:"/developers/downloads",keys:"/developers/keys",usage:"/developers/usage",plans:"/developers/plans",api:"/developers/docs",service:"/developers/status",account:"/developers/account"};
+ const pages={overview:"/developers",models:"/developers/models",playground:"/developers/playground",keys:"/developers/keys",usage:"/developers/usage",plans:"/developers/plans",api:"/developers/docs",service:"/developers/status",account:"/developers/account"};
  for(const [id,path] of Object.entries(pages)){
   const r=await request(path);assert.equal(r.status,200,path);
   const html=await r.text(),main=html.match(/<main[^>]+id="console-content">([\s\S]+?)<\/main>/)[1];
@@ -242,6 +248,7 @@ test("developer console URLs return different actual page sections",async()=>{
   assert.match(html,/aria-current="page"/);
  }
  assert.equal((await request("/developers/unknown")).status,404);
+ const old=await request("/developers/downloads");assert.equal(old.status,303);assert.equal(old.headers.get("location"),"/developers/models");
 });
 test("Google redirect preserves allowlisted console and chat plan destination; rejects external redirect",async()=>{
  const configured={...env,GOOGLE_CLIENT_ID:"mock-client-id",GOOGLE_CLIENT_SECRET:"mock-client-secret"};

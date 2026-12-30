@@ -1,4 +1,4 @@
-import {initProfile,meters,identities,$,api,el,setText,statusLabel,copy,settings,stream} from "/shared.js";
+import {offerModels,initProfile,meters,identities,$,api,el,setText,statusLabel,copy,settings,stream} from "/shared.js";
 import * as library from "/library.js";
 import {format,save} from "/markdown.js";
 import {mark} from "/mark.js";
@@ -7,7 +7,7 @@ const example='from openai import OpenAI\n\nclient = OpenAI(\n    base_url="'+lo
 const notice=text=>setText("dev-notice",text);
 function auth(){if(user){api("/api/logout","POST",{}).then(()=>location.reload());return}$("dev-auth").showModal()}
 $("dev-login").onclick=auth;
-const legacy={overview:"",models:"/models",playground:"/playground",nano:"/downloads",dashboard:"/keys",plans:"/plans",api:"/docs"};
+const legacy={overview:"",models:"/models",playground:"/playground",nano:"/models",dashboard:"/keys",plans:"/plans",api:"/docs"};
 if(location.pathname==="/developers"&&Object.hasOwn(legacy,location.hash.slice(1)))location.replace("/developers"+legacy[location.hash.slice(1)]);
 if($("hero-code")){$("hero-code").querySelector("code").textContent=example;$("copy-code").onclick=()=>copy(example,$("copy-code"))}
 document.querySelectorAll(".try-model").forEach(b=>b.onclick=()=>location.href="/chat?model="+encodeURIComponent(b.dataset.model));
@@ -46,7 +46,7 @@ async function getStatus(){
  const modelOk=status.models.some(m=>m.available);for(const list of document.querySelectorAll("[data-facts]")){const c=status.models.find(m=>m.id===list.dataset.facts)?.capabilities;list.replaceChildren(...(c?[c.streaming&&"Streaming in chat",c.thinking&&"Thinking mode",c.maxOutputTokens.toLocaleString()+" output tokens max",c.contextCharacters.toLocaleString()+" characters of context"].filter(Boolean).map(t=>el("li",t)):[]))}
  health();setText("dev-status",modelOk?"API online":"Developer preview · inference not connected");$("dev-dot")?.classList.toggle("online",modelOk);
  statusLabel($("normal-status"),status.models.find(m=>m.id==="veyra-kestrel")?.available);statusLabel($("plus-status"),status.models.find(m=>m.id==="veyra-kestrel-plus")?.available);
- if($("play-model")){for(const option of $("play-model").options){const model=status.models.find(m=>m.id===option.value);option.disabled=!model?.available;option.textContent=option.textContent.replace(/ · unavailable$/,"")+(option.disabled?" · unavailable":"")}if($("play-model").selectedOptions[0]?.disabled){const available=[...$("play-model").options].find(x=>!x.disabled);if(available)$("play-model").value=available.value}playMode()}
+ if($("play-model")){offerModels($("play-model"),status);for(const option of $("play-model").options){const model=status.models.find(m=>m.id===option.value);option.disabled=!model?.available;option.textContent=option.textContent.replace(/ · unavailable$/,"")+(option.disabled?" · unavailable":"")}if($("play-model").selectedOptions[0]?.disabled){const available=[...$("play-model").options].find(x=>!x.disabled);if(available)$("play-model").value=available.value}playMode()}
  reportStatus();
  $("model-strip")?.replaceChildren(...status.models.map(m=>{const a=el("a",undefined,m.available?"online":"");a.href="/developers/models";a.append(mark(),el("strong",m.name.replace(/^Veyra | · Cloud$/g,"")),el("span",m.available?"Available":"Not connected"));return a}));
 }

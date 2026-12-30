@@ -192,13 +192,19 @@ function plugins(){
   }
  }
 }
+// The menus list only what the server lists, so a model appears once it is connected.
+export function offerModels(select,status){
+ for(const m of status.models)if(![...select.options].some(o=>o.value===m.id))select.add(new Option(m.name.replace(/^Veyra | · Cloud$/g,""),m.id));
+}
+// Saved chats and profiles can name a model that is no longer offered.
+export function pickModel(select,id){select.value=[...select.options].some(o=>o.value===id)?id:"veyra-kestrel"}
 export async function initProfile(user,status){
  profileSession=user;
  plugins();
  if(!user)return;
  $("profile-toggle").hidden=false;
  const p=await api("/api/profile");
- $("nickname").value=p.name;$("preferred").value=p.model||"nano-local";$("speech").value=p.language||"en-US";
+ $("nickname").value=p.name;offerModels($("preferred"),status);pickModel($("preferred"),p.model);$("speech").value=p.language||"en-US";
  linked=new Set(p.connections.map(x=>x.provider));
  for(const provider of ["github","gmail"]){
   $("providers-list").append(connection(provider,provider==="github"?status.githubOAuth:status.google,p.connections.find(c=>c.provider===provider)));

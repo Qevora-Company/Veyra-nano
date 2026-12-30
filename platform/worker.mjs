@@ -27,7 +27,7 @@ const uncensoredReady=env=>{
 };
 const cloudModel=id=>id==="veyra-kestrel"?"@cf/qwen/qwen2.5-coder-32b-instruct":"@cf/qwen/qwen3.8-27b";
 const enabled=(env,model)=>isUncensored(model)?uncensoredReady(env):!originReady(env)?Boolean(env.AI):((model==="veyra-kestrel"&&env.KESTREL_ENABLED==="true")||(model==="veyra-kestrel-plus"&&env.PLUS_ENABLED==="true"));
-const DEV_PAGES={"/developers":"overview","/developers/models":"models","/developers/playground":"playground","/developers/downloads":"nano","/developers/keys":"keys","/developers/usage":"usage","/developers/agents":"agents","/developers/credits":"credits","/developers/plans":"plans","/developers/docs":"api","/developers/status":"service","/developers/account":"account"};
+const DEV_PAGES={"/developers":"overview","/developers/models":"models","/developers/playground":"playground","/developers/keys":"keys","/developers/usage":"usage","/developers/agents":"agents","/developers/credits":"credits","/developers/plans":"plans","/developers/docs":"api","/developers/status":"service","/developers/account":"account"};
 const safeReturn=s=>["/chat","/plugins","/skills","/projects","/plans"].includes(s)||Object.hasOwn(DEV_PAGES,s)?s:"/chat";
 function developerPage(html,path){
  const id=DEV_PAGES[path];
@@ -36,10 +36,11 @@ function developerPage(html,path){
  const sections=match[1].match(/<section\b[^>]*>[\s\S]*?<\/section>/g)||[];
  const selected=sections.find(x=>new RegExp('^<section[^>]*\\bid="'+id+'"').test(x));
  if(!selected)throw Error("Console page missing");
- const title={overview:"Overview",models:"Models",playground:"Playground",nano:"Downloads",keys:"API keys",usage:"Usage",agents:"Agents",credits:"Credits and billing",plans:"Plans",api:"Documentation",service:"Status",account:"Account"}[id];
- return html.replace(match[1],selected).replace("<title>Qevora — Developer platform</title>","<title>"+title+" · Qevora Console</title>").replace('href="'+path+'">'+({overview:"Overview",models:"Models",playground:"Playground",nano:"Downloads",keys:"API keys",usage:"Usage",agents:"Agents",credits:"Credits & billing",plans:"Plans & limits",api:"Documentation",service:"Service status",account:"Account"}[id])+"</a>",'href="'+path+'" aria-current="page" class="selected">'+({overview:"Overview",models:"Models",playground:"Playground",nano:"Downloads",keys:"API keys",usage:"Usage",agents:"Agents",credits:"Credits & billing",plans:"Plans & limits",api:"Documentation",service:"Service status",account:"Account"}[id])+"</a>");
+ const title={overview:"Overview",models:"Models",playground:"Playground",keys:"API keys",usage:"Usage",agents:"Agents",credits:"Credits and billing",plans:"Plans",api:"Documentation",service:"Status",account:"Account"}[id];
+ return html.replace(match[1],selected).replace("<title>Qevora — Developer platform</title>","<title>"+title+" · Qevora Console</title>").replace('href="'+path+'">'+({overview:"Overview",models:"Models",playground:"Playground",keys:"API keys",usage:"Usage",agents:"Agents",credits:"Credits & billing",plans:"Plans & limits",api:"Documentation",service:"Service status",account:"Account"}[id])+"</a>",'href="'+path+'" aria-current="page" class="selected">'+({overview:"Overview",models:"Models",playground:"Playground",keys:"API keys",usage:"Usage",agents:"Agents",credits:"Credits & billing",plans:"Plans & limits",api:"Documentation",service:"Service status",account:"Account"}[id])+"</a>");
 }
-const publicModels=env=>MODELS.map(m=>({...m,provider:isUncensored(m.id)?(uncensoredReady(env)?"Qevora dedicated origin":null):originReady(env)?"Qevora origin":env.AI?"Cloudflare Workers AI":null,available:enabled(env,m.id),
+// A dedicated-origin model is listed only while its origin is configured.
+const publicModels=env=>MODELS.filter(m=>!isUncensored(m.id)||uncensoredReady(env)).map(m=>({...m,provider:isUncensored(m.id)?(uncensoredReady(env)?"Qevora dedicated origin":null):originReady(env)?"Qevora origin":env.AI?"Cloudflare Workers AI":null,available:enabled(env,m.id),
   capabilities:{streaming:!isUncensored(m.id)&&!originReady(env),thinking:m.id!=="veyra-kestrel",maxOutputTokens:8192,contextCharacters:isUncensored(m.id)||originReady(env)?64000:12000}}));
 async function body(req){
   if(!(req.headers.get("content-type")||"").includes("application/json"))throw new Error("Expected JSON body");
@@ -801,6 +802,7 @@ async function handler(req,env,ctx){
     if(p==="/api/usage"&&m==="GET")return json({usage:await all(env,"SELECT day,model,requests,tokens FROM usage WHERE user_id=? ORDER BY day DESC LIMIT 60",user.id)});
     return err("Not found",404);
   }
+  if(p==="/developers/downloads"&&m==="GET")return redirect("/developers/models");
   if(p==="/preview"&&m==="POST")return preview(req,url);
   if(m!=="GET"&&m!=="HEAD")return err("Method not allowed",405);
   const path=["/home","/tools","/models","/docs","/status","/credits"].includes(p)?"/hub.html":["/login","/register","/plugins","/skills","/projects","/plans"].includes(p)?"/chat.html":p==="/"||p==="/chat"?"/chat.html":Object.hasOwn(DEV_PAGES,p)?"/developers.html":p;

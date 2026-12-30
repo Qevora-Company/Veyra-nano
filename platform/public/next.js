@@ -93,7 +93,6 @@ async function hub(){
  if(key==="home"){
   $("heading").textContent="Your Veyra workspace";
   card("Start a conversation","Ask a question, work on code or talk with Veyra.","Open chat","/chat").classList.add("featured");
-  card("Kestrel Uncensored","Run Qwen3 on your computer with a private local key.","Explore models","/models#uncensored");
   card("Plugins","Your dedicated plugin workspace.","Open plugins","/plugins");
   card("Explore tools","Search packages, reference sources, weather and news.","Browse tools","/tools");
   card("Developer console","Manage keys, account access and usage.","Open console","/developers");
@@ -108,11 +107,7 @@ async function hub(){
  }
  if(key==="models"||key==="status"){
   const status=await request("/api/status");
-  if(key==="models"){
-   const local=card("Kestrel Uncensored","Local only · 1.7B default or 0.6B. Community Qwen3 weights by mlabonne. Start on this computer, then unlock with your local key.","Open PC chat","http://127.0.0.1:8001/");
-   local.id="uncensored";local.classList.add("featured");local.append(element("pre","python -m kestrel q-api --size 0.6b"));local.querySelector("a").rel="noreferrer noopener";
-   card("Nano Local","Browser shortcuts and text tools. No generative weights.","Use locally","/chat?model=nano-local")
-  }else{
+  if(key==="status"){
    card("Public API","Status endpoint responded at "+new Date().toLocaleTimeString());
    for(const [k,name] of Object.entries({auth:"Account database",google:"Google sign-in",githubOAuth:"GitHub sign-in",email:"Email verification"}))card(name,status[k]?"Configured":"Not configured")
   }
