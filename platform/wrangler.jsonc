@@ -1,0 +1,13 @@
+// Cloudflare Workers Builds settings for the live Worker.
+// keep_vars keeps the dashboard variables (ACCESS_AUD, ACCESS_ISSUER); secrets are always kept.
+{
+  "name": "qevora-veyra",
+  "main": "dist/worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "keep_vars": true,
+  "ai": { "binding": "AI" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "qevora-veyra-platform", "database_id": "86f406e5-f898-4b9a-b406-db3fa7fcb354" }
+  ]
+}
