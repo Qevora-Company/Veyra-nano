@@ -10,7 +10,7 @@ const request=(path,method="GET",body,cookie,origin="https://q.example")=>worker
 const raw="a".repeat(64),hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))),x=>x.toString(16).padStart(2,"0")).join("");
 db.prepare("INSERT INTO users VALUES(?,?,?,?)").run("gh_1","Tester","tester",0);db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(hash,"gh_1",Math.floor(Date.now()/1000)+600);
 const session="__Host-qevora="+raw;
-test("static sites and offline state",async()=>{for(const p of ["/","/developers","/logo.png"]){assert.equal((await request(p)).status,200)}const s=await(await request("/api/status")).json();assert.equal(s.auth,true);assert.equal(s.githubOAuth,false);assert.deepEqual(s.models.map(m=>m.id),["veyra-kestrel","veyra-kestrel-plus"]);assert.equal(s.models[0].available,false);assert.equal((await request("/auth/github")).status,503)});
+test("static sites and offline state",async()=>{for(const p of ["/","/developers","/logo.png"]){assert.equal((await request(p)).status,200)}const s=await(await request("/api/status")).json();assert.equal(s.auth,true);assert.equal(s.githubOAuth,false);assert.deepEqual(s.models.map(m=>m.id),["veyra-kestrel","veyra-kestrel-plus","veyra-kestrel-plus-work"]);assert.equal(s.models[0].available,false);assert.equal((await request("/auth/github")).status,503)});
 test("auth and origin isolation",async()=>{assert.equal((await request("/api/keys")).status,401);assert.equal((await request("/api/keys","POST",{name:"test"},session,"https://evil.example")).status,403);assert.equal((await(await request("/api/me","GET",undefined,session)).json()).user.id,"gh_1");assert.equal((await request("/v1/chat/completions","POST",{})).status,401)});
 test("API keys hashed and revoked",async()=>{const r=await request("/api/keys","POST",{name:"Test"},session);assert.equal(r.status,201);const k=await r.json();assert.match(k.key,/^qv_[a-f0-9]{64}$/);const rows=await(await request("/api/keys","GET",undefined,session)).json();assert.equal(rows.keys[0].name,"Test");assert.equal(rows.keys[0].key,undefined);assert.notEqual(db.prepare("SELECT hash FROM api_keys").get().hash,k.key);assert.equal((await request("/api/keys/"+k.id,"DELETE",undefined,session)).status,200);assert.equal(db.prepare("SELECT count(*) n FROM api_keys").get().n,0)});
 test("completion never fakes a model",()=>{assert.match(validateCompletion({model:"veyra-kestrel-plus"},env),/not connected/);assert.match(validateCompletion({model:"other"},env),/Unknown/);const conf={INFERENCE_URL:"https://origin.example",INFERENCE_TOKEN:"secret",PLUS_ENABLED:"true"};assert.equal(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}]},conf),null);assert.match(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}],stream:true},conf),/Streaming/)});
@@ -233,6 +233,51 @@ test("dedicated Kestrel uses only explicitly configured HTTPS origin",async t=>{
  assert.equal((await request("/api/chat","POST",{model,message:"Hello",mode:"thinking"},cookie)).status,502);
 });
 
+test("Kestrel Plus Work needs a Plus or Team plan on every path",async()=>{
+ const reg=await request("/api/register","POST",{name:"Work test"}),cookie=reg.headers.get("set-cookie").split(";")[0];
+ const me=async()=>(await(await request("/api/me","GET",undefined,cookie)).json()).user,{id}=await me(),model="veyra-kestrel-plus-work";
+ const {key}=await(await request("/api/keys","POST",{name:"Work"},cookie)).json();
+ let sent;env.AI={run:async(_,input)=>{sent=input;return {response:"Done"}}};
+ const paths=()=>Promise.all([
+  request("/api/chat","POST",{model,message:"Plan a launch"},cookie),
+  request("/api/chat","POST",{model,message:"Plan a launch",stream:true},cookie),
+  request("/api/playground","POST",{model,messages:[{role:"user",content:"Plan a launch"}]},cookie),
+  worker.fetch(new Request("https://q.example/v1/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+key},body:JSON.stringify({model,messages:[{role:"user",content:"Plan a launch"}]})}),env)]);
+ try{
+  assert.equal((await me()).plan,"free");
+  assert.deepEqual((await paths()).map(r=>r.status),[403,403,403,403]);assert.equal(sent,undefined);
+  db.prepare("INSERT INTO subscriptions(user_id,plan,updated) VALUES(?,'team',0)").run(id);
+  assert.equal((await me()).plan,"team");
+  assert.deepEqual((await paths()).map(r=>r.status),[200,200,200,200]);
+  assert.match(sent.messages[0].content,/Veyra Kestrel Plus Work.*Work mode/s);
+  await request("/api/playground","POST",{model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}]},cookie);
+  assert.doesNotMatch(sent.messages[0].content,/Work mode/);
+ }finally{delete env.AI}
+});
+test("owner dashboard needs the private link and the owner's session",async()=>{
+ const link="c".repeat(64),digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(link))),x=>x.toString(16).padStart(2,"0")).join("");
+ const other=(await request("/api/register","POST",{name:"Asker"})).headers.get("set-cookie").split(";")[0];
+ const call=(cookie,key,data)=>worker.fetch(new Request("https://q.example/api/admin",{method:data?"POST":"GET",headers:{...(cookie?{cookie}:{}),...(key?{"x-veyra-link":key}:{}),origin:"https://q.example","content-type":"application/json"},body:data&&JSON.stringify(data)}),env);
+ assert.equal((await request("/admin/"+link)).status,404);assert.equal((await request("/admin.html")).status,404);
+ db.prepare("INSERT INTO admins VALUES(?,?)").run("gh_1",digest);
+ const page=await request("/admin/"+link);assert.equal(page.status,200);assert.equal(page.headers.get("cache-control"),"no-store");assert.equal(page.headers.get("referrer-policy"),"no-referrer");
+ assert.equal((await request("/admin/"+"d".repeat(64))).status,404);assert.equal((await request("/admin/"+digest)).status,404);
+ const id=(await(await request("/api/me","GET",undefined,other)).json()).user.id;
+ await request("/api/plan","POST",{requested:"plus"},other);
+ assert.equal((await call(null,link)).status,401);
+ for(const r of [await call(other,link),await call(session),await call(session,"d".repeat(64)),await call(other,link,{user_id:id,plan:"team"})])assert.equal(r.status,404);
+ const planOf=async()=>(await(await request("/api/plan","GET",undefined,other)).json());
+ assert.equal((await planOf()).tier,"free");
+ const row=(await(await call(session,link)).json()).accounts[0];
+ assert.equal(row.name,"Asker");assert.equal(row.requested,"plus");
+ assert.equal((await call(session,link,{user_id:id,plan:"gold"})).status,400);assert.equal((await call(session,link,{user_id:id,plan:"toString"})).status,400);
+ assert.equal((await call(session,link,{user_id:"nobody",plan:"plus"})).status,404);
+ assert.equal((await call(session,link,{user_id:id,plan:"team"})).status,200);
+ assert.equal((await planOf()).tier,"team");assert.equal((await planOf()).requested,null);
+ await request("/api/plan","POST",{requested:"plus"},other);await call(session,link,{user_id:id,decline:true});
+ assert.equal((await planOf()).tier,"team");assert.equal((await planOf()).requested,null);
+ assert.equal((await worker.fetch(new Request("https://q.example/api/admin",{method:"POST",headers:{cookie:session,"x-veyra-link":link,origin:"https://evil.example","content-type":"application/json"},body:"{}"}),env)).status,403);
+});
 test("pages list only models that work",async()=>{
  for(const path of ["/chat","/plans","/developers","/developers/models","/developers/playground","/developers/plans","/developers/docs","/models","/home"]){
   const html=await(await request(path)).text();assert.doesNotMatch(html,/Nano|Uncensored/,path);

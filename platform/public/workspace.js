@@ -149,14 +149,14 @@ export async function expandPluginMessage(text,user){
 const PAGES={"/plugins":"Plugins","/skills":"Skills","/projects":"Projects","/plans":"Plans"};
 async function plansPage(main){
  if(!workspaceUser){main.append(el("p","Sign in to see your available requests and request plan access."),link("Sign in","/login?next=/plans"));return}
- const host=el("div",undefined,"chat-plan-grid"),tiers=el("div",undefined,"chat-plan-grid"),message=el("p",undefined,"muted");main.append(el("h2","Your usage"),host,el("h2","Plans"),tiers,message);
+ const host=el("div",undefined,"chat-plan-grid"),tiers=el("div",undefined,"chat-plan-grid"),message=el("p",undefined,"muted");main.append(el("h2","Your usage"),host,el("h2","Plans"),tiers,el("p","Kestrel Plus Work is Kestrel Plus set up to hand back finished files: documents, tables, plans and code. It also remembers twice as much of the conversation.","muted"),message);
  async function draw(requested){
   const p=await api("/api/plan",requested===undefined?"GET":"POST",requested===undefined?undefined:{requested});
   host.replaceChildren();tiers.replaceChildren();
   for(const [label,max,used,end] of [["5 hours",p.short,p.shortUsed,p.shortEnd],["Today",p.day,p.used,(Math.floor(Date.now()/86400000)+1)*86400],["This week",p.weekly,p.weekUsed,p.weekEnd]]){
    const card=el("article",undefined,"workspace-plugin"),progress=el("progress");progress.max=max;progress.value=used;card.append(el("h3",label),el("strong",Math.max(0,max-used)+" of "+max+" requests left"),progress,el("small",end?"Resets "+new Date(end*1000).toLocaleString():"Starts on first use"));host.append(card)
   }
-  for(const [tier,name,desc] of [["free","Free","15 requests per 5 hours · 60 per week"],["plus","Plus","30 requests per 5 hours · 150 per week"],["team","Team","45 requests per 5 hours · 300 per week"]]){
+  for(const [tier,name,desc] of [["free","Free","15 requests per 5 hours · 60 per week"],["plus","Plus","Kestrel Plus Work · 30 requests per 5 hours · 150 per week"],["team","Team","Kestrel Plus Work · 45 requests per 5 hours · 300 per week"]]){
    const card=el("article",undefined,"workspace-plugin"+(p.tier===tier?" current":""));card.append(el("h3",name),el("p",desc));
    if(p.tier===tier)card.append(el("strong","Current plan"));else if(tier!=="free")card.append(button(p.requested===tier?"Cancel request":"Request "+name,()=>draw(p.requested===tier?null:tier).catch(e=>message.textContent=e.message)));
    else card.append(el("small","Contact support to change an active plan."));tiers.append(card)

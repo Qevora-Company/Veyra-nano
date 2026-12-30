@@ -192,19 +192,26 @@ function plugins(){
   }
  }
 }
+export const modelName=m=>m.name.replace(/^Veyra | · Cloud$/g,"");
+export const locked=(m,user)=>!!m?.plans&&!m.plans.includes(user?.plan);
 // The menus list only what the server lists, so a model appears once it is connected.
-export function offerModels(select,status){
- for(const m of status.models)if(![...select.options].some(o=>o.value===m.id))select.add(new Option(m.name.replace(/^Veyra | · Cloud$/g,""),m.id));
+export function offerModels(select,status,user){
+ for(const m of status.models){
+  let option=[...select.options].find(o=>o.value===m.id);
+  if(!option){option=new Option("",m.id);select.add(option)}
+  option.disabled=!m.available||locked(m,user);
+  option.textContent=modelName(m)+(!m.available?" · unavailable":locked(m,user)?" · Plus and Team plans":"");
+ }
 }
-// Saved chats and profiles can name a model that is no longer offered.
-export function pickModel(select,id){select.value=[...select.options].some(o=>o.value===id)?id:"veyra-kestrel"}
+// Saved chats and profiles can name a model that is not offered, or not on this plan.
+export function pickModel(select,id){const o=[...select.options].find(o=>o.value===id);select.value=o&&!o.disabled?id:"veyra-kestrel"}
 export async function initProfile(user,status){
  profileSession=user;
  plugins();
  if(!user)return;
  $("profile-toggle").hidden=false;
  const p=await api("/api/profile");
- $("nickname").value=p.name;offerModels($("preferred"),status);pickModel($("preferred"),p.model);$("speech").value=p.language||"en-US";
+ $("nickname").value=p.name;offerModels($("preferred"),status,user);pickModel($("preferred"),p.model);$("speech").value=p.language||"en-US";
  linked=new Set(p.connections.map(x=>x.provider));
  for(const provider of ["github","gmail"]){
   $("providers-list").append(connection(provider,provider==="github"?status.githubOAuth:status.google,p.connections.find(c=>c.provider===provider)));

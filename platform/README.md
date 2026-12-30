@@ -46,7 +46,9 @@ Run schema.sql before deploying. Configure an Access self-hosted application on 
 
 Google OAuth requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET Worker secrets and an exact HTTPS callback path /auth/google/callback. GitHub uses /auth/callback and the GitHub secrets above. Missing credentials hide the corresponding button. Provider IDs are isolated from email accounts. No automatic account linking.
 
-Free is the default. The console reads GET /api/plan and posts a requested tier or null. Requests do not collect payments or grant access. To approve a request, an operator can run a parameterized D1 statement after reviewing user and tier. UPDATE subscriptions SET plan=requested, requested=NULL, updated=unixepoch() WHERE user_id=? AND requested=? RETURNING plan. All tiers still share the hosted daily cap. There is no billing integration.
+Free is the default. The console reads GET /api/plan and posts a requested tier or null. Requests do not collect payments or grant access. The owner reviews them on the private dashboard, `/admin/<link>`: it lists who asked and sets anyone's plan. It opens only with both the link and the owner's own session. The `admins` table holds the owner's user id and the SHA-256 of the link; to change the link, store a new hash. Everything else gets the same 404.
+
+Kestrel Plus Work (`veyra-kestrel-plus-work`) runs the same hosted model as Kestrel Plus with a work prompt (finished files, stated assumptions, a list of points to check) and 24,000 characters of context instead of 12,000. It is limited to the Plus and Team plans in `admit`, which every delivery path passes through. All tiers still share the hosted daily cap. There is no billing integration.
 
 ## Nano and voice
 

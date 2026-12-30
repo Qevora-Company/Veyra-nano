@@ -438,6 +438,16 @@ legend{font-size:13px;font-weight:500;padding:0 4px}
 .hub article form{display:flex;gap:6px;width:100%}.hub article input{flex:1;min-width:0}
 .hub article pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code);border-radius:var(--c2);padding:14px;width:100%}
 
+.admin main{max-width:900px}.admin h2{margin:0}
+.admin #requests,.admin #accounts{display:grid;gap:10px;margin:18px 0 0}
+.admin #requests>a{justify-self:start}
+.admin-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:44px}
+.hub .admin-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 20px;padding:18px 20px}
+.admin-row h3{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 4px;font-size:17px}.admin-row p{margin:0}
+.admin-row .notice{grid-column:1/-1}.admin-row .notice:empty{display:none}
+.admin-actions{display:flex;flex-wrap:wrap;gap:8px}.admin-actions select{min-width:104px}
+@media(max-width:850px){.hub .admin-row{grid-template-columns:minmax(0,1fr);gap:14px}.admin-actions select{flex:1}}
+
 :root[data-size=large] :is(.bubble,#prompt,.hub article p){font-size:18px}
 :root[data-size=larger] :is(.bubble,#prompt,.hub article p){font-size:21px}
 

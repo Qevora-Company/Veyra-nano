@@ -3,7 +3,7 @@ import {voice,bestVoice} from "/voice.js";
 import {save,format} from "/markdown.js";
 import {find} from "/library.js";
 import {mark} from "/mark.js";
-import {offerModels,pickModel,initProfile,meters,identities,$,api,el,setText,copy,stream} from "/shared.js";
+import {offerModels,pickModel,modelName,locked,initProfile,meters,identities,$,api,el,setText,copy,stream} from "/shared.js";
 let user=null,status={auth:false,models:[]},chatId=null,busy=false,resolving=false,controller=null;
 let chats=[],projects=[],project=null,agent=null,attachments=[];
 const params=new URLSearchParams(location.search);
@@ -47,7 +47,9 @@ const call=voice({$,setText,warn,interrupt:()=>controller?.abort(),ready:()=>!bu
 
 // Model selector
 const ABOUT={"veyra-kestrel":"Everyday conversation, code reviews and quick fixes.",
- "veyra-kestrel-plus":"Longer problems, software design and reasoning. Experimental."};
+ "veyra-kestrel-plus":"Longer problems, software design and reasoning. Experimental.",
+ "veyra-kestrel-plus-work":"Give it a task and get finished files back: documents, tables, plans and code."};
+const nameOf=id=>{const m=status.models.find(x=>x.id===id);return m?modelName(m):model.selectedOptions[0].text};
 function menu(open){
  $("choices").hidden=!open;$("pick").setAttribute("aria-expanded",String(open));
  if(open)$("choices").querySelector('[aria-pressed="true"]')?.focus();
@@ -65,18 +67,19 @@ function drawModels(){
   const info=status.models.find(x=>x.id===option.value),c=info?.capabilities;
   const b=el("button");b.type="button";b.dataset.value=option.value;
   const ready=info?.available;
-  b.append(el("strong",option.text),el("span",ready?"Available":"Not connected",ready?"state online":"state"),el("small",ABOUT[option.value]||info?.description||""));
+  const closed=locked(info,user);
+  b.append(el("strong",info?modelName(info):option.text),el("span",!ready?"Not connected":closed?"Plus and Team":"Available",ready&&!closed?"state online":"state"),el("small",ABOUT[option.value]||info?.description||""));
   const facts=c?[c.streaming&&"Streaming",c.thinking&&"Thinking mode","Up to "+c.maxOutputTokens.toLocaleString()+" output tokens"].filter(Boolean):[];
   if(facts.length)b.append(el("small",facts.join(" · ")));
-  b.onclick=()=>{if(busy)return;if(call.active)call.stop();model.value=option.value;updateMode();menu(false);prompt.focus()};
+  b.onclick=()=>{if(busy)return;if(closed){location.assign("/plans");return}if(call.active)call.stop();model.value=option.value;updateMode();menu(false);prompt.focus()};
   after.after(b);
  });
 }
 function updateMode(){
- setText("selection",model.selectedOptions[0].text);
+ setText("selection",nameOf(model.value));
  setText("privacy",user?"Veyra can make mistakes. Check important answers.":"Sign in to send a message.");
  for(const b of $("choices").querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.value===model.value));
- const plus=["veyra-kestrel-plus","veyra-kestrel-uncensored"].includes(model.value);thinking.disabled=!plus;if(!plus)thinking.setAttribute("aria-pressed","false")}
+ const plus=model.value!=="veyra-kestrel";thinking.disabled=!plus;if(!plus)thinking.setAttribute("aria-pressed","false")}
 thinking.onclick=()=>thinking.setAttribute("aria-pressed",String(thinking.getAttribute("aria-pressed")!=="true"));model.onchange=updateMode;drawModels();updateMode();
 
 function listen(){if(call.active)call.stop();const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Recognition){warn("Voice input is not supported by this browser.");return}
@@ -117,7 +120,7 @@ $("stop").onclick=()=>controller?.abort();
 async function cloud(message,shown,used){
  setBusy(true);warn("");
  const pending=showMessage("user",shown),waiting=showMessage("assistant",""),bubble=waiting.querySelector(".bubble"),body=waiting.querySelector(".answer");
- const label=model.selectedOptions[0].text,mode=thinking.getAttribute("aria-pressed")==="true"?"thinking":"fast";
+ const label=nameOf(model.value),mode=thinking.getAttribute("aria-pressed")==="true"?"thinking":"fast";
  const start=performance.now(),seconds=()=>((performance.now()-start)/1000).toFixed(1)+" s";
  const live=el("div",undefined,"activity"),timer=el("span");timer.setAttribute("aria-hidden","true");
  live.append(el("i"),el("span",label+(mode==="thinking"?" is thinking":" is replying")),timer);bubble.prepend(live);
@@ -230,11 +233,9 @@ async function loadHistory(){
 $("find-chat").oninput=drawHistory;
 
 try{
- [status,{user}]=await Promise.all([api("/api/capabilities"),api("/api/me")]);identities(status);offerModels(model,status);drawModels();
+ [status,{user}]=await Promise.all([api("/api/capabilities"),api("/api/me")]);identities(status);offerModels(model,status,user);drawModels();
  const profile=await initProfile(user,status);
- if(!requested&&!busy&&!chatId&&!prompt.value){
-  pickModel(model,profile?.model);
- }
+ if(!busy&&!chatId&&(requested||!prompt.value))pickModel(model,requested||profile?.model);
  updateMode();
  const online=status.models.some(x=>x.available);$("status-dot").classList.toggle("online",online);setText("status-text",online?"Models connected":"Cloud models offline");
  if(user){
