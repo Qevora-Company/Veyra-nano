@@ -839,9 +839,11 @@ async function handler(req,env,ctx){
   if(p==="/admin.html"||secret&&!await adminLink(env,secret))return err("Not found",404);
   const path=secret?"/admin.html":["/home","/tools","/models","/docs","/status","/credits"].includes(p)?"/hub.html":["/login","/register","/plugins","/skills","/projects","/plans"].includes(p)?"/chat.html":p==="/"||p==="/chat"?"/chat.html":Object.hasOwn(DEV_PAGES,p)?"/developers.html":p;
   const asset=typeof ASSETS!=="undefined"?ASSETS[path.replace(/^\/static\/[a-f0-9]{12}\/([\w-]+\.(?:js|css))$/,"/$1")]:null;if(!asset)return err("Not found",404);
+  // During a rollout, an older Worker can be asked for a newer build's file. Never let that be cached.
+  const otherBuild=p.startsWith("/static/")&&p.split("/")[2]!==BUILD;
   const bytes=Uint8Array.from(atob(asset.data),c=>c.charCodeAt(0));
   const content=Object.hasOwn(DEV_PAGES,p)?developerPage(new TextDecoder().decode(bytes),p):bytes;
-  return new Response(m==="HEAD"?null:content,{headers:{...C,...(path==="/Veyra-Nano-Local.html"?{"content-disposition":"attachment; filename=Veyra-Nano-Local.html"}:{}),"content-type":asset.type,"cache-control":secret?"no-store":path.endsWith(".html")?"no-cache":"public, max-age=3600",...(secret?{"x-robots-tag":"noindex","referrer-policy":"no-referrer"}:{})}});
+  return new Response(m==="HEAD"?null:content,{headers:{...C,...(path==="/Veyra-Nano-Local.html"?{"content-disposition":"attachment; filename=Veyra-Nano-Local.html"}:{}),"content-type":asset.type,"cache-control":secret||otherBuild?"no-store":path.endsWith(".html")?"no-cache":"public, max-age=3600",...(secret?{"x-robots-tag":"noindex","referrer-policy":"no-referrer"}:{})}});
 }
 export default {async fetch(req,env,ctx){try{return await handler(req,env,ctx)}catch(e){if(e instanceof SyntaxError||e.message==="Expected JSON body"||e.message==="Request too large")return err("Invalid request",400);console.error("Qevora request failed",e?.name);return err("Service unavailable",503)}}};
 

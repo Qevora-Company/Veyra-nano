@@ -278,6 +278,11 @@ test("owner dashboard needs the private link and the owner's session",async()=>{
  assert.equal((await planOf()).tier,"team");assert.equal((await planOf()).requested,null);
  assert.equal((await worker.fetch(new Request("https://q.example/api/admin",{method:"POST",headers:{cookie:session,"x-veyra-link":link,origin:"https://evil.example","content-type":"application/json"},body:"{}"}),env)).status,403);
 });
+test("a file requested from another build is never cached",async()=>{
+ const current=(await(await request("/chat")).text()).match(/\/static\/[a-f0-9]{12}\/chat\.js/)[0];
+ assert.match((await request(current)).headers.get("cache-control"),/max-age/);
+ assert.equal((await request("/static/000000000000/chat.js")).headers.get("cache-control"),"no-store");
+});
 test("pages list only models that work",async()=>{
  for(const path of ["/chat","/plans","/developers","/developers/models","/developers/playground","/developers/plans","/developers/docs","/models","/home"]){
   const html=await(await request(path)).text();assert.doesNotMatch(html,/Nano|Uncensored/,path);

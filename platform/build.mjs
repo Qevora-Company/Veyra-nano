@@ -14,4 +14,4 @@ for(const [path,asset] of Object.entries(assets)){
  asset.data=Buffer.from(code).toString("base64");
 }
 await mkdir(new URL("dist/",root),{recursive:true});
-await writeFile(new URL("dist/worker.mjs",root),"const ASSETS="+JSON.stringify(assets)+";\n"+await readFile(new URL("worker.mjs",root),"utf8"));
+await writeFile(new URL("dist/worker.mjs",root),"const ASSETS="+JSON.stringify(assets)+",BUILD=\""+digest+"\";\n"+await readFile(new URL("worker.mjs",root),"utf8"));
