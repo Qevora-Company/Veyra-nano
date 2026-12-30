@@ -295,7 +295,7 @@ test("website requests get the design brief and more room",async()=>{
  try{
   const ask=content=>request("/api/playground","POST",{model:"veyra-kestrel",messages:[{role:"user",content}]},cookie);
   await ask("Make me a website for a bakery");assert.match(sent.messages[0].content,/single fenced html block/);assert.equal(sent.max_tokens,16000);
-  await ask("Explain recursion");assert.doesNotMatch(sent.messages[0].content,/single fenced html block/);assert.equal(sent.max_tokens,8192);
+  await ask("Explain recursion");assert.equal(sent.chat_template_kwargs,undefined);assert.doesNotMatch(sent.messages[0].content,/single fenced html block/);assert.equal(sent.max_tokens,8192);
  }finally{delete env.AI}
 });
 test("spoken lines are made once; replies are spoken for signed-in users within a daily cap",async()=>{

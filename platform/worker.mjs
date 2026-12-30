@@ -158,7 +158,8 @@ async function admit(env,uid,data){
   if(!viaOrigin&&!await limit(env,"cloud-budget",86400,50))return {response:err("Shared preview quota reached for today",429)};
   return {viaOrigin};
 }
-const aiInput=(data,stream)=>({messages:[{role:"system",content:systemPrompt(data)},...data.messages],max_tokens:data.max_tokens||(wantsSite(data)?16000:8192),stream});
+// Qwen3 reasons at length by default and sends no answer text meanwhile, so it reasons only in Thinking mode.
+const aiInput=(data,stream)=>({...(data.model==="veyra-kestrel"?{}:{chat_template_kwargs:{enable_thinking:data.mode==="thinking"&&!wantsSite(data)}}),messages:[{role:"system",content:systemPrompt(data)},...data.messages],max_tokens:data.max_tokens||(wantsSite(data)?16000:8192),stream});
 const recordUsage=(env,uid,model,tokens)=>run(env,"INSERT INTO usage(user_id,model,day,requests,tokens) VALUES(?,?,?,1,?) ON CONFLICT(user_id,model,day) DO UPDATE SET requests=requests+1,tokens=tokens+excluded.tokens",uid,model,new Date().toISOString().slice(0,10),tokens);
 const tokenCount=usage=>Number.isSafeInteger(usage?.total_tokens)&&usage.total_tokens>=0?usage.total_tokens:0;
 async function generate(env,uid,data,viaOrigin){
