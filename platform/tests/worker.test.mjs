@@ -291,10 +291,10 @@ test("privacy and terms pages are public",async()=>{
 });
 test("website requests get the design brief and more room",async()=>{
  const reg=await request("/api/register","POST",{name:"Site test"}),cookie=reg.headers.get("set-cookie").split(";")[0];
- let sent;env.AI={run:async(_,input)=>{sent=input;return {response:"Done"}}};
+ let sent,used;env.AI={run:async(id,input)=>{used=id;sent=input;return {response:"Done"}}};
  try{
   const ask=content=>request("/api/playground","POST",{model:"veyra-kestrel",messages:[{role:"user",content}]},cookie);
-  await ask("Make me a website for a bakery");assert.match(sent.messages[0].content,/single fenced html block/);assert.equal(sent.max_tokens,16000);
+  await ask("Make me a website for a bakery");assert.match(sent.messages[0].content,/single fenced html block/);assert.equal(sent.max_tokens,16000);assert.match(used,/glm/);
   await ask("Explain recursion");assert.equal(sent.chat_template_kwargs,undefined);assert.doesNotMatch(sent.messages[0].content,/single fenced html block/);assert.equal(sent.max_tokens,8192);
  }finally{delete env.AI}
 });
