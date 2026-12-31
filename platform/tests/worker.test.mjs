@@ -731,3 +731,11 @@ test("pages still load when the database is unavailable",async()=>{
  const r=await worker.fetch(new Request("https://q.example/chat"),{DB:{prepare(){throw Error("down")}}});
  assert.equal(r.status,200);
 });
+
+test("the home page is at /, and links that carry a query still reach the chat",async()=>{
+ const page=async(path,agent="Mozilla/5.0")=>(await worker.fetch(new Request("https://q.example"+path,{headers:{"user-agent":agent}}),env)).text();
+ assert.match(await page("/"),/id="get-main"/);
+ for(const html of [await page("/chat"),await page("/?connected"),await page("/?security=1"),await page("/","Mozilla/5.0 VeyraApp/1.0.0")])assert.match(html,/class="chat-page"/);
+ const manifest=await request("/veyra.webmanifest");assert.equal(manifest.headers.get("content-type"),"application/manifest+json");
+ for(const icon of (await manifest.json()).icons)assert.equal((await request(icon.src)).status,200);
+});

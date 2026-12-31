@@ -1224,7 +1224,7 @@ async function handler(req,env,ctx){
   if(m!=="GET"&&m!=="HEAD")return err("Method not allowed",405);
   const secret=p.match(ADMIN_PAGE)?.[1];
   if(p==="/admin.html"||secret&&!await adminLink(env,secret))return err("Not found",404);
-  const path=secret?"/admin.html":["/privacy","/terms"].includes(p)?p+".html":["/home","/tools","/models","/docs","/status","/credits"].includes(p)?"/hub.html":["/login","/register","/plugins","/skills","/projects","/plans"].includes(p)?"/chat.html":p==="/"||p==="/chat"?"/chat.html":Object.hasOwn(DEV_PAGES,p)?"/developers.html":p;
+  const path=secret?"/admin.html":["/privacy","/terms"].includes(p)?p+".html":["/home","/tools","/models","/docs","/status","/credits"].includes(p)?"/hub.html":["/login","/register","/plugins","/skills","/projects","/plans"].includes(p)?"/chat.html":p==="/"&&!url.search&&!(req.headers.get("user-agent")||"").includes("VeyraApp/")?"/home.html":p==="/"||p==="/chat"?"/chat.html":Object.hasOwn(DEV_PAGES,p)?"/developers.html":p;
   const asset=typeof ASSETS!=="undefined"?ASSETS[path.replace(/^\/static\/[a-f0-9]{12}\/([\w-]+\.(?:js|css))$/,"/$1")]:null;if(!asset)return err("Not found",404);
   // During a rollout, an older Worker can be asked for a newer build's file. Never let that be cached.
   const otherBuild=p.startsWith("/static/")&&p.split("/")[2]!==BUILD;

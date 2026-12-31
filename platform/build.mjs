@@ -1,6 +1,6 @@
 import {readFile,readdir,mkdir,writeFile} from "node:fs/promises";
 const root=new URL("./",import.meta.url);
-const types={txt:"text/plain",html:"text/html; charset=utf-8",css:"text/css; charset=utf-8",js:"application/javascript; charset=utf-8",png:"image/png",woff2:"font/woff2"};
+const types={txt:"text/plain",html:"text/html; charset=utf-8",css:"text/css; charset=utf-8",js:"application/javascript; charset=utf-8",png:"image/png",webmanifest:"application/manifest+json",woff2:"font/woff2"};
 const files=await readdir(new URL("public/",root)),assets={};
 for(const f of files){const type=types[f.split(".").pop()];if(type)assets["/"+f]={type,data:(await readFile(new URL("public/"+f,root))).toString("base64")}}
 const local=await readFile(new URL("public/local.template",root),"utf8");
