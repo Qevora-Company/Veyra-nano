@@ -108,9 +108,19 @@ function readAloud(content){
 }
 function tools(bubble,content){
  const bar=el("div",undefined,"bubble-tools");
- bar.append(button("Copy",e=>copy(content,e.target)),button("Read aloud",()=>readAloud(content)),button("Download",()=>save("veyra-answer.md",content)));
+ bar.append(button("Start thread",()=>startThread(bubble.closest(".message"))),button("Copy",e=>copy(content,e.target)),button("Read aloud",()=>readAloud(content)),button("Download",()=>save("veyra-answer.md",content)));
  offerPluginImport(bar,content);bubble.append(bar);
 }
+// A thread is a copy of the conversation up to one answer, to explore without changing the original.
+async function startThread(item){
+ if(busy||!chatId){warn("Wait for the reply to be saved, then start a thread.");return}
+ try{
+  const count=[...$("messages").children].indexOf(item)+1;
+  const made=await api("/api/chats/"+chatId+"/thread","POST",{count});
+  await loadHistory();await openChat(made.chat_id);warn("");prompt.focus();
+ }catch(e){warn(e.message)}
+}
+document.addEventListener("veyra-choose",e=>{if(busy||prompt.value.trim())return;prompt.value=e.detail;$("composer").requestSubmit()});
 function showMessage(role,content){
  $("welcome").hidden=true;const item=el("div",undefined,"message "+role);
  if(role==="assistant"){const logo=el("span",undefined,"message-logo");logo.append(mark());item.append(logo)}
@@ -182,7 +192,7 @@ async function cloud(message,shown,used,query){
    if(event.chat_id&&!event.done)chatId=event.chat_id;
    if(event.sources)showSites(event.sources,event.searched,event.scope);
    if(event.thinking)think(event.thinking);
-   if(event.status){step(event.status,event.status);if(!body.firstChild&&/Painting/.test(event.status))body.append(el("div",undefined,"painting"))}
+   if(event.status){step(event.status,event.status);if(!body.firstChild&&/Painting/.test(event.status)){const stick=nearBottom();body.append(el("div",undefined,"painting"));if(stick)toBottom()}}
    if(event.delta){thoughtDone();if(current?.key!=="build")step("write",label+" is writing");first??=seconds();answer+=event.delta;body.classList.add("streaming");frame||=requestAnimationFrame(paint)}
    if(event.error)failure=event.error;
    if(event.done)finished=event;
@@ -267,6 +277,11 @@ function drawHistory(){
  const host=$("history"),query=$("find-chat").value.trim().toLowerCase();host.replaceChildren();
  const found=chats.filter(c=>c.title.toLowerCase().includes(query));
  $("no-results").hidden=!query||!!found.length;
+ if(!query){
+  host.append(el("h2","Projects","history-label"));
+  for(const p of projects.slice(0,6)){const a=el("a",p.name,"history-project");a.href="/chat?project="+encodeURIComponent(p.id);host.append(a)}
+  const add=el("a","+ New project","history-project");add.href="/projects";host.append(add);
+ }
  if(!chats.length){host.append(el("p","Your conversations will appear here."));return}
  for(const [label,rows] of [["Pinned",found.filter(c=>c.pinned)],["Recent",found.filter(c=>!c.pinned)]]){
   if(!rows.length)continue;

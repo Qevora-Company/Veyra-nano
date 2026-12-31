@@ -1,6 +1,7 @@
 import {el,copy} from "/shared.js";
 import * as canvas from "/canvas.js";
 import {readModel} from "/view3d.js";
+import {drawFlow} from "/diagram.js";
 export function save(name,text,type="text/plain"){
  const a=el("a");a.href=URL.createObjectURL(new Blob([text],{type:type+";charset=utf-8"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
@@ -23,6 +24,7 @@ export function highlight(code,ext,text){
 function snippet(info,text,done){
  const lang=info.split(/\s/)[0].toLowerCase();
  if(lang==="3d"||lang==="json"&&/"parts"[\s\S]*"shape"/.test(text))return modelCard(text,done);
+ if(lang==="mermaid"&&done){const chart=drawFlow(text);if(chart){const figure=el("figure",undefined,"diagram"),scroll=el("div"),copyCode=el("button","Copy diagram code","tiny");copyCode.type="button";copyCode.onclick=()=>copy(text,copyCode);scroll.append(chart);figure.append(scroll,copyCode);return figure}}
  const ext=EXT.get(lang)||(/^[a-z0-9]{1,10}$/.test(lang)?lang:"txt");
  const name=info.match(/[\w-]{1,60}\.[a-z0-9]{1,10}$/i)?.[0]||"snippet."+ext;
  const box=el("section",undefined,"snippet"),bar=el("div"),pre=el("pre"),code=el("code");
@@ -45,6 +47,12 @@ function picture(alt,src){
  open.type="button";open.setAttribute("aria-label","Open picture");img.src=src;img.alt=alt;img.width=img.height=1024;open.append(img);open.onclick=()=>canvas.picture(src,alt);
  down.href=src;down.download="veyra-image.jpg";figure.append(open,down);return figure;
 }
+// Options Veyra offers become buttons; picking one sends it.
+function choices(list){
+ const box=el("div",undefined,"choices");
+ for(const text of list.split("|").map(x=>x.trim()).filter(Boolean).slice(0,4)){const b=el("button",text);b.type="button";b.onclick=()=>document.dispatchEvent(new CustomEvent("veyra-choose",{detail:text}));box.append(b)}
+ return box;
+}
 function inline(node,text){
  const re=/(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
  let at=0;
@@ -65,6 +73,7 @@ function blocks(parent,text){
   const line=lines[i];
   if(!line.trim()){i++;continue}
   let m;
+  if(m=line.match(/^\s*\[\[choose:([^\]\n]{1,200})\]\]\s*$/)){parent.append(choices(m[1]));i++;continue}
   if(m=line.match(/^\s*!\[([^\]\n]*)\]\((\/media\/[a-f0-9-]{36})\)\s*$/)){parent.append(picture(m[1],m[2]));i++;continue}
   if(m=line.match(/^\s*(#{1,6}) +(.*)/)){const h=el(m[1].length<3?"h3":"h4");h.dir="auto";inline(h,m[2]);parent.append(h);i++;continue}
   if(/^\s*(?:---|\*\*\*)\s*$/.test(line)){parent.append(el("hr"));i++;continue}

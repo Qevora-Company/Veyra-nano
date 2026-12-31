@@ -563,7 +563,9 @@ test("Nova Loom is on the free plan, names itself, and makes pictures from a pla
  const models=(await(await request("/api/capabilities","GET",undefined,cookie)).json()).models;
  assert.equal(models.find(m=>m.id==="nova-loom").available,true);
  const ask=async(message,chat_id)=>sse(await(await request("/api/chat","POST",{model:"nova-loom",message,chat_id,stream:true},cookie)).text());
- const first=await ask("logo for a coffee shop");assert.equal(drawn,1);const chat=first.at(-1).chat_id;
+ const first=await ask("logo for a coffee shop"),chat=first.at(-1).chat_id;
+ assert.equal(drawn,0);assert.match(first.find(e=>e.delta).delta,/\[\[choose:Human\|AI\]\]/);
+ await ask("Human",chat);assert.equal(drawn,1);
  await ask("make it blue",chat);assert.equal(drawn,2);
  await ask("What makes a good logo?",chat);assert.equal(drawn,2);
  assert.match((await ask("who are you")).find(e=>e.delta).delta,/^I’m Nova Loom,/);
@@ -587,6 +589,47 @@ test("a spent daily allowance is said plainly, and 3D is capped per day",async t
  const ask=content=>request("/api/playground","POST",{model:"veyra-kestrel",messages:[{role:"user",content}]},cookie);
  const r=await ask("hello");assert.equal(r.status,429);assert.match((await r.json()).error.message,/resets at 00:00 UTC/);
  spent=false;db.exec("DELETE FROM quotas");
- db.prepare("INSERT INTO quotas VALUES('model-all',?,8)").run("w86400-"+Math.floor(Date.now()/86400000));
- assert.equal((await ask("Make a 3D model of a cat")).status,429);assert.equal((await ask("hello")).status,200);
+ assert.equal((await ask("Make a 3D model of a cat")).status,200);assert.equal((await ask("Make a 3D model of a dog")).status,200);
+ const third=await ask("Make a 3D model of a fox");assert.equal(third.status,429);assert.match((await third.json()).error.message,/2 3D models a day/);assert.equal((await ask("hello")).status,200);
+ db.prepare("INSERT INTO subscriptions VALUES((SELECT id FROM users WHERE name='Spent'),'plus',NULL,0)").run();db.exec("DELETE FROM quotas WHERE user_id LIKE 'model:%'");
+ for(let i=0;i<6;i++)assert.equal((await ask("Make a 3D model of a bird")).status,i<5?200:429);
+});
+
+test("a spent allowance is answered by the free backup when its key is set",async t=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=(await signup("Backup")).headers.get("set-cookie").split(";")[0];let asked;
+ env.AI={run:async()=>{throw Error("4006: you have used up your daily free allocation")}};env.GROQ_API_KEY="k";
+ t.mock.method(globalThis,"fetch",async(url,init)=>{assert.equal(url,"https://api.groq.com/openai/v1/chat/completions");asked=JSON.parse(init.body);return asked.stream?new Response('data: {"choices":[{"delta":{"content":"from backup"},"finish_reason":"stop"}]}\n\n'):Response.json({choices:[{message:{content:"from backup"}}]})});
+ t.after(()=>{delete env.AI;delete env.GROQ_API_KEY});
+ const events=sse(await(await request("/api/chat","POST",{model:"veyra-kestrel",message:"x".repeat(30000),stream:true},cookie)).text());
+ assert.equal(events.find(e=>e.delta).delta,"from backup");assert.equal(asked.model,"openai/gpt-oss-120b");assert.ok(JSON.stringify(asked.messages).length<20000);assert.ok(asked.max_completion_tokens<=3500);
+});
+test("threads copy a chat up to one answer for its owner; Nova Loom codes with the coding model",async t=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=(await signup("Threader")).headers.get("set-cookie").split(";")[0],other=(await signup("Stranger")).headers.get("set-cookie").split(";")[0];let used;
+ env.AI={run:async id=>{used=id;return {response:"ok"}}};t.after(()=>delete env.AI);
+ const ask=async(message,chat_id)=>(await request("/api/chat","POST",{model:"nova-loom",message,chat_id},cookie)).json();
+ const {chat_id}=await ask("Hello there");assert.match(used,/glm/);await ask("Write a Python function",chat_id);assert.match(used,/gpt-oss/);
+ assert.equal((await request("/api/chats/"+chat_id+"/thread","POST",{count:2},other)).status,404);
+ const made=await(await request("/api/chats/"+chat_id+"/thread","POST",{count:2},cookie)).json();
+ const copy=await(await request("/api/chats/"+made.chat_id,"GET",undefined,cookie)).json();
+ assert.match(copy.chat.title,/^↳ Hello/);assert.deepEqual(copy.messages.map(m=>m.content),["Hello there","ok"]);
+});
+
+test("apps sign in with a one-time code tied to their secret",async()=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=(await signup("App <user>")).headers.get("set-cookie").split(";")[0],verifier="v".repeat(50);
+ const challenge=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))).toString("base64url");
+ const out=await request("/app/signin?challenge="+challenge);assert.equal(out.status,303);assert.equal(out.headers.get("location"),"/login?next="+encodeURIComponent("/app/signin?challenge="+challenge));
+ assert.equal((await request("/app/signin?challenge=short")).status,400);
+ const page=await(await request("/app/signin?challenge="+challenge,"GET",undefined,cookie)).text();assert.match(page,/App &#60;user&#62;/);assert.doesNotMatch(page,/veyra:\/\//);
+ assert.equal((await request("/api/app/code","POST",{challenge})).status,401);
+ const make=async()=>(await(await request("/api/app/code","POST",{challenge},cookie)).json()).code;
+ let code=await make();assert.equal((await request("/api/app/session","POST",{code,verifier:"w".repeat(50)})).status,400);
+ assert.equal((await request("/api/app/session","POST",{code,verifier})).status,400);
+ code=await make();assert.equal((await request("/api/app/session","POST",{code,verifier},undefined,"https://evil.example")).status,403);
+ const ok=await request("/api/app/session","POST",{code,verifier});assert.equal(ok.status,200);
+ const made=ok.headers.get("set-cookie").split(";")[0];assert.equal((await(await request("/api/me","GET",undefined,made)).json()).user.name,"App <user>");
+ assert.equal((await request("/api/app/session","POST",{code,verifier})).status,400);
+ code=await make();db.exec("UPDATE app_codes SET expires=0");assert.equal((await request("/api/app/session","POST",{code,verifier})).status,400);
 });
