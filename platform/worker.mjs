@@ -744,9 +744,10 @@ async function tavily(env,query){
 }
 async function wikipedia(env,query){
  const host=/[\u0600-\u06ff]/.test(query)?"ar.wikipedia.org":"en.wikipedia.org";
- const r=await fetch("https://"+host+"/w/api.php?"+new URLSearchParams({action:"query",format:"json",generator:"search",gsrsearch:query.slice(0,280),gsrlimit:"4",prop:"extracts|info",exintro:"1",explaintext:"1",exchars:"900",inprop:"url"}),{headers:{"user-agent":"VeyraSearch/1.0"},signal:AbortSignal.timeout(8000)});
- if(!r.ok)throw Error("wikipedia "+r.status);
- return Object.values((await r.json()).query?.pages||{}).sort((a,b)=>a.index-b.index).map(x=>siteItem(x.fullurl,x.title,x.extract));
+ const get=()=>fetch("https://"+host+"/w/api.php?"+new URLSearchParams({action:"query",format:"json",generator:"search",gsrsearch:query.slice(0,280),gsrlimit:"4",prop:"extracts|info",exintro:"1",explaintext:"1",exchars:"900",inprop:"url"}),{headers:{"user-agent":"VeyraSearch/1.0"},signal:AbortSignal.timeout(8000)}).then(async r=>{if(!r.ok)throw Error("wikipedia "+r.status);const data=await r.json();if(data.error)throw Error("wikipedia "+data.error.code);return data});
+ // Wikipedia's search is sometimes too busy for a moment, so try once more.
+ const data=await get().catch(async()=>{await new Promise(done=>setTimeout(done,1200));return get()});
+ return Object.values(data.query?.pages||{}).sort((a,b)=>a.index-b.index).map(x=>siteItem(x.fullurl,x.title,x.extract));
 }
 async function webSearch(env,query){
  for(const [scope,run] of [["web",tavily],["wikipedia",wikipedia]]){
