@@ -143,10 +143,10 @@ async function cloud(message,shown,used,query){
   const box=thought.lastChild,stick=nearBottom();box.append(text);box.scrollTop=box.scrollHeight;if(stick)toBottom();
  };
  const thoughtDone=()=>{if(thought?.open){thought.open=false;thought.firstChild.textContent="Thought for "+seconds()}};
- const showSites=(items,ok)=>{
+ const showSites=(items,ok,scope)=>{
   live.querySelector("span").textContent=label+(mode==="thinking"?" is thinking":" is replying");
   const d=el("div",undefined,"web-log"),list=el("ul");sites=items.length;
-  d.append(el("span",ok?"Visited "+items.length+(items.length===1?" site":" sites"):"Web search didn’t work this time."));
+  d.append(el("span",ok?"Visited "+items.length+(scope==="wikipedia"?" Wikipedia "+(items.length===1?"page":"pages"):items.length===1?" site":" sites"):"Web search didn’t work this time."));
   for(const x of items){const li=el("li"),a=el("a",new URL(x.url).hostname.replace(/^www\./,""));a.href=x.url;a.title=x.title;a.target="_blank";a.rel="noreferrer noopener";li.append(a);list.append(li)}
   d.append(list);body.before(d);
  };
@@ -157,7 +157,7 @@ async function cloud(message,shown,used,query){
  try{
   await stream("/api/chat",{chat_id:chatId,project_id:chatId?undefined:project?.id,instructions:agent?.instructions,model:model.value,message,mode,search,query},event=>{
    if(event.chat_id&&!event.done)chatId=event.chat_id;
-   if(event.sources)showSites(event.sources,event.searched);
+   if(event.sources)showSites(event.sources,event.searched,event.scope);
    if(event.thinking)think(event.thinking);
    if(event.delta){thoughtDone();first??=seconds();answer+=event.delta;body.classList.add("streaming");frame||=requestAnimationFrame(paint)}
    if(event.error)failure=event.error;

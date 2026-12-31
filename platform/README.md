@@ -28,7 +28,7 @@ The look comes from the icon: near-black ground, steel plates, one red core, cor
 A Cloudflare Worker serves the compiled `platform/dist/worker.mjs` and API; bind D1 as `DB`, apply `platform/schema.sql`. Build output embeds static files for a single-module REST deployment. Use Cloudflare API / cf CLI; do not commit secrets.
 People sign in with Google, GitHub, or an email address that Cloudflare Access verifies, after which they can set a password. Personal-key accounts are no longer supported; their data stays in D1. D1 stores only hashes of credentials and sessions. Sessions last seven days. The console creates separate bearer keys.
 
-Search in chat uses Exa's hosted MCP search (keyless, rate limited; set the optional **EXA_API_KEY** secret to raise the limit). Only the typed text is sent.
+Search in chat uses Tavily (keyless access shares a low rate limit; set the free **TAVILY_API_KEY** secret for an own allowance) and falls back to Wikipedia, labelled as such. Only the typed text is sent.
 
 Optional GitHub OAuth. Set Worker secrets **GITHUB_CLIENT_ID** and **GITHUB_CLIENT_SECRET** for a GitHub OAuth application. The GitHub app must have homepage URL pointing to the deployed site, callback URL exactly `https://<worker-host>/auth/callback`. The login uses verified GitHub user ID, single-use state, hashed expiring HttpOnly sessions and no password storage. No OAuth tokens are stored.
 Bind Workers AI as AI for hosted Qwen previews. Shared hosted allowance is 50 attempts per UTC day and 12,000 input characters per conversation request. Thinking mode requests extra verification via instructions. The preview does not load local adapters.
