@@ -10,7 +10,7 @@ const request=(path,method="GET",body,cookie,origin="https://q.example")=>worker
 const raw="a".repeat(64),hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))),x=>x.toString(16).padStart(2,"0")).join("");
 db.prepare("INSERT INTO users VALUES(?,?,?,?)").run("gh_1","Tester","tester",0);db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(hash,"gh_1",Math.floor(Date.now()/1000)+600);
 const session="__Host-qevora="+raw;
-test("static sites and offline state",async()=>{for(const p of ["/","/developers","/logo.png"]){assert.equal((await request(p)).status,200)}const s=await(await request("/api/status")).json();assert.equal(s.auth,true);assert.equal(s.githubOAuth,false);assert.deepEqual(s.models.map(m=>m.id),["veyra-kestrel"]);assert.equal(s.models[0].available,false);assert.equal((await request("/auth/github")).status,503)});
+test("static sites and offline state",async()=>{for(const p of ["/","/developers","/logo.png"]){assert.equal((await request(p)).status,200)}const s=await(await request("/api/status")).json();assert.equal(s.auth,true);assert.equal(s.githubOAuth,false);assert.deepEqual(s.models.map(m=>m.id),["veyra-kestrel","nova-loom"]);assert.equal(s.models[0].available,false);assert.equal((await request("/auth/github")).status,503)});
 test("auth and origin isolation",async()=>{assert.equal((await request("/api/keys")).status,401);assert.equal((await request("/api/keys","POST",{name:"test"},session,"https://evil.example")).status,403);assert.equal((await(await request("/api/me","GET",undefined,session)).json()).user.id,"gh_1");assert.equal((await request("/v1/chat/completions","POST",{})).status,401)});
 test("API keys hashed and revoked",async()=>{const r=await request("/api/keys","POST",{name:"Test"},session);assert.equal(r.status,201);const k=await r.json();assert.match(k.key,/^qv_[a-f0-9]{64}$/);const rows=await(await request("/api/keys","GET",undefined,session)).json();assert.equal(rows.keys[0].name,"Test");assert.equal(rows.keys[0].key,undefined);assert.notEqual(db.prepare("SELECT hash FROM api_keys").get().hash,k.key);assert.equal((await request("/api/keys/"+k.id,"DELETE",undefined,session)).status,200);assert.equal(db.prepare("SELECT count(*) n FROM api_keys").get().n,0)});
 test("completion never fakes a model",()=>{assert.match(validateCompletion({model:"veyra-kestrel-plus"},env),/not connected/);assert.match(validateCompletion({model:"other"},env),/Unknown/);const conf={INFERENCE_URL:"https://origin.example",INFERENCE_TOKEN:"secret",PLUS_ENABLED:"true"};assert.equal(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}]},conf),null);assert.match(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}],stream:true},conf),/Streaming/)});
@@ -203,8 +203,8 @@ test("hosted prompt avoids mandatory introductions and allows continuation after
  let calls=0;
  env.AI={run:async(id,input)=>{
   assert.match(input.messages[0].content,/Do not introduce yourself/);
-  assert.equal(input.max_tokens,8192);
-  assert.ok(input.messages.slice(1).reduce((n,x)=>n+x.content.length,0)<=24000);
+  assert.equal(input.max_tokens,16000);
+  assert.ok(input.messages.slice(1).reduce((n,x)=>n+x.content.length,0)<=120000);
   return {choices:[{message:{content:calls++?"done":"x".repeat(18000)},finish_reason:calls===1?"length":"stop"}]};
  }};
  t.after(()=>delete env.AI);
@@ -273,11 +273,11 @@ test("Kestrel Plus models are hidden and blocked outside the Plus and Team plans
   worker.fetch(new Request("https://q.example/v1/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+key},body:JSON.stringify({model,messages:[{role:"user",content:"Plan a launch"}]})}),env)]);
  try{
   const listed=async()=>[(await(await request("/api/capabilities","GET",undefined,cookie)).json()).models.map(m=>m.id),(await(await worker.fetch(new Request("https://q.example/v1/models",{headers:{authorization:"Bearer "+key}}),env)).json()).data.map(m=>m.id)];
-  assert.equal((await me()).plan,"free");assert.deepEqual(await listed(),[["veyra-kestrel"],["veyra-kestrel"]]);
+  assert.equal((await me()).plan,"free");assert.deepEqual(await listed(),[["veyra-kestrel","nova-loom"],["veyra-kestrel","nova-loom"]]);
   assert.equal((await request("/api/playground","POST",{model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}]},cookie)).status,403);
   assert.deepEqual((await paths()).map(r=>r.status),[403,403,403,403]);assert.equal(sent,undefined);
   db.prepare("INSERT INTO subscriptions(user_id,plan,updated) VALUES(?,'team',0)").run(id);
-  assert.equal((await me()).plan,"team");const every=["veyra-kestrel","veyra-kestrel-plus","veyra-kestrel-plus-work"];assert.deepEqual(await listed(),[every,every]);
+  assert.equal((await me()).plan,"team");const every=["veyra-kestrel","nova-loom","veyra-kestrel-plus","veyra-kestrel-plus-work"];assert.deepEqual(await listed(),[every,every]);
   assert.deepEqual((await paths()).map(r=>r.status),[200,200,200,200]);
   assert.match(sent.messages[0].content,/Veyra Kestrel Plus Work.*Work mode/s);
   await request("/api/playground","POST",{model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}]},cookie);
@@ -322,8 +322,8 @@ test("website requests get the design brief and more room",async()=>{
  let sent,used;env.AI={run:async(id,input)=>{used=id;sent=input;return {response:"Done"}}};
  try{
   const ask=content=>request("/api/playground","POST",{model:"veyra-kestrel",messages:[{role:"user",content}]},cookie);
-  await ask("Make me a website for a bakery");assert.match(sent.messages[0].content,/single fenced html block/);assert.equal(sent.max_tokens,16000);assert.match(used,/glm/);
-  await ask("Explain recursion");assert.deepEqual(sent.chat_template_kwargs,{enable_thinking:false});assert.match(used,/glm/);assert.doesNotMatch(sent.messages[0].content,/single fenced html block/);assert.equal(sent.max_tokens,8192);
+  await ask("Make me a website for a bakery");assert.match(sent.messages[0].content,/single fenced html block/);assert.equal(sent.max_tokens,32000);assert.match(used,/glm/);
+  await ask("Explain recursion");assert.deepEqual(sent.chat_template_kwargs,{enable_thinking:false});assert.match(used,/glm/);assert.doesNotMatch(sent.messages[0].content,/single fenced html block/);assert.equal(sent.max_tokens,16000);
  }finally{delete env.AI}
 });
 test("spoken lines are made once; replies are spoken for signed-in users within a daily cap",async()=>{
@@ -473,15 +473,16 @@ test("chat streams answer text only, saves it once and counts usage",async()=>{
  db.exec("DELETE FROM quotas");
  const cookie=await redesignCookie(),user=(await(await request("/api/me","GET",undefined,cookie)).json()).user;
  const frames=['data: {"response":"Hel"}\n','\ndata: {"choices":[{"delta":{"reasoning_content":"secret","content":"lo"}}]}\n\n','data: {"choices":[{"delta":{},"finish_reason":"length"}],"usage":{"total_tokens":7}}\n\ndata: [DONE]\n\n'];
- const ai={DB:env.DB,AI:{run:async(model,input)=>{assert.equal(input.stream,true);return new ReadableStream({start(c){for(const f of frames)c.enqueue(new TextEncoder().encode(f));c.close()}})}}};
+ const more=['data: {"choices":[{"delta":{"content":" there"},"finish_reason":"stop"}],"usage":{"total_tokens":5}}\n\n'];let runs=0;
+ const ai={DB:env.DB,AI:{run:async(model,input)=>{assert.equal(input.stream,true);const out=runs++?more:frames;if(runs>1)assert.match(input.messages.at(-1).content,/^Continue exactly/);return new ReadableStream({start(c){for(const f of out)c.enqueue(new TextEncoder().encode(f));c.close()}})}}};
  const r=await worker.fetch(new Request("https://q.example/api/chat",{method:"POST",headers:{origin:"https://q.example",cookie,"content-type":"application/json"},body:JSON.stringify({model:"veyra-kestrel",message:"Say hello",stream:true})}),ai);
  assert.match(r.headers.get("content-type"),/event-stream/);
  const text=await r.text();assert.doesNotMatch(text,/secret/);
  const events=sse(text),done=events.at(-1);
- assert.equal(events.filter(e=>e.delta).map(e=>e.delta).join(""),"Hello");
- assert.equal(done.finish_reason,"length");
- assert.deepEqual(db.prepare("SELECT role,content FROM messages WHERE chat_id=? ORDER BY id").all(done.chat_id).map(x=>x.content),["Say hello","Hello"]);
- assert.equal(db.prepare("SELECT tokens FROM usage WHERE user_id=?").get(user.id).tokens,7);
+ assert.equal(events.filter(e=>e.delta).map(e=>e.delta).join(""),"Hello there");
+ assert.equal(done.finish_reason,"stop");assert.equal(runs,2);
+ assert.deepEqual(db.prepare("SELECT role,content FROM messages WHERE chat_id=? ORDER BY id").all(done.chat_id).map(x=>x.content),["Say hello","Hello there"]);
+ assert.equal(db.prepare("SELECT tokens FROM usage WHERE user_id=?").get(user.id).tokens,12);
 });
 test("projects, pins and renames belong to their owner",async()=>{
  db.exec("DELETE FROM quotas");
@@ -532,4 +533,38 @@ test("speech to text needs a session and audio; site icons only fetch from the i
  for(const bad of ["/icon/localhost","/icon/a.com%2F..","/icon/a.com&x=1"])assert.equal((await request(bad)).status,404);
  assert.deepEqual(seen,["https://www.google.com/s2/favicons?sz=64&domain=example.com"]);
  const live=await request("/preview");assert.match(live.headers.get("content-security-policy"),/^sandbox allow-scripts; default-src 'none'/);
+});
+
+test("picture requests are drawn, kept private to their owner and deleted with the chat; 3D requests get the model brief",async t=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=(await signup("Painter")).headers.get("set-cookie").split(";")[0],other=(await signup("Other")).headers.get("set-cookie").split(";")[0];
+ const runs=[];let refuse=false;
+ env.AI={run:async(id,input)=>{runs.push([id,input]);if(id.includes("flux"))return {image:btoa("jpegbytes")};return {choices:[{message:{content:refuse?"REFUSE":"A red [fox] in snow"}}]}}};
+ t.after(()=>delete env.AI);
+ const ask=async message=>sse(await(await request("/api/chat","POST",{model:"veyra-kestrel",message,stream:true},cookie)).text());
+ const events=await ask("Draw me a fox"),done=events.at(-1),text=events.find(e=>e.delta).delta;
+ assert.match(text,/^!\[A red  ?fox  ?in snow\]\(\/media\/[a-f0-9-]{36}\)/);assert.equal(events.filter(e=>e.status).length,2);
+ const path=text.match(/\/media\/[a-f0-9-]+/)[0],mine=await request(path,"GET",undefined,cookie);
+ assert.equal(await mine.text(),"jpegbytes");assert.equal(mine.headers.get("content-type"),"image/jpeg");
+ assert.equal((await request(path,"GET",undefined,other)).status,404);assert.equal((await request(path)).status,404);
+ refuse=true;const count=runs.length;assert.match((await ask("Draw something bad")).find(e=>e.delta).delta,/can’t make/);assert.equal(runs.length,count+1);
+ assert.equal((await request("/api/chats/"+done.chat_id,"DELETE",undefined,cookie)).status,200);
+ assert.equal((await request(path,"GET",undefined,cookie)).status,404);
+ let brief;env.AI={run:async(_,input)=>{brief=input;return {response:"ok"}}};
+ await request("/api/playground","POST",{model:"veyra-kestrel",messages:[{role:"user",content:"Make a 3D model of a rocket"}]},cookie);
+ assert.match(brief.messages[0].content,/fenced block tagged 3d/);assert.equal(brief.max_tokens,32000);
+});
+
+test("Nova Loom is on the free plan, names itself, and makes pictures from a plain description and follow-ups",async t=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=(await signup("Loom")).headers.get("set-cookie").split(";")[0];
+ let drawn=0;env.AI={run:async(id,input)=>{if(id.includes("flux")){drawn++;return {image:btoa("x")}}return input.stream?{response:"text"}:{choices:[{message:{content:"a cat"}}]}}};
+ t.after(()=>delete env.AI);
+ const models=(await(await request("/api/capabilities","GET",undefined,cookie)).json()).models;
+ assert.equal(models.find(m=>m.id==="nova-loom").available,true);
+ const ask=async(message,chat_id)=>sse(await(await request("/api/chat","POST",{model:"nova-loom",message,chat_id,stream:true},cookie)).text());
+ const first=await ask("logo for a coffee shop");assert.equal(drawn,1);const chat=first.at(-1).chat_id;
+ await ask("make it blue",chat);assert.equal(drawn,2);
+ await ask("What makes a good logo?",chat);assert.equal(drawn,2);
+ assert.match((await ask("who are you")).find(e=>e.delta).delta,/^I’m Nova Loom,/);
 });

@@ -49,6 +49,7 @@ const call=voice({$,setText,warn,sound,interrupt:()=>controller?.abort(),ready:(
 
 // Model selector
 const ABOUT={"veyra-kestrel":"Everyday conversation, code reviews and quick fixes.",
+ "nova-loom":"Make images, 3D models, websites, code and text in one chat.",
  "veyra-kestrel-plus":"Longer problems, software design and reasoning. Experimental.",
  "veyra-kestrel-plus-work":"Give it a task and get finished files back: documents, tables, plans and code."};
 const nameOf=id=>{const m=status.models.find(x=>x.id===id);return m?modelName(m):model.selectedOptions[0].text};
@@ -162,6 +163,12 @@ async function cloud(message,shown,used,query){
  };
  const paint=()=>{
   frame=0;const stick=nearBottom();format(body,answer,false);if(stick)toBottom();
+  const shape=canvas.modelIn(answer);
+  if(shape){
+   const count=shape.text.split('"shape"').length-1;
+   step("build",(shape.closed?"Built":"Building")+" a 3D model · "+count+" parts");
+   if(!shape.closed)canvas.model(shape.text,true);
+  }
   const page=canvas.pageIn(answer);
   if(!page)return;
   step("build",(page.closed?"Built ":"Building ")+page.name+" · "+page.html.split("\n").length+" lines");
@@ -175,6 +182,7 @@ async function cloud(message,shown,used,query){
    if(event.chat_id&&!event.done)chatId=event.chat_id;
    if(event.sources)showSites(event.sources,event.searched,event.scope);
    if(event.thinking)think(event.thinking);
+   if(event.status){step(event.status,event.status);if(!body.firstChild&&/Painting/.test(event.status))body.append(el("div",undefined,"painting"))}
    if(event.delta){thoughtDone();if(current?.key!=="build")step("write",label+" is writing");first??=seconds();answer+=event.delta;body.classList.add("streaming");frame||=requestAnimationFrame(paint)}
    if(event.error)failure=event.error;
    if(event.done)finished=event;
@@ -184,7 +192,8 @@ async function cloud(message,shown,used,query){
  }catch(e){failure=e.name==="AbortError"?"stopped":e.message}
  clearInterval(tick);thoughtDone();if(frame)cancelAnimationFrame(frame);live.remove();sites?.remove();
  const page=canvas.pageIn(answer);
- if(page?.html.trim()&&!spoken_)canvas.finish(page.html,page.name);body.classList.remove("streaming");controller=null;
+ if(page?.html.trim()&&!spoken_)canvas.finish(page.html,page.name);
+ const shape=canvas.modelIn(answer);if(shape&&!spoken_)canvas.model(shape.text,false);body.classList.remove("streaming");controller=null;
  if(!answer){
   waiting.remove();pending.remove();if(failure==="stopped")chatId=$("messages").children.length?chatId:null;
   prompt.value=shown===message?shown:shown+prompt.value;if(!$("messages").children.length)$("welcome").hidden=false;
@@ -192,12 +201,14 @@ async function cloud(message,shown,used,query){
  }else{
   attachments=[];drawAttachments();
   const spoken=answer;answer+=finished?.appendix||"";
+  const stick=nearBottom();bubble.stick=stick;
   format(body,answer);waiting.dataset.md="## Veyra\n\n"+answer;tools(bubble,answer);
   activity(bubble,label+(failure?" · "+(failure==="stopped"?"Stopped":"Interrupted"):" · Replied in "+seconds()),steps());
   if(failure||["length","stopped","interrupted"].includes(finished?.finish_reason))bubble.append(button("Continue answer",e=>{if(!busy&&!prompt.value.trim()){e.target.remove();prompt.value="Continue exactly where you stopped, without repeating the previous text.";$("composer").requestSubmit()}},"launch"));
   if(failure&&failure!=="stopped")warn(failure);
   if(!failure)call.speak(spoken);else if(call.active)call.stop();
  }
+ if(bubble.stick)toBottom();
  setBusy(false);meters().catch(()=>{});
  // A stopped reply is saved by the server a moment after the connection closes.
  setTimeout(()=>loadHistory().catch(()=>warn("Could not refresh history.")),failure?900:0);
@@ -218,10 +229,10 @@ $("composer").onsubmit=async e=>{e.preventDefault();let message=prompt.value.tri
  if(!user){auth();return}if(!status.models.find(x=>x.id===model.value)?.available){if(call.active)call.stop();warn("This model is not yet connected to inference.");return}
  if(attachments.length){
   message=withFiles(message);
-  if(message.length>16000){warn("The message and attachments are over 16,000 characters. Remove a file or shorten it.");return}
+  if(message.length>60000){warn("The message and attachments are over 60,000 characters. Remove a file or shorten it.");return}
   used.push("Read "+attachments.map(f=>f.name).join(", "));
  }
- if(message.length>16000){warn("The message is too long.");return}
+ if(message.length>60000){warn("The message is too long.");return}
  prompt.value="";await cloud(message,typed||message,used,typed);
 };
 prompt.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit()}});

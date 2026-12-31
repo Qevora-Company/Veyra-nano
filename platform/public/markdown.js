@@ -1,5 +1,6 @@
 import {el,copy} from "/shared.js";
 import * as canvas from "/canvas.js";
+import {readModel} from "/view3d.js";
 export function save(name,text,type="text/plain"){
  const a=el("a");a.href=URL.createObjectURL(new Blob([text],{type:type+";charset=utf-8"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
@@ -21,6 +22,7 @@ export function highlight(code,ext,text){
 }
 function snippet(info,text,done){
  const lang=info.split(/\s/)[0].toLowerCase();
+ if(lang==="3d"||lang==="json"&&/"parts"[\s\S]*"shape"/.test(text))return modelCard(text,done);
  const ext=EXT.get(lang)||(/^[a-z0-9]{1,10}$/.test(lang)?lang:"txt");
  const name=info.match(/[\w-]{1,60}\.[a-z0-9]{1,10}$/i)?.[0]||"snippet."+ext;
  const box=el("section",undefined,"snippet"),bar=el("div"),pre=el("pre"),code=el("code");
@@ -30,6 +32,18 @@ function snippet(info,text,done){
  if(done&&["html","svg"].includes(ext))bar.append(button("Preview",()=>canvas.show(text,name)));
  if(["txt","md","csv"].includes(ext))code.textContent=text;else highlight(code,ext,text);
  pre.append(code);box.append(bar,pre);return box;
+}
+function modelCard(text,done){
+ const data=readModel(text),card=el("button",undefined,"shape-card"),words=el("span"),art=el("i");
+ card.type="button";art.setAttribute("aria-hidden","true");
+ words.append(el("strong",data.name),el("small",(done?"3D model · ":"Building · ")+data.parts.length+" parts"));
+ card.append(art,words,el("b",done?"Open in 3D":"Watch"));card.onclick=()=>{canvas.reset();canvas.model(text,false)};return card;
+}
+// Pictures Veyra made. Only this site's own images are ever loaded.
+function picture(alt,src){
+ const figure=el("figure",undefined,"picture"),open=el("button"),img=el("img"),down=el("a","Download","tiny");
+ open.type="button";open.setAttribute("aria-label","Open picture");img.src=src;img.alt=alt;img.width=img.height=1024;open.append(img);open.onclick=()=>canvas.picture(src,alt);
+ down.href=src;down.download="veyra-image.jpg";figure.append(open,down);return figure;
 }
 function inline(node,text){
  const re=/(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
@@ -51,6 +65,7 @@ function blocks(parent,text){
   const line=lines[i];
   if(!line.trim()){i++;continue}
   let m;
+  if(m=line.match(/^\s*!\[([^\]\n]*)\]\((\/media\/[a-f0-9-]{36})\)\s*$/)){parent.append(picture(m[1],m[2]));i++;continue}
   if(m=line.match(/^\s*(#{1,6}) +(.*)/)){const h=el(m[1].length<3?"h3":"h4");h.dir="auto";inline(h,m[2]);parent.append(h);i++;continue}
   if(/^\s*(?:---|\*\*\*)\s*$/.test(line)){parent.append(el("hr"));i++;continue}
   if(line.includes("|")&&/^\s*\|?[\s:|-]*-{2,}[\s:|-]*$/.test(lines[i+1]||"")){
