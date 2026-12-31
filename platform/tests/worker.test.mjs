@@ -552,7 +552,7 @@ test("picture requests are drawn, kept private to their owner and deleted with t
  assert.equal((await request(path,"GET",undefined,cookie)).status,404);
  let brief;env.AI={run:async(_,input)=>{brief=input;return {response:"ok"}}};
  await request("/api/playground","POST",{model:"veyra-kestrel",messages:[{role:"user",content:"Make a 3D model of a rocket"}]},cookie);
- assert.match(brief.messages[0].content,/fenced block tagged 3d/);assert.equal(brief.max_tokens,32000);
+ assert.match(brief.messages[0].content,/fenced block tagged 3d/);assert.equal(brief.max_tokens,8000);
 });
 
 test("Nova Loom is on the free plan, names itself, and makes pictures from a plain description and follow-ups",async t=>{
@@ -578,4 +578,15 @@ test("3D requests and changes to them go to the model with spatial sense; other 
  await ask([first]);assert.match(used,/qwen3/);
  await ask([first,made,{role:"user",content:"make it blue"}]);assert.match(used,/qwen3/);
  await ask([first,made,{role:"user",content:"What is the capital of Egypt?"}]);assert.match(used,/glm/);
+});
+
+test("a spent daily allowance is said plainly, and 3D is capped per day",async t=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=(await signup("Spent")).headers.get("set-cookie").split(";")[0];let spent=true;
+ env.AI={run:async()=>{if(spent)throw Error("AiError: you have used up your daily free allocation of 10,000 neurons");return {response:"ok"}}};t.after(()=>delete env.AI);
+ const ask=content=>request("/api/playground","POST",{model:"veyra-kestrel",messages:[{role:"user",content}]},cookie);
+ const r=await ask("hello");assert.equal(r.status,429);assert.match((await r.json()).error.message,/resets at 00:00 UTC/);
+ spent=false;db.exec("DELETE FROM quotas");
+ db.prepare("INSERT INTO quotas VALUES('model-all',?,8)").run("w86400-"+Math.floor(Date.now()/86400000));
+ assert.equal((await ask("Make a 3D model of a cat")).status,429);assert.equal((await ask("hello")).status,200);
 });

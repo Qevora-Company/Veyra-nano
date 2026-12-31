@@ -154,9 +154,11 @@ const wantsModel=data=>{
   const last=data.messages.findLast(m=>m.role==="user")?.content||"",before=data.messages.findLast(m=>m.role==="assistant")?.content||"";
   return !wantsSite(data)&&(MODEL.test(last)||/"shape"/.test(before)&&last.length<300&&CHANGE.test(last));
 };
+// Workers AI refuses everything once the free daily allowance is spent; say so instead of asking people to retry.
+const aiDown=e=>/daily free allocation|4006/.test(String(e?.message))?err("Veyra has used today’s free AI allowance. It resets at 00:00 UTC.",429):err("Cloud inference unavailable. Please retry shortly.",502);
 const builds=data=>wantsSite(data)||wantsModel(data)||wantsPlugin(data);
 const MODEL_PROMPT=` When asked to make or change a 3D model, build it yourself as one fenced block tagged 3d holding only JSON: {"name":"short name","parts":[{"shape":"box","size":[1,1,1],"position":[0,0.5,0],"rotation":[0,0,0],"color":"#e4182b"}]}. Shapes: box, sphere, cylinder, cone, torus, pyramid. size is width (x), height (y), depth (z) before rotation; position is the CENTRE; rotation is degrees. Y is up, the ground is y=0 and the front faces +z. A cylinder stands along y and a torus lies flat, so rotate a wheel [0,0,90] with size [diameter,thickness,diameter].
-Method: build the large main body first, then add smaller parts that touch or overlap it, computing every position from the body's edges so nothing floats. Use 20 to 45 parts, never more than 60, mirrored left and right where the object is, with fitting colours including darker details.
+Method: build the large main body first, then add smaller parts that touch or overlap it, computing every position from the body's edges so nothing floats. Use 20 to 45 parts, never more than 60, mirrored left and right where the object is, with fitting colours including darker details. One part per distinct feature: never stack copies of the same slab to make one surface. A pitched roof over walls of width W, depth D and top y=T is ONE pyramid of size [W+0.4,1.8,D+0.4] at [0,T+0.9,0].
 Example, a small truck: body size [2,0.5,4] position [0,0.65,0]; its top is y=0.9, so the cab is size [1.8,0.9,1.4] position [0,1.35,0.9]; wheels are cylinders size [0.8,0.35,0.8] at [1.05,0.4,1.3] rotation [0,0,90] and the same at x=-1.05 and z=-1.3; headlights sit on the front face z=2: size [0.35,0.2,0.08] position [0.6,0.7,2.02].
 Write one part per line. After the block add one short sentence. Do not mention other 3D software unless asked, and when asked to change the model return the whole updated block.`;
 const systemPrompt=data=>{
@@ -176,11 +178,13 @@ async function admit(env,uid,data){
   const viaOrigin=isUncensored(data.model)||originReady(env);
   if(!viaOrigin&&data.messages.reduce((n,m)=>n+m.content.length,0)>contextLimit(env,data.model))return {response:err("Start a new conversation or shorten the prompt")};
   if(!await throttle(env,uid))return {response:err("Request limit reached",429)};
+  // 3D uses the costliest model, so it is capped to leave the free allowance for chat.
+  if(!viaOrigin&&wantsModel(data)&&!await limit(env,"model-all",86400,8))return {response:err("Today's 3D models are used up. Try again tomorrow.",429)};
   if(!viaOrigin&&!await limit(env,"cloud-budget",86400,50))return {response:err("Shared preview quota reached for today",429)};
   return {viaOrigin};
 }
 // Qwen3 reasons at length by default and sends no answer text meanwhile, so it reasons only in Thinking mode.
-const aiInput=(data,stream,tail=[])=>({...(wantsModel(data)?{temperature:.3}:{}),chat_template_kwargs:{enable_thinking:data.mode==="thinking"},messages:[{role:"system",content:systemPrompt(data)},...data.messages,...tail],max_tokens:data.max_tokens||(wantsSite(data)||wantsModel(data)||data.mode==="thinking"?32000:16000),stream});
+const aiInput=(data,stream,tail=[])=>({...(wantsModel(data)?{temperature:.6}:{}),chat_template_kwargs:{enable_thinking:data.mode==="thinking"},messages:[{role:"system",content:systemPrompt(data)},...data.messages,...tail],max_tokens:data.max_tokens||(wantsModel(data)?8000:wantsSite(data)||data.mode==="thinking"?32000:16000),stream});
 const recordUsage=(env,uid,model,tokens)=>run(env,"INSERT INTO usage(user_id,model,day,requests,tokens) VALUES(?,?,?,1,?) ON CONFLICT(user_id,model,day) DO UPDATE SET requests=requests+1,tokens=tokens+excluded.tokens",uid,model,new Date().toISOString().slice(0,10),tokens);
 const tokenCount=usage=>Number.isSafeInteger(usage?.total_tokens)&&usage.total_tokens>=0?usage.total_tokens:0;
 async function generate(env,uid,data,viaOrigin){
@@ -190,7 +194,7 @@ async function generate(env,uid,data,viaOrigin){
     try{
      const output=await env.AI.run(modelFor(data),aiInput(data,false));
      result=output.choices?output:{choices:[{message:{content:output.response}}],usage:output.usage};
-    }catch{return {response:err("Cloud inference unavailable. Please retry shortly.",502)}}
+    }catch(e){return {response:aiDown(e)}}
   }else{
     const base=new URL(custom?env.UNCENSORED_INFERENCE_URL:env.INFERENCE_URL);
     if(base.protocol!=="https:")return {response:err("Inference origin must use HTTPS",503)};
@@ -218,7 +222,7 @@ async function streamChat(env,ctx,uid,data,save,chatId,web){
   const gate=await admit(env,uid,data);if(gate.response)return gate.response;
   let upstream=null,whole=null;
   if(!gate.viaOrigin&&!identityAnswer(data)){
-    try{upstream=await env.AI.run(modelFor(data),aiInput(data,true))}catch{return err("Cloud inference unavailable. Please retry shortly.",502)}
+    try{upstream=await env.AI.run(modelFor(data),aiInput(data,true))}catch(e){return aiDown(e)}
     if(!upstream?.getReader){
       const answer=upstream?.choices?.[0]?.message?.content??upstream?.response;
       if(typeof answer!=="string"||!answer.trim())return err("Invalid inference response",502);
@@ -848,7 +852,7 @@ async function imageChat(env,uid,data,save,chatId){
       await recordUsage(env,uid,data.model,tokenCount(plan.usage));
       await send({delta:answer});const saved=await save(answer);
       await send({done:true,chat_id:saved,finish_reason:"stop"});
-    }catch(e){console.error("Qevora image failed",String(e?.message).slice(0,60));await send({error:"The picture could not be made. It may have been refused; try other words."})}
+    }catch(e){console.error("Qevora image failed",String(e?.message).slice(0,60));await send({error:/daily free allocation|4006/.test(String(e?.message))?"Veyra has used today’s free AI allowance. It resets at 00:00 UTC.":"The picture could not be made. It may have been refused; try other words."})}
     finally{await writer.close().catch(()=>{})}
   }};
 }
