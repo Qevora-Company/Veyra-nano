@@ -1,0 +1,478 @@
+// Veyra Nano Talk: chat with Nano on any PC, written in Qore.
+//
+//   qore build --release nano.qore -o nano     (or: qore run --release nano.qore)
+//   ./nano [model folder]                       default: nano-talk next to you
+//   ./nano nano-talk --temp 0.7                 a little randomness (default: none)
+//   ./nano nano-talk --script < prompts.txt     answer each line on its own, for tests
+//   ./nano nano-talk --ids < lines.txt          print token ids, for tests
+//
+// The model folder comes from nano_talk/train_talk.py (its export step).
+// Weights are int8 with one scale per row, turned into floats when loading.
+
+const PAD: int = 0
+const BOS: int = 1
+const USER: int = 2
+const ASSISTANT: int = 3
+const END: int = 4
+const UNK: int = 5
+
+// ---------------------------------------------------------------- numbers
+fn exp(x: float, pow2: &vec[float]) -> float {
+    var v = x
+    if v > 80.0 { v = 80.0 }
+    if v < -80.0 { return 0.0 }
+    let ln2 = 0.6931471805599453
+    let k = int(v / ln2 + (if v >= 0.0 { 0.5 } else { -0.5 }))
+    let r = v - float(k) * ln2
+    // e^r for |r| <= 0.35
+    let p = 1.0 + r * (1.0 + r * (0.5 + r * (0.16666666666666666 + r * (0.041666666666666664 + r * (0.008333333333333333 + r * (0.001388888888888889 + r * (0.0001984126984126984 + r * 0.0000248015873015873)))))))
+    p * pow2[k + 128]
+}
+
+// Read numbers separated by line breaks or spaces, in one pass.
+fn numbers(t: &text, out: &mut vec[float]) {
+    var i = 0
+    var start = -1
+    let n = t.len()
+    while i <= n {
+        let b = if i < n { t.byte(i) } else { 10 }
+        if b == 10 || b == 32 || b == 13 {
+            if start >= 0 { out.push(t.slice(start, i).to_float(0.0)); start = -1 }
+        } else if start < 0 { start = i }
+        i += 1
+    }
+}
+
+fn ints(t: &text, out: &mut vec[int]) {
+    var i = 0
+    var start = -1
+    let n = t.len()
+    while i <= n {
+        let b = if i < n { t.byte(i) } else { 10 }
+        if b == 10 || b == 32 || b == 13 {
+            if start >= 0 { out.push(t.slice(start, i).to_int(0)); start = -1 }
+        } else if start < 0 { start = i }
+        i += 1
+    }
+}
+
+// rows x cols int8 matrix from `raw` at byte `at`, scales from `sc` at row `row`.
+fn load_matrix(raw: &text, at: int, sc: &vec[float], row: int, rows: int, cols: int, out: &mut vec[float]) {
+    var r = 0
+    while r < rows {
+        let s = sc[row + r]
+        let base = at + r * cols
+        var c = 0
+        while c < cols { out.push(float(raw.byte(base + c) - 128) * s); c += 1 }
+        r += 1
+    }
+}
+
+// out[o + r] = sum_c w[wo + r*cols + c] * x[xo + c]
+fn matvec(w: &vec[float], wo: int, rows: int, cols: int, x: &vec[float], xo: int, out: &mut vec[float], o: int) {
+    var r = 0
+    while r < rows {
+        var d = 0.0
+        let base = wo + r * cols
+        var c = 0
+        while c < cols { d += w[base + c] * x[xo + c]; c += 1 }
+        out[o + r] = d
+        r += 1
+    }
+}
+
+fn layer_norm(x: &vec[float], g: &vec[float], go: int, d: int, out: &mut vec[float]) {
+    var mean = 0.0
+    var i = 0
+    while i < d { mean += x[i]; i += 1 }
+    mean = mean / float(d)
+    var var_ = 0.0
+    i = 0
+    while i < d { let z = x[i] - mean; var_ += z * z; i += 1 }
+    let inv = 1.0 / (var_ / float(d) + 0.00001).sqrt()
+    i = 0
+    while i < d { out[i] = (x[i] - mean) * inv * g[go + i] + g[go + d + i]; i += 1 }
+}
+
+// ---------------------------------------------------------------- tokenizer
+fn class_of(b: int) -> int {
+    // 0 letter (or any non-ASCII byte), 1 digit, 2 space, 3 other
+    if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b >= 128 { return 0 }
+    if b >= 48 && b <= 57 { return 1 }
+    if b == 32 || b == 9 || b == 10 || b == 13 { return 2 }
+    3
+}
+
+fn merge_key(a: int, b: int) -> text {
+    var k: text = "m"
+    k.append(a.to_text())
+    k.append(",")
+    k.append(b.to_text())
+    k
+}
+
+fn bpe_piece(s: &text, start: int, end: int, byte_ids: &vec[int], out: &mut vec[int]) {
+    var ids: vec[int] = []
+    var i = start
+    while i < end { ids.push(byte_ids[s.byte(i)]); i += 1 }
+    while ids.len() > 1 {
+        var best = -1
+        var best_rank = 1000000000
+        var best_new = 0
+        var j = 0
+        while j + 1 < ids.len() {
+            let v = db::get(merge_key(ids[j], ids[j + 1]))
+            if !v.is_empty() {
+                let rank = v.part(" ", 0).to_int(0)
+                if rank < best_rank { best_rank = rank; best = j; best_new = v.part(" ", 1).to_int(0) }
+            }
+            j += 1
+        }
+        if best < 0 { break }
+        var next: vec[int] = []
+        j = 0
+        while j < ids.len() {
+            if j == best { next.push(best_new); j += 2 } else { next.push(ids[j]); j += 1 }
+        }
+        ids = next
+    }
+    for t in ids { out.push(t) }
+}
+
+fn encode(s: &text, byte_ids: &vec[int], out: &mut vec[int]) {
+    let n = s.len()
+    var i = 0
+    while i < n {
+        let start = i
+        var cls = class_of(s.byte(i))
+        if s.byte(i) == 32 && i + 1 < n && class_of(s.byte(i + 1)) != 2 {
+            i += 1
+            cls = class_of(s.byte(i))
+        }
+        if cls == 1 {
+            i += 1
+        } else {
+            while i < n && class_of(s.byte(i)) == cls { i += 1 }
+        }
+        bpe_piece(s, start, i, byte_ids, out)
+    }
+}
+
+// ---------------------------------------------------------------- model
+// Run one token at position `pos`; logits land in `logits`.
+fn step(tok: int, pos: int, cfg: &vec[int], E: &vec[float], L: &vec[float], V: &vec[float], pow2: &vec[float],
+        kc: &mut vec[float], vc: &mut vec[float], x: &mut vec[float], h: &mut vec[float], qkv: &mut vec[float],
+        att: &mut vec[float], ff: &mut vec[float], tmp: &mut vec[float], scores: &mut vec[float], logits: &mut vec[float]) {
+    let vocab = cfg[0]
+    let d = cfg[1]
+    let layers = cfg[2]
+    let heads = cfg[3]
+    let hidden = cfg[4]
+    let ctx = cfg[5]
+    let hd = d / heads
+    let half = hd / 2
+    let per_layer = 3 * d * d + d * d + 2 * hidden * d + d * hidden
+    let cos_at = layers * 4 * d + 2 * d
+    let sin_at = cos_at + ctx * half
+    var i = 0
+    while i < d { x[i] = E[tok * d + i]; i += 1 }
+    var l = 0
+    while l < layers {
+        let lo = l * per_layer
+        let vo = l * 4 * d
+        layer_norm(x, V, vo, d, h)
+        matvec(L, lo, 3 * d, d, h, 0, qkv, 0)
+        // rotary positions on q and k, pairs (2j, 2j+1) inside each head
+        var hh = 0
+        while hh < heads {
+            var j = 0
+            while j < half {
+                let co = V[cos_at + pos * half + j]
+                let si = V[sin_at + pos * half + j]
+                let qa = hh * hd + 2 * j
+                let a = qkv[qa]
+                let b = qkv[qa + 1]
+                qkv[qa] = a * co - b * si
+                qkv[qa + 1] = a * si + b * co
+                let ka = d + qa
+                let c = qkv[ka]
+                let e = qkv[ka + 1]
+                qkv[ka] = c * co - e * si
+                qkv[ka + 1] = c * si + e * co
+                j += 1
+            }
+            hh += 1
+        }
+        let co = (l * ctx + pos) * d
+        i = 0
+        while i < d { kc[co + i] = qkv[d + i]; vc[co + i] = qkv[2 * d + i]; i += 1 }
+        let scale = 1.0 / float(hd).sqrt()
+        hh = 0
+        while hh < heads {
+            var m = -1000000000.0
+            var t = 0
+            while t <= pos {
+                let ko = (l * ctx + t) * d + hh * hd
+                var s = 0.0
+                var j = 0
+                while j < hd { s += qkv[hh * hd + j] * kc[ko + j]; j += 1 }
+                s = s * scale
+                scores[t] = s
+                if s > m { m = s }
+                t += 1
+            }
+            var sum = 0.0
+            t = 0
+            while t <= pos { let e = exp(scores[t] - m, pow2); scores[t] = e; sum += e; t += 1 }
+            var j = 0
+            while j < hd { att[hh * hd + j] = 0.0; j += 1 }
+            t = 0
+            while t <= pos {
+                let p = scores[t] / sum
+                let vo2 = (l * ctx + t) * d + hh * hd
+                j = 0
+                while j < hd { att[hh * hd + j] += p * vc[vo2 + j]; j += 1 }
+                t += 1
+            }
+            hh += 1
+        }
+        matvec(L, lo + 3 * d * d, d, d, att, 0, tmp, 0)
+        i = 0
+        while i < d { x[i] += tmp[i]; i += 1 }
+        layer_norm(x, V, vo + 2 * d, d, h)
+        matvec(L, lo + 4 * d * d, 2 * hidden, d, h, 0, ff, 0)
+        i = 0
+        while i < hidden {
+            let a = ff[i]
+            ff[i] = a / (1.0 + exp(-a, pow2)) * ff[hidden + i]
+            i += 1
+        }
+        matvec(L, lo + 4 * d * d + 2 * hidden * d, d, hidden, ff, 0, tmp, 0)
+        i = 0
+        while i < d { x[i] += tmp[i]; i += 1 }
+        l += 1
+    }
+    layer_norm(x, V, layers * 4 * d, d, h)
+    matvec(E, 0, vocab, d, h, 0, logits, 0)
+}
+
+fn pick(logits: &mut vec[float], seen: &vec[bool], vocab: int, temp: float, pow2: &vec[float]) -> int {
+    logits[PAD] = -1000000000.0
+    logits[BOS] = -1000000000.0
+    logits[USER] = -1000000000.0
+    logits[ASSISTANT] = -1000000000.0
+    logits[UNK] = -1000000000.0
+    var i = 0
+    while i < vocab {
+        if seen[i] { if logits[i] > 0.0 { logits[i] = logits[i] / 1.15 } else { logits[i] = logits[i] * 1.15 } }
+        i += 1
+    }
+    var best = 0
+    i = 1
+    while i < vocab { if logits[i] > logits[best] { best = i }; i += 1 }
+    if temp <= 0.0 { return best }
+    // top-40 sampling
+    var top: vec[int] = []
+    var k = 0
+    while k < 40 {
+        var b = -1
+        i = 0
+        while i < vocab {
+            if logits[i] > -100000000.0 && (b < 0 || logits[i] > logits[b]) { b = i }
+            i += 1
+        }
+        if b < 0 { break }
+        top.push(b)
+        logits[b] = logits[b] - 2000000000.0
+        k += 1
+    }
+    var probs: vec[float] = []
+    var sum = 0.0
+    for t in top {
+        let p = exp((logits[t] + 2000000000.0 - (logits[best] + 2000000000.0)) / temp, pow2)
+        probs.push(p)
+        sum += p
+    }
+    var r = float(random::int(0, 1000000)) / 1000000.0 * sum
+    i = 0
+    while i < top.len() {
+        r -= probs[i]
+        if r <= 0.0 { return top[i] }
+        i += 1
+    }
+    top[0]
+}
+
+fn main() {
+    // default: nano-talk next to this program, else in the current folder
+    let prog = env::program()
+    var cut = prog.len() - 1
+    while cut > 0 && prog.byte(cut) != 47 { cut -= 1 }
+    var folder: text = prog.slice(0, cut)
+    folder.append("/nano-talk")
+    if !file::exists(folder) { folder = env::folder(); folder.append("/nano-talk") }
+    var temp = 0.0
+    var mode = 0  // 0 chat, 1 script, 2 ids
+    var a = 0
+    while a < env::args() {
+        let s = env::arg(a)
+        if s.starts_with("--temp") { temp = env::arg(a + 1).to_float(0.7); a += 1 }
+        else if s.starts_with("--script") { mode = 1 }
+        else if s.starts_with("--ids") { mode = 2 }
+        else { folder = s }
+        a += 1
+    }
+    if !file::exists(folder) {
+        print("Nano can't find its model folder: {folder}")
+        print("Put the nano-talk folder next to this program, or give its path.")
+        return
+    }
+    let started = time::now()
+    var cfg: vec[int] = []
+    ints(&file::read("{folder}/config.txt"), &mut cfg)
+    let vocab = cfg[0]
+    let d = cfg[1]
+    let layers = cfg[2]
+    let hidden = cfg[4]
+    let ctx = cfg[5]
+
+    var byte_ids: vec[int] = []
+    ints(&file::read("{folder}/bytes.txt"), &mut byte_ids)
+    let merges = file::read("{folder}/merges.txt")
+    var m: vec[int] = []
+    ints(&merges, &mut m)
+    var r = 0
+    while r * 3 < m.len() {
+        var v: text = r.to_text()
+        v.append(" ")
+        v.append(m[r * 3 + 2].to_text())
+        db::set(merge_key(m[r * 3], m[r * 3 + 1]), v)
+        r += 1
+    }
+    let vocab_bytes = file::read("{folder}/vocab.bin")
+    var vocab_at: vec[int] = []
+    ints(&file::read("{folder}/vocab.txt"), &mut vocab_at)
+
+    if mode == 2 {
+        while !input::ended() {
+            let line = input::line()
+            var ids: vec[int] = []
+            encode(&line, &byte_ids, &mut ids)
+            var o: text = ""
+            for t in ids { o.append(t.to_text()); o.append(" ") }
+            print(o.trim())
+        }
+        return
+    }
+
+    var sc: vec[float] = []
+    numbers(&file::read("{folder}/scales.txt"), &mut sc)
+    var V: vec[float] = []
+    numbers(&file::read("{folder}/vectors.txt"), &mut V)
+    let raw = file::read("{folder}/weights.bin")
+    var E: vec[float] = []
+    E.reserve(vocab * d)
+    load_matrix(&raw, 0, &sc, 0, vocab, d, &mut E)
+    let per_layer = 3 * d * d + d * d + 2 * hidden * d + d * hidden
+    var L: vec[float] = []
+    L.reserve(layers * per_layer)
+    var at = vocab * d
+    var row = vocab
+    var l = 0
+    while l < layers {
+        load_matrix(&raw, at, &sc, row, 3 * d, d, &mut L)
+        at += 3 * d * d
+        row += 3 * d
+        load_matrix(&raw, at, &sc, row, d, d, &mut L)
+        at += d * d
+        row += d
+        load_matrix(&raw, at, &sc, row, 2 * hidden, d, &mut L)
+        at += 2 * hidden * d
+        row += 2 * hidden
+        load_matrix(&raw, at, &sc, row, d, hidden, &mut L)
+        at += d * hidden
+        row += d
+        l += 1
+    }
+    if at != raw.len() || row != sc.len() {
+        print("The model files don't match each other ({at} of {raw.len()} bytes, {row} of {sc.len()} rows).")
+        return
+    }
+    var pow2: vec[float] = []
+    var k = -128
+    while k <= 128 {
+        var p = 1.0
+        var j = 0
+        if k >= 0 { while j < k { p = p * 2.0; j += 1 } } else { while j < -k { p = p * 0.5; j += 1 } }
+        pow2.push(p)
+        k += 1
+    }
+    var kc: vec[float] = [0.0; layers * ctx * d]
+    var vc: vec[float] = [0.0; layers * ctx * d]
+    var x: vec[float] = [0.0; d]
+    var h: vec[float] = [0.0; d]
+    var qkv: vec[float] = [0.0; 3 * d]
+    var att: vec[float] = [0.0; d]
+    var ff: vec[float] = [0.0; 2 * hidden]
+    var tmp: vec[float] = [0.0; d]
+    var scores: vec[float] = [0.0; ctx]
+    var logits: vec[float] = [0.0; vocab]
+    var seen: vec[bool] = [false; vocab]
+    let params = vocab * d + layers * per_layer
+    if mode == 0 {
+        print("Veyra Nano by Qevora. {params / 1000000}M parameters, loaded in {time::now() - started} ms.")
+        print("Type a message. /new starts over, /quit leaves.")
+    }
+
+    var pos = 0
+    var made = 0
+    var spent = 0
+    while true {
+        if mode == 0 { write("\nYou: ") }
+        if input::ended() { break }
+        let line = input::line().trim()
+        if line.is_empty() { continue }
+        if line == "/quit" { break }
+        if line == "/new" || mode == 1 { pos = 0; if mode == 0 { print("(new conversation)") }; if line == "/new" { continue } }
+        var feed: vec[int] = []
+        if pos == 0 { feed.push(BOS) }
+        feed.push(USER)
+        encode(&line, &byte_ids, &mut feed)
+        feed.push(END)
+        feed.push(ASSISTANT)
+        if pos + feed.len() + 64 > ctx {
+            if mode == 0 { print("(that filled my memory, so I started a new conversation)") }
+            pos = 0
+            var again: vec[int] = [BOS]
+            for t in feed { if t != BOS { again.push(t) } }
+            feed = again
+        }
+        if feed.len() + 8 > ctx { print("That message is too long for me."); continue }
+        for t in feed {
+            step(t, pos, &cfg, &E, &L, &V, &pow2, &mut kc, &mut vc, &mut x, &mut h, &mut qkv, &mut att, &mut ff, &mut tmp, &mut scores, &mut logits)
+            pos += 1
+        }
+        let t0 = time::now()
+        var i = 0
+        while i < vocab { seen[i] = false; i += 1 }
+        if mode == 0 { write("Nano: ") }
+        var answer: text = ""
+        var n = 0
+        while pos < ctx && n < 200 {
+            let t = pick(&mut logits, &seen, vocab, temp, &pow2)
+            step(t, pos, &cfg, &E, &L, &V, &pow2, &mut kc, &mut vc, &mut x, &mut h, &mut qkv, &mut att, &mut ff, &mut tmp, &mut scores, &mut logits)
+            pos += 1
+            if t == END { break }
+            seen[t] = true
+            if t * 2 + 1 < vocab_at.len() {
+                let piece = vocab_bytes.slice(vocab_at[t * 2], vocab_at[t * 2] + vocab_at[t * 2 + 1])
+                if mode == 0 { write(piece) } else { answer.append(piece) }
+            }
+            n += 1
+        }
+        made += n
+        spent += time::now() - t0
+        if mode == 0 { print("") } else { print(answer.trim().replace("\n", "\\n")) }
+    }
+    if mode == 0 && spent > 0 { print("({made} tokens, {made * 1000 / spent} tokens a second)") }
+}
