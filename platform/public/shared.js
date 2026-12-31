@@ -29,35 +29,14 @@ $("theme").onclick=()=>{
  try{localStorage.setItem("qevora-theme",root.dataset.theme)}catch{}
 };
 const dialog=$("dev-auth")||$("auth-dialog");
-let creating=true;
-function switchTab(create,focus=true){
- creating=create;
- $("create-tab").setAttribute("aria-pressed",String(create));
- $("login-tab").setAttribute("aria-pressed",String(!create));
- const f=$("access-field");f.value="";f.type=create?"text":"password";f.maxLength=create?50:100;
- f.autocomplete=create?"nickname":"current-password";f.placeholder=create?"Your name":"veyra_…";
- setText("access-label",create?"Display name":"Personal sign-in key");
- setText("access-submit",create?"Create account":"Sign in");
- $("account-hint").hidden=!create;setText("account-error","");if(focus)f.focus()
+// Sign-in and register share one panel; register offers no password box because the email is verified first.
+export function chooseAccess(create){
+ $("access").classList.toggle("registering",create);
+ $("access").querySelector(".hello").textContent=create?"Create your account":"Welcome back";
+ setText("email-label",create?"Continue with email":"Email me a sign-in code");
+ $("access").querySelector(".pin-note").hidden=!create;
 }
-$("create-tab").onclick=()=>switchTab(true);
-export function chooseAccess(create){switchTab(create,false)}
-$("login-tab").onclick=()=>switchTab(false);
 $("close-account").onclick=()=>dialog.close();
-$("access-form").onsubmit=async e=>{
- e.preventDefault();const value=$("access-field").value.trim();
- $("access-submit").disabled=true;
- try{
-  const result=await api(creating?"/api/register":"/api/login","POST",creating?{name:value}:{key:value});
-  if(result.key){
-   $("access").hidden=true;$("saved").hidden=false;$("close-account").hidden=true;
-   dialog.oncancel=e=>e.preventDefault();setText("account-error","");setText("new-key",result.key);
-   $("copy-login").onclick=()=>copy(result.key,$("copy-login"));
-   $("continue").onclick=()=>location.reload();
-  }else location.reload()
- }catch(e){setText("account-error",e.message)}
- finally{$("access-submit").disabled=false}
-};
 export function identities(status){
  for(const [id,active] of Object.entries({google:status.google,github:status.githubOAuth,email:status.email})){
   $(id).hidden=!active;

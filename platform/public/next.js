@@ -69,10 +69,9 @@ if(dialog){
  const links=element("nav",null,"auth-mode-links");
  const query=next==="/chat"?"":"?next="+encodeURIComponent(next);
  links.append(link("Sign in","/login"+query),link("Create account","/register"+query));
- if(path==="/register"){links.lastElementChild.setAttribute("aria-current","page");access.querySelector(".hello").textContent="Create your Veyra account"}
- else links.firstElementChild.setAttribute("aria-current","page");
+ links[path==="/register"?"lastElementChild":"firstElementChild"].setAttribute("aria-current","page");
  access.prepend(links);
- const identity=$("identity");identity.prepend($("google"));
+ const identity=$("identity");
  if(["/login","/register"].includes(path)){
   const {chooseAccess}=await import("/shared.js");chooseAccess(path==="/register");
   const authError=new URLSearchParams(location.search).get("auth_error");

@@ -57,7 +57,7 @@ async function health(){
  try{const h=await api("/api/health");$("health").textContent=h.database.ok?"Responding · "+h.database.ms+" ms":"Not responding";$("health").classList.toggle("online",h.database.ok)}
  catch{$("health").textContent="Check failed";$("health").classList.remove("online")}
 }
-function playMode(){if(!$("play-model"))return;const allow=$("play-model").value!=="veyra-kestrel";$("play-mode").options[1].disabled=!allow;if(!allow)$("play-mode").value="fast"}
+function playMode(){}
 if($("play-model"))$("play-model").onchange=playMode;
 if($("refresh-status"))$("refresh-status").onclick=()=>getStatus().catch(e=>setText("service-note",e.message));
 let playing=null;

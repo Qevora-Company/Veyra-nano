@@ -79,8 +79,13 @@ function updateMode(){
  setText("selection",nameOf(model.value));
  setText("privacy",user?"Veyra can make mistakes. Check important answers.":"Sign in to send a message.");
  for(const b of $("choices").querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.value===model.value));
- const plus=model.value!=="veyra-kestrel";thinking.disabled=!plus;if(!plus)thinking.setAttribute("aria-pressed","false")}
-thinking.onclick=()=>thinking.setAttribute("aria-pressed",String(thinking.getAttribute("aria-pressed")!=="true"));model.onchange=updateMode;drawModels();updateMode();
+ }
+// Thinking and Search stay the way they were left.
+for(const b of [thinking,$("search")]){
+ b.setAttribute("aria-pressed",String(localStorage.getItem("veyra-"+b.id)==="on"));
+ b.onclick=()=>{const on=b.getAttribute("aria-pressed")!=="true";b.setAttribute("aria-pressed",String(on));localStorage.setItem("veyra-"+b.id,on?"on":"off")};
+}
+model.onchange=updateMode;drawModels();updateMode();
 
 function listen(){if(call.active)call.stop();const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;if(!Recognition){warn("Voice input is not supported by this browser.");return}
  const r=new Recognition();r.lang=$("language").value;r.onresult=e=>{prompt.value+=(prompt.value?" ":"")+e.results[0][0].transcript;warn("");prompt.focus()};r.onerror=e=>warn("Voice input unavailable: "+e.error);r.onend=()=>{$("mic").classList.remove("listening")};try{r.start();$("mic").classList.add("listening");warn("Listening through your browser's speech service…")}catch{warn("Could not start microphone.")}}
@@ -123,41 +128,57 @@ function setBusy(on){
  busy=on;$("pick").disabled=on;model.disabled=on;$("send").hidden=on;$("stop").hidden=!on;
 }
 $("stop").onclick=()=>controller?.abort();
-async function cloud(message,shown,used){
+async function cloud(message,shown,used,query){
+ const search=$("search").getAttribute("aria-pressed")==="true";
  setBusy(true);warn("");
  const pending=showMessage("user",shown),waiting=showMessage("assistant",""),bubble=waiting.querySelector(".bubble"),body=waiting.querySelector(".answer");
  const label=nameOf(model.value),mode=thinking.getAttribute("aria-pressed")==="true"?"thinking":"fast";
  const start=performance.now(),seconds=()=>((performance.now()-start)/1000).toFixed(1)+" s";
  const live=el("div",undefined,"activity"),timer=el("span");timer.setAttribute("aria-hidden","true");
- live.append(el("i"),el("span",label+(mode==="thinking"?" is thinking":" is replying")),timer);bubble.prepend(live);
+ live.append(el("i"),el("span",search?"Searching the web":label+(mode==="thinking"?" is thinking":" is replying")),timer);bubble.prepend(live);
  const tick=setInterval(()=>timer.textContent=seconds(),200);
- let answer="",first=null,finished=null,frame=0;
+ let answer="",first=null,finished=null,frame=0,thought=null,sites=0;
+ const think=text=>{
+  if(!thought){const d=el("details",undefined,"thinking-log");d.open=true;d.append(el("summary","Thinking…"),el("div"));body.before(d);thought=d}
+  const box=thought.lastChild,stick=nearBottom();box.append(text);box.scrollTop=box.scrollHeight;if(stick)toBottom();
+ };
+ const thoughtDone=()=>{if(thought?.open){thought.open=false;thought.firstChild.textContent="Thought for "+seconds()}};
+ const showSites=(items,ok)=>{
+  live.querySelector("span").textContent=label+(mode==="thinking"?" is thinking":" is replying");
+  const d=el("div",undefined,"web-log"),list=el("ul");sites=items.length;
+  d.append(el("span",ok?"Visited "+items.length+(items.length===1?" site":" sites"):"Web search didn’t work this time."));
+  for(const x of items){const li=el("li"),a=el("a",new URL(x.url).hostname.replace(/^www\./,""));a.href=x.url;a.title=x.title;a.target="_blank";a.rel="noreferrer noopener";li.append(a);list.append(li)}
+  d.append(list);body.before(d);
+ };
  const paint=()=>{frame=0;const stick=nearBottom();format(body,answer,false);if(stick)toBottom()};
  controller=new AbortController();
  const steps=()=>[...used,"Sent to "+label+(mode==="thinking"?" in thinking mode":""),first?"First words after "+first:null,finished?.usage?.total_tokens?finished.usage.total_tokens.toLocaleString()+" tokens":null].filter(Boolean);
  let failure=null;
  try{
-  await stream("/api/chat",{chat_id:chatId,project_id:chatId?undefined:project?.id,instructions:agent?.instructions,model:model.value,message,mode},event=>{
+  await stream("/api/chat",{chat_id:chatId,project_id:chatId?undefined:project?.id,instructions:agent?.instructions,model:model.value,message,mode,search,query},event=>{
    if(event.chat_id&&!event.done)chatId=event.chat_id;
-   if(event.delta){first??=seconds();answer+=event.delta;body.classList.add("streaming");frame||=requestAnimationFrame(paint)}
+   if(event.sources)showSites(event.sources,event.searched);
+   if(event.thinking)think(event.thinking);
+   if(event.delta){thoughtDone();first??=seconds();answer+=event.delta;body.classList.add("streaming");frame||=requestAnimationFrame(paint)}
    if(event.error)failure=event.error;
    if(event.done)finished=event;
   },controller.signal);
   if(failure)throw Error(failure);
   if(!finished)throw Error("The reply was interrupted.");
  }catch(e){failure=e.name==="AbortError"?"stopped":e.message}
- clearInterval(tick);if(frame)cancelAnimationFrame(frame);live.remove();body.classList.remove("streaming");controller=null;
+ clearInterval(tick);thoughtDone();if(frame)cancelAnimationFrame(frame);live.remove();body.classList.remove("streaming");controller=null;
  if(!answer){
   waiting.remove();pending.remove();if(failure==="stopped")chatId=$("messages").children.length?chatId:null;
   prompt.value=shown===message?shown:shown+prompt.value;if(!$("messages").children.length)$("welcome").hidden=false;
   if(call.active)call.stop();if(failure!=="stopped")warn(failure);
  }else{
   attachments=[];drawAttachments();
+  const spoken=answer;answer+=finished?.appendix||"";
   format(body,answer);waiting.dataset.md="## Veyra\n\n"+answer;tools(bubble,answer);
   activity(bubble,label+(failure?" · "+(failure==="stopped"?"Stopped":"Interrupted"):" · Replied in "+seconds()),steps());
   if(failure||["length","stopped","interrupted"].includes(finished?.finish_reason))bubble.append(button("Continue answer",e=>{if(!busy&&!prompt.value.trim()){e.target.remove();prompt.value="Continue exactly where you stopped, without repeating the previous text.";$("composer").requestSubmit()}},"launch"));
   if(failure&&failure!=="stopped")warn(failure);
-  if(!failure)call.speak(answer);else if(call.active)call.stop();
+  if(!failure)call.speak(spoken);else if(call.active)call.stop();
  }
  setBusy(false);meters().catch(()=>{});
  // A stopped reply is saved by the server a moment after the connection closes.
@@ -183,7 +204,7 @@ $("composer").onsubmit=async e=>{e.preventDefault();let message=prompt.value.tri
   used.push("Read "+attachments.map(f=>f.name).join(", "));
  }
  if(message.length>16000){warn("The message is too long.");return}
- prompt.value="";await cloud(message,typed||message,used);
+ prompt.value="";await cloud(message,typed||message,used,typed);
 };
 prompt.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit()}});
 

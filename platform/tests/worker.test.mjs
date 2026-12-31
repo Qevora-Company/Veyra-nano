@@ -14,21 +14,47 @@ test("static sites and offline state",async()=>{for(const p of ["/","/developers
 test("auth and origin isolation",async()=>{assert.equal((await request("/api/keys")).status,401);assert.equal((await request("/api/keys","POST",{name:"test"},session,"https://evil.example")).status,403);assert.equal((await(await request("/api/me","GET",undefined,session)).json()).user.id,"gh_1");assert.equal((await request("/v1/chat/completions","POST",{})).status,401)});
 test("API keys hashed and revoked",async()=>{const r=await request("/api/keys","POST",{name:"Test"},session);assert.equal(r.status,201);const k=await r.json();assert.match(k.key,/^qv_[a-f0-9]{64}$/);const rows=await(await request("/api/keys","GET",undefined,session)).json();assert.equal(rows.keys[0].name,"Test");assert.equal(rows.keys[0].key,undefined);assert.notEqual(db.prepare("SELECT hash FROM api_keys").get().hash,k.key);assert.equal((await request("/api/keys/"+k.id,"DELETE",undefined,session)).status,200);assert.equal(db.prepare("SELECT count(*) n FROM api_keys").get().n,0)});
 test("completion never fakes a model",()=>{assert.match(validateCompletion({model:"veyra-kestrel-plus"},env),/not connected/);assert.match(validateCompletion({model:"other"},env),/Unknown/);const conf={INFERENCE_URL:"https://origin.example",INFERENCE_TOKEN:"secret",PLUS_ENABLED:"true"};assert.equal(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}]},conf),null);assert.match(validateCompletion({model:"veyra-kestrel-plus",messages:[{role:"user",content:"Hi"}],stream:true},conf),/Streaming/)});
-test("account key signs in after logout and stays separate from API keys",async()=>{
- const created=await request("/api/register","POST",{name:"Sample"});
- assert.equal(created.status,200);
- const {key}=await created.json();
- assert.match(key,/^veyra_[0-9a-f]{64}$/);
- const cookie=created.headers.get("set-cookie").split(";")[0];
- const who=async c=>(await (await request("/api/me","GET",undefined,c)).json()).user;
- const user=await who(cookie);
- assert.equal(user.name,"Sample");
- await request("/api/logout","POST",{},cookie);
- assert.equal(await who(cookie),null);
- assert.equal((await request("/api/login","POST",{key:"qv_"+raw})).status,401);
- const login=await request("/api/login","POST",{key});
- assert.deepEqual(await who(login.headers.get("set-cookie").split(";")[0]),user);
+// Accounts are made by Google, GitHub or verified email; tests create the rows those paths create.
+let people=0;
+async function signup(name){
+ const id="t_"+ ++people,raw=String(people).padStart(64,"0");
+ db.prepare("INSERT INTO users VALUES(?,?,?,?)").run(id,name,"Email",Math.floor(Date.now()/1000));
+ db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))),x=>x.toString(16).padStart(2,"0")).join(""),id,Math.floor(Date.now()/1000)+600);
+ return new Response(null,{headers:{"set-cookie":"__Host-qevora="+raw}});
+}
+test("personal-key sign-in and anonymous registration are gone",async()=>{
+ for(const p of ["/api/register","/api/login"])assert.equal((await request(p,"POST",{name:"x",key:"veyra_"+raw})).status,401);
+ const html=await(await request("/login")).text();assert.doesNotMatch(html,/personal key|access-form|create-tab/i);assert.match(html,/id="password"/);
 });
+test("search shows the sites, cites them and saves them; thinking is streamed",async t=>{
+ const cookie=(await signup("Searcher")).headers.get("set-cookie");
+ let sent,asked,fail=false;
+ t.mock.method(globalThis,"fetch",async(url,init)=>{
+  assert.equal(url,"https://mcp.exa.ai/mcp");asked=JSON.parse(init.body).params.arguments.query;
+  if(fail)return new Response("no",{status:429});
+  return new Response("event: message\ndata: "+JSON.stringify({result:{content:[{type:"text",text:"Title: A [page]\nURL: https://example.com/a_(b)\nHighlights:\nFresh fact\n\nTitle: Bad\nURL: javascript:alert(1)\n"}]}})+"\n\n");
+ });
+ env.AI={run:async(id,input)=>{sent={id,input};return new ReadableStream({start(c){for(const d of [{reasoning_content:"Let me see."},{content:"Answer [1]."}])c.enqueue(new TextEncoder().encode("data: "+JSON.stringify({choices:[{delta:d}]})+"\n\n"));c.close()}})}};
+ t.after(()=>delete env.AI);
+ const ask=async extra=>(await(await request("/api/chat","POST",{model:"veyra-kestrel",message:"What is new? [Selected skill] secret",query:"What is new?",stream:true,...extra},cookie)).text()).split("\n\n").filter(Boolean).map(x=>JSON.parse(x.slice(6)));
+ const events=await ask({search:true,mode:"thinking"});
+ assert.equal(asked,"What is new?");assert.match(sent.id,/glm/);assert.match(sent.input.messages.at(-1).content,/Fresh fact/);
+ assert.deepEqual(events.find(e=>e.sources).sources.map(x=>x.url),["https://example.com/a_%28b%29"]);
+ assert.equal(events.find(e=>e.thinking).thinking,"Let me see.");
+ const done=events.find(e=>e.done);assert.match(done.appendix,/\[A page\]\(https:\/\/example\.com/);
+ const saved=db.prepare("SELECT role,content FROM messages WHERE chat_id=? ORDER BY id").all(done.chat_id);
+ assert.doesNotMatch(saved[0].content,/Web results/);assert.match(saved[1].content,/\*\*Sources\*\*/);
+ fail=true;const off=await ask({search:true});assert.equal(off.find(e=>e.sources).searched,false);assert.match(sent.input.messages.at(-1).content,/search was tried and failed/);
+ assert.equal(off.some(e=>e.thinking),false);
+});
+test("asking for a plugin adds the plugin brief",async t=>{
+ const cookie=(await signup("Maker")).headers.get("set-cookie");let sent;
+ env.AI={run:async(_,input)=>{sent=input;return {response:"ok"}}};t.after(()=>delete env.AI);
+ const ask=content=>request("/api/playground","POST",{model:"veyra-kestrel",messages:[{role:"user",content}]},cookie);
+ await ask("Make me a plugin for checking recipes");assert.match(sent.messages[0].content,/Review & add/);
+ await ask("What is a plugin?");assert.doesNotMatch(sent.messages[0].content,/Review & add/);
+});
+
 import {nano} from "../public/nano.js";
 test("local intent routing, text tools and unsupported tasks",()=>{
  assert.equal(nano("pleas open github").tool,"repo-form");
@@ -218,7 +244,7 @@ test("dedicated Kestrel uses only explicitly configured HTTPS origin",async t=>{
  t.after(()=>{delete env.UNCENSORED_INFERENCE_URL;delete env.UNCENSORED_INFERENCE_TOKEN});
  assert.equal(validateCompletion(data,env),null);
  assert.equal((await(await request("/api/status")).json()).models.some(m=>m.id===model),true);
- const reg=await request("/api/register","POST",{name:"Dedicated origin test"});
+ const reg=await signup("Dedicated origin test");
  const cookie=reg.headers.get("set-cookie").split(";")[0];
  let wrong=false;
  t.mock.method(globalThis,"fetch",async(url,init)=>{
@@ -234,7 +260,7 @@ test("dedicated Kestrel uses only explicitly configured HTTPS origin",async t=>{
 });
 
 test("Kestrel Plus models are hidden and blocked outside the Plus and Team plans",async()=>{
- const reg=await request("/api/register","POST",{name:"Work test"}),cookie=reg.headers.get("set-cookie").split(";")[0];
+ const reg=await signup("Work test"),cookie=reg.headers.get("set-cookie").split(";")[0];
  const me=async()=>(await(await request("/api/me","GET",undefined,cookie)).json()).user,{id}=await me(),model="veyra-kestrel-plus-work";
  const {key}=await(await request("/api/keys","POST",{name:"Work"},cookie)).json();
  let sent;env.AI={run:async(_,input)=>{sent=input;return {response:"Done"}}};
@@ -258,7 +284,7 @@ test("Kestrel Plus models are hidden and blocked outside the Plus and Team plans
 });
 test("owner dashboard needs the private link and the owner's session",async()=>{
  const link="c".repeat(64),digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(link))),x=>x.toString(16).padStart(2,"0")).join("");
- const other=(await request("/api/register","POST",{name:"Asker"})).headers.get("set-cookie").split(";")[0];
+ const other=(await signup("Asker")).headers.get("set-cookie").split(";")[0];
  const call=(cookie,key,data)=>worker.fetch(new Request("https://q.example/api/admin",{method:data?"POST":"GET",headers:{...(cookie?{cookie}:{}),...(key?{"x-veyra-link":key}:{}),origin:"https://q.example","content-type":"application/json"},body:data&&JSON.stringify(data)}),env);
  assert.equal((await request("/admin/"+link)).status,404);assert.equal((await request("/admin.html")).status,404);
  db.prepare("INSERT INTO admins VALUES(?,?)").run("gh_1",digest);
@@ -290,7 +316,7 @@ test("privacy and terms pages are public",async()=>{
  assert.match(await(await request("/chat")).text(),/href="\/privacy"/);
 });
 test("website requests get the design brief and more room",async()=>{
- const reg=await request("/api/register","POST",{name:"Site test"}),cookie=reg.headers.get("set-cookie").split(";")[0];
+ const reg=await signup("Site test"),cookie=reg.headers.get("set-cookie").split(";")[0];
  let sent,used;env.AI={run:async(id,input)=>{used=id;sent=input;return {response:"Done"}}};
  try{
   const ask=content=>request("/api/playground","POST",{model:"veyra-kestrel",messages:[{role:"user",content}]},cookie);
@@ -439,7 +465,7 @@ test("Google grants 30 minutes for MFA, rejects expired or missing-cookie callba
  const jsonExpired=await req(callback,{cookie:c.split(";")[0]});assert.equal(jsonExpired.status,401);assert.equal(exchange,0);
 });
 
-const redesignCookie=async()=>{const r=await request("/api/register","POST",{name:"Redesign"});return r.headers.get("set-cookie").split(";")[0]};
+const redesignCookie=async()=>{const r=await signup("Redesign");return r.headers.get("set-cookie").split(";")[0]};
 const sse=text=>text.split("\n\n").filter(Boolean).map(line=>JSON.parse(line.slice(6)));
 test("chat streams answer text only, saves it once and counts usage",async()=>{
  db.exec("DELETE FROM quotas");
