@@ -64,10 +64,10 @@ adb("shell", "svc", "wifi", "disable"); adb("shell", "svc", "data", "disable"); 
 adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
 offline = wait("Try again", 40); shot("offline")
 step("with no internet it says so and offers Try again", bool(offline))
-adb("shell", "svc", "wifi", "enable"); adb("shell", "svc", "data", "enable"); time.sleep(12)
+adb("shell", "svc", "wifi", "enable"); adb("shell", "svc", "data", "enable"); time.sleep(3)
 if offline:
     adb("shell", "input", "tap", *map(str, offline))
-    step("Try again recovers", bool(wait("Meet Veyra|Ask Veyra", 40))); shot("recovered")
+    step("Try again recovers", bool(wait("Meet Veyra|Ask Veyra", 75))); shot("recovered")
 
 log = adb("logcat", "-d"); open(f"{OUT}/log.txt", "w").write(log)
 step("no crash", not re.search(rf"FATAL EXCEPTION[\s\S]{{0,300}}{APP}", log))

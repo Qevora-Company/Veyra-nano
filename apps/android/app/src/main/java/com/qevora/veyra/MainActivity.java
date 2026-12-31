@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> picking;
     private PermissionRequest asking;
     private byte[] saving;
+    private final Runnable again = () -> { if (trouble != null && !isDestroyed()) site.loadUrl(Rules.SITE + "/chat"); };
     private TextToSpeech voice;
     private boolean voiceReady;
 
@@ -178,6 +179,9 @@ public final class MainActivity extends Activity {
                 siteFailed = true;
                 trouble = "Can’t reach Veyra. Check your internet connection.";
                 if (splash == null) { play(); paint(); } else tellSplash();
+                // Come back by itself once the internet does.
+                root.removeCallbacks(again);
+                root.postDelayed(again, 5000);
             }
             @Override public void onPageFinished(WebView v, String url) {
                 if (siteFailed) return;
@@ -335,6 +339,7 @@ public final class MainActivity extends Activity {
     @Override protected void onPause() { super.onPause(); CookieManager.getInstance().flush(); }
 
     @Override protected void onDestroy() {
+        root.removeCallbacks(again);
         if (voice != null) voice.shutdown();
         if (splash != null) { WebView own = splash; splash = null; drop(own); }
         if (site.getParent() != null) { holder.removeView(site); site.destroy(); }

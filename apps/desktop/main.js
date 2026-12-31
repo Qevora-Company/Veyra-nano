@@ -13,7 +13,7 @@ if(testDir){
 const boundsFile=()=>path.join(app.getPath("userData"),"window.json");
 const splashFile=path.join(__dirname,"splash","splash.html");
 const GROUND="#0a0c0f";
-let win=null,splash=null,splashLoaded=false,siteReady=false,trouble=null,verifier=null,waitingCode=null,loads=[];
+let win=null,splash=null,splashLoaded=false,siteReady=false,trouble=null,again=null,verifier=null,waitingCode=null,loads=[];
 
 if(!app.requestSingleInstanceLock())app.quit();
 else{
@@ -87,6 +87,8 @@ function open(){
   if(!isMain||code===-3)return;
   failed=true;loads.push("failed "+code);siteReady=false;trouble="Can’t reach Veyra. Check your internet connection.";
   if(splash)tellSplash();else play();
+  // Come back by itself once the internet does.
+  clearTimeout(again);again=setTimeout(()=>{if(trouble&&win)win.webContents.loadURL(SITE+"/chat").catch(()=>{})},5000);
  });
  play();
  page.loadURL(testDir&&process.env.VEYRA_TEST_URL||SITE+"/chat").catch(()=>{});
