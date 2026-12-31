@@ -31,8 +31,10 @@ export function show(html,name){
 }
 export function finish(html,name){if(dismissed||!panel?.isConnected)return;show(html,name)}
 export function close(){clearTimeout(timer);timer=0;frame?.remove();frame=null;panel?.remove();document.body.classList.remove("canvas-open")}
+// Some answers close the fence on the same line as </html>.
+export const tidy=text=>text.replace(/(<\/(?:html|svg)>)[ \t]*```/gi,"$1\n```");
 // The page inside an answer, finished or not.
 export function pageIn(text){
- const m=text.match(/^[ \t]*```(html|svg)([^\n]*)\n([\s\S]*?)(^[ \t]*```|(?![\s\S]))/im);
+ const m=tidy(text).match(/^[ \t]*```(html|svg)([^\n]*)\n([\s\S]*?)(^[ \t]*```|(?![\s\S]))/im);
  return m&&{html:m[3],name:m[2].match(/[\w-]+\.[a-z0-9]+/i)?.[0]||"index."+m[1].toLowerCase(),closed:!!m[4]};
 }

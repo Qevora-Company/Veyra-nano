@@ -110,7 +110,7 @@ const SOURCES=/\n\n\*\*Sources\*\*\n((?:\d+\. \[[^\]\n]*\]\(https?:\/\/[^\s)]+\)
 // done=false while streaming: an unfinished code fence still renders, without preview.
 export function format(parent,text,done=true){
  const nodes=el("div");
- let rest=text,sources=[];
+ let rest=canvas.tidy(text),sources=[];
  const listed=rest.match(SOURCES);
  if(listed){rest=rest.slice(0,listed.index);sources=[...listed[1].matchAll(/\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g)].map(m=>({title:m[1],url:m[2]})).filter(x=>hostOf(x.url))}
  const approach=rest.match(/^\s*Approach:\s*([^\n]+)\n/i);
