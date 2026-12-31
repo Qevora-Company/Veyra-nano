@@ -35,7 +35,6 @@ jobs:
           Stop-Process -Name Veyra -Force -ErrorAction SilentlyContinue
           $p = Start-Process $exe -ArgumentList "--self-test=$pwd\dist\test" -Wait -PassThru
           Get-Content dist/test/report.json
-          (Get-Item HKCU:\Software\Classes\veyra\shell\open\command -ErrorAction SilentlyContinue) | Out-Host
           exit $p.ExitCode
       - name: Install and open on Mac
         if: runner.os == 'macOS'

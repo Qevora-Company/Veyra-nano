@@ -5,7 +5,11 @@ const path=require("node:path"),fs=require("node:fs"),crypto=require("node:crypt
 const {SITE,where,signinUrl,codeFrom}=require("./rules.js");
 
 const testDir=(process.argv.find(a=>a.startsWith("--self-test="))||"").slice(12);
-if(testDir)app.setPath("userData",path.join(path.resolve(testDir),"profile"));
+if(testDir){
+ app.setPath("userData",path.join(path.resolve(testDir),"profile"));
+ // Test machines often have animations turned off, which would skip the thing being tested.
+ app.commandLine.appendSwitch("force-prefers-no-reduced-motion");
+}
 const boundsFile=()=>path.join(app.getPath("userData"),"window.json");
 const splashFile=path.join(__dirname,"splash","splash.html");
 const GROUND="#0a0c0f";
@@ -13,7 +17,7 @@ let win=null,splash=null,verifier=null,waitingCode=null,loads=[];
 
 if(!app.requestSingleInstanceLock())app.quit();
 else{
- if(!testDir&&app.isPackaged)app.setAsDefaultProtocolClient("veyra");
+ if(app.isPackaged)app.setAsDefaultProtocolClient("veyra");
  app.on("second-instance",(_e,argv)=>{focus();const link=argv.find(a=>a.startsWith("veyra:"));if(link)finishSignin(link)});
  app.on("open-url",(e,url)=>{e.preventDefault();finishSignin(url)});
  app.on("window-all-closed",()=>{if(process.platform!=="darwin")app.quit()});
@@ -145,6 +149,7 @@ async function selfTest(){
  report.url=win.webContents.getURL();report.title=win.webContents.getTitle();report.loads=loads;
  report.composer=await win.webContents.executeJavaScript("!!document.querySelector('textarea')").catch(()=>false);
  report.agent=await win.webContents.executeJavaScript("navigator.userAgent").catch(()=>"");
+ report.signinLinks=app.isDefaultProtocolClient("veyra");
  report.ok=report.openingFinished&&report.composer&&report.url.startsWith(SITE);
  fs.writeFileSync(path.join(dir,"report.json"),JSON.stringify(report,null,1));
  app.exit(report.ok?0:1);
