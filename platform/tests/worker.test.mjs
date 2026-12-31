@@ -568,3 +568,14 @@ test("Nova Loom is on the free plan, names itself, and makes pictures from a pla
  await ask("What makes a good logo?",chat);assert.equal(drawn,2);
  assert.match((await ask("who are you")).find(e=>e.delta).delta,/^I’m Nova Loom,/);
 });
+
+test("3D requests and changes to them go to the model with spatial sense; other messages do not",async t=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=(await signup("Builder")).headers.get("set-cookie").split(";")[0];let used;
+ env.AI={run:async id=>{used=id;return {response:"ok"}}};t.after(()=>delete env.AI);
+ const ask=messages=>request("/api/playground","POST",{model:"veyra-kestrel",messages},cookie);
+ const made={role:"assistant",content:'```3d\n{"parts":[{"shape":"box"}]}\n```'},first={role:"user",content:"Make a 3D model of a car"};
+ await ask([first]);assert.match(used,/qwen3/);
+ await ask([first,made,{role:"user",content:"make it blue"}]);assert.match(used,/qwen3/);
+ await ask([first,made,{role:"user",content:"What is the capital of Egypt?"}]);assert.match(used,/glm/);
+});
