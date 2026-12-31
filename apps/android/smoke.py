@@ -36,7 +36,7 @@ def step(name, ok):
 
 def front(): return adb("shell", "dumpsys activity activities | grep -E 'ResumedActivity'")
 
-adb("install", "-r", "app/build/outputs/apk/debug/app-debug.apk", check=True)
+adb("install", "-r", "app/build/outputs/apk/release/app-release.apk", check=True)
 adb("logcat", "-c")
 print(adb("shell", "dumpsys webviewupdate | grep -i 'current webview'").strip())
 film = subprocess.Popen(["adb", "shell", "screenrecord", "--time-limit", "15", "/sdcard/opening.mp4"])

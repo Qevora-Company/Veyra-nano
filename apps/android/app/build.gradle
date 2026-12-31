@@ -32,7 +32,8 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
-            if (store) signingConfig signingConfigs.release
+            // Without the key, a test key lets the checks install exactly what people get.
+            signingConfig store ? signingConfigs.release : signingConfigs.debug
         }
     }
     lint { warningsAsErrors false; abortOnError true }
