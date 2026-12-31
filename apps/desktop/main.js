@@ -13,7 +13,7 @@ if(testDir){
 const boundsFile=()=>path.join(app.getPath("userData"),"window.json");
 const splashFile=path.join(__dirname,"splash","splash.html");
 const GROUND="#0a0c0f";
-let win=null,splash=null,verifier=null,waitingCode=null,loads=[];
+let win=null,splash=null,splashLoaded=false,siteReady=false,trouble=null,verifier=null,waitingCode=null,loads=[];
 
 if(!app.requestSingleInstanceLock())app.quit();
 else{
@@ -48,7 +48,7 @@ function setup(){
    {label:"Back",accelerator:mac?"Cmd+[":"Alt+Left",click:()=>win?.webContents.navigationHistory.goBack()},
    {label:"Reload",accelerator:"CmdOrCtrl+R",click:()=>win?.webContents.reload()},{type:"separator"},
    {role:"resetZoom"},{role:"zoomIn"},{role:"zoomOut"},{type:"separator"},{role:"togglefullscreen"},
-   {label:"Play the opening",click:()=>{if(win&&!splash){play();splash.webContents.once("did-finish-load",()=>tell("veyraReady()"))}}}]},
+   {label:"Play the opening",click:()=>{if(win&&!splash)play()}}]},
   {role:"windowMenu"}]));
 }
 
@@ -79,12 +79,14 @@ function open(){
   if(p.mediaType==="image")items.push({label:"Copy image",click:()=>page.copyImageAt(p.x,p.y)});
   if(items.length)Menu.buildFromTemplate(items).popup({window:win});
  });
- page.on("did-finish-load",()=>{loads.push(page.getURL());tell("veyraReady()");if(waitingCode){const c=waitingCode;waitingCode=null;exchange(c)}});
+ // Chromium's own error page also "finishes loading", so a failed load must not count as ready.
+ let failed=false;
+ page.on("did-start-navigation",e=>{if(e.isMainFrame&&!e.isSameDocument)failed=false});
+ page.on("did-finish-load",()=>{if(failed)return;loads.push(page.getURL());siteReady=true;trouble=null;tellSplash();if(waitingCode){const c=waitingCode;waitingCode=null;exchange(c)}});
  page.on("did-fail-load",(_e,code,_text,_url,isMain)=>{
   if(!isMain||code===-3)return;
-  loads.push("failed "+code);if(!splash)play();
-  const say=()=>tell('veyraFail("Can’t reach Veyra. Check your internet connection.")');
-  if(splash.webContents.isLoading())splash.webContents.once("did-finish-load",say);else say();
+  failed=true;loads.push("failed "+code);siteReady=false;trouble="Can’t reach Veyra. Check your internet connection.";
+  if(splash)tellSplash();else play();
  });
  play();
  page.loadURL(testDir&&process.env.VEYRA_TEST_URL||SITE+"/chat").catch(()=>{});
@@ -102,14 +104,24 @@ function follow(url,newWindow=false){
 
 /* The opening */
 function fit(){if(win&&splash){const [width,height]=win.getContentSize();splash.setBounds({x:0,y:0,width,height})}}
-function tell(code){if(splash&&!splash.webContents.isLoading())splash.webContents.executeJavaScript(code).catch(()=>{});else splash?.webContents.once("did-finish-load",()=>tell(code))}
+// Keeps the opening in step with the site. Safe to call at any time, in any order of loading:
+// waiting on isLoading() instead can miss the finish and leave the opening up for good.
+function tellSplash(){
+ if(!splash||!splashLoaded)return;
+ const code=trouble?`veyraFail(${JSON.stringify(trouble)})`:siteReady?"veyraReady()":"";
+ if(code)splash.webContents.executeJavaScript(code).catch(()=>{});
+}
 function play(){
+ splashLoaded=false;
  splash=new WebContentsView({webPreferences:{contextIsolation:true,sandbox:true,nodeIntegration:false}});
  splash.setBackgroundColor("#00000000");
  const own=splash;win.contentView.addChildView(own);fit();
+ const drop=()=>{if(splash!==own)return;splash=null;win.contentView.removeChildView(own);own.webContents.close();win.webContents.focus()};
+ own.webContents.on("did-finish-load",()=>{if(splash===own){splashLoaded=true;tellSplash()}});
+ own.webContents.on("render-process-gone",()=>{win?.show();drop()});
  own.webContents.on("page-title-updated",(_e,title)=>{
-  if(title==="done"){if(splash!==own)return;splash=null;win.contentView.removeChildView(own);own.webContents.close();win.webContents.focus()}
-  else if(title.startsWith("retry"))win.webContents.loadURL(SITE+"/chat").catch(()=>{});
+  if(title==="done")drop();
+  else if(title.startsWith("retry")){trouble=null;win.webContents.loadURL(SITE+"/chat").catch(()=>{})}
  });
  // Showing the window only now avoids a white flash before the opening.
  own.webContents.once("dom-ready",()=>win?.show());
