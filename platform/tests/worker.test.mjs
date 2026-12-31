@@ -634,13 +634,12 @@ test("apps sign in with a one-time code tied to their secret",async()=>{
  code=await make();db.exec("UPDATE app_codes SET expires=0");assert.equal((await request("/api/app/session","POST",{code,verifier})).status,400);
 });
 
-test("with the allowance spent, a full backup model is skipped, pictures and hearing still work",async t=>{
+test("with the allowance spent, a full backup model is skipped, hearing still works",async t=>{
  db.exec("DELETE FROM quotas");
  const cookie=(await signup("Spare")).headers.get("set-cookie").split(";")[0];
  env.AI={run:async()=>{throw Error("4006: you have used up your daily free allocation")}};env.GROQ_API_KEY="k";
- const tried=[];let full=1,picture="";
+ const tried=[];let full=1;
  t.mock.method(globalThis,"fetch",async(url,init)=>{
-  if(url.startsWith("https://image.pollinations.ai/")){picture=url;return new Response(new Uint8Array([255,216,255,224,1,2]),{headers:{"content-type":"image/jpeg"}})}
   if(url.endsWith("/audio/transcriptions")){assert.equal(init.body.get("model"),"whisper-large-v3-turbo");return Response.json({text:"heard you"})}
   tried.push(JSON.parse(init.body).model);
   return tried.length<=full?new Response("slow down",{status:429}):Response.json({choices:[{message:{content:"a red fox"}}]});
@@ -650,7 +649,7 @@ test("with the allowance spent, a full backup model is skipped, pictures and hea
  assert.equal((await ask()).status,200);assert.deepEqual(tried,["openai/gpt-oss-120b","qwen/qwen3.8-27b"]);
  tried.length=0;full=9;const busy=await ask();assert.equal(busy.status,429);assert.match((await busy.json()).error.message,/busy/);assert.equal(tried.length,3);
  full=0;const events=sse(await(await request("/api/chat","POST",{model:"veyra-kestrel",message:"draw me a picture of a fox",stream:true},cookie)).text());
- assert.match(events.find(e=>e.delta).delta,/\]\(\/media\//);assert.match(picture,/a%20red%20fox/);
+ assert.match(events.find(e=>e.error).error,/pictures are used up/);
  const heard=await worker.fetch(new Request("https://q.example/api/transcribe?lang=en",{method:"POST",headers:{"content-type":"audio/webm",origin:"https://q.example",cookie},body:new Uint8Array(2000)}),env);
  assert.equal((await heard.json()).text,"heard you");
 });

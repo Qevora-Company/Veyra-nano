@@ -7,6 +7,15 @@ function part(p){
  const color=/^#[0-9a-f]{6}$/i.test(p.color)?p.color:"#c3cad4";
  return {shape:p.shape,size:triple(p.size,1).map(v=>Math.max(.01,Math.abs(v))),position:triple(p.position,0),rotation:Array.isArray(p.rotation)?[0,1,2].map(i=>num(p.rotation[i],0,360)):[0,0,0],color};
 }
+// Models often leave a roof hovering over or sunk into its walls, so it is set down on the widest box under it.
+function seatRoofs(parts){
+ for(const r of parts){
+  if(r.shape!=="roof")continue;
+  const tops=parts.filter(b=>b.shape==="box"&&b.size[1]>=1&&b.size[0]>=r.size[0]*.6&&b.size[2]>=r.size[2]*.6&&Math.abs(b.position[0]-r.position[0])<b.size[0]/2&&Math.abs(b.position[2]-r.position[2])<b.size[2]/2).map(b=>b.position[1]+b.size[1]/2);
+  const top=Math.max(...tops);
+  if(Math.abs(r.position[1]-r.size[1]/2-top)<=1.5)r.position=[r.position[0],top+r.size[1]/2,r.position[2]];
+ }
+}
 // Reads the parts that are complete so far, so a model appears while it is still being written.
 export function readModel(text){
  const parts=[];
@@ -14,6 +23,7 @@ export function readModel(text){
   if(parts.length>=500)break;
   try{const p=part(JSON.parse(m[0]));if(p)parts.push(p)}catch{}
  }
+ seatRoofs(parts);
  return {name:(text.match(/"name"\s*:\s*"([^"\\]{1,60})"/)?.[1])||"3D model",parts};
 }
 const norm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)};
