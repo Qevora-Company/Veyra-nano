@@ -38,8 +38,11 @@ function createWithAI(){
  form.onsubmit=e=>{e.preventDefault();if(!input.value.trim())return;sessionStorage.setItem("plugin-draft",CREATOR+input.value.trim());location.assign("/chat?model=veyra-kestrel-plus")};dialog.showModal();
 }
 export function offerPluginImport(container,content){
- for(const match of content.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/gi)){
-  try{const record=library.record(JSON.parse(match[1]));if(record.type!=="skill"&&record.type!=="tool")continue;
+ // Models sometimes leave out the fence or put real line breaks inside strings, so both are accepted.
+ const blocks=[...content.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/gi)].map(m=>m[1]);
+ if(!blocks.length&&content.includes("{"))blocks.push(content.slice(content.indexOf("{"),content.lastIndexOf("}")+1));
+ for(const block of blocks){
+  try{const record=library.record(JSON.parse(block.replace(/"(?:[^"\\]|\\.)*"/g,s=>s.replace(/\r?\n/g,"\\n").replace(/\t/g,"\\t"))));if(record.type!=="skill"&&record.type!=="tool")continue;
    const b=button("Review & add @"+record.slug,()=>{
     const preview=record.type==="skill"?record.instructions:TOOL_NAMES[record.tool];
     if(!confirm("Add "+record.name+" (@"+record.slug+") to this device?\n\n"+preview))return;

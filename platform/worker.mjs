@@ -164,7 +164,7 @@ async function admit(env,uid,data){
   return {viaOrigin};
 }
 // Qwen3 reasons at length by default and sends no answer text meanwhile, so it reasons only in Thinking mode.
-const aiInput=(data,stream)=>({...(data.model==="veyra-kestrel"&&!wantsSite(data)&&data.mode!=="thinking"?{}:{chat_template_kwargs:{enable_thinking:data.mode==="thinking"}}),messages:[{role:"system",content:systemPrompt(data)},...data.messages],max_tokens:data.max_tokens||(wantsSite(data)||data.mode==="thinking"?16000:8192),stream});
+const aiInput=(data,stream)=>({...(data.model==="veyra-kestrel"&&!wantsSite(data)&&!wantsPlugin(data)&&data.mode!=="thinking"?{}:{chat_template_kwargs:{enable_thinking:data.mode==="thinking"}}),messages:[{role:"system",content:systemPrompt(data)},...data.messages],max_tokens:data.max_tokens||(wantsSite(data)||data.mode==="thinking"?16000:8192),stream});
 const recordUsage=(env,uid,model,tokens)=>run(env,"INSERT INTO usage(user_id,model,day,requests,tokens) VALUES(?,?,?,1,?) ON CONFLICT(user_id,model,day) DO UPDATE SET requests=requests+1,tokens=tokens+excluded.tokens",uid,model,new Date().toISOString().slice(0,10),tokens);
 const tokenCount=usage=>Number.isSafeInteger(usage?.total_tokens)&&usage.total_tokens>=0?usage.total_tokens:0;
 async function generate(env,uid,data,viaOrigin){
@@ -172,7 +172,7 @@ async function generate(env,uid,data,viaOrigin){
   let result;
   if(!viaOrigin){
     try{
-     const output=await env.AI.run(cloudModel(data.model,wantsSite(data),data.mode==="thinking"),aiInput(data,false));
+     const output=await env.AI.run(cloudModel(data.model,wantsSite(data)||wantsPlugin(data),data.mode==="thinking"),aiInput(data,false));
      result=output.choices?output:{choices:[{message:{content:output.response}}],usage:output.usage};
     }catch{return {response:err("Cloud inference unavailable. Please retry shortly.",502)}}
   }else{
@@ -202,7 +202,7 @@ async function streamChat(env,ctx,uid,data,save,chatId,web){
   const gate=await admit(env,uid,data);if(gate.response)return gate.response;
   let upstream=null,whole=null;
   if(!gate.viaOrigin&&!identityAnswer(data)){
-    try{upstream=await env.AI.run(cloudModel(data.model,wantsSite(data),data.mode==="thinking"),aiInput(data,true))}catch{return err("Cloud inference unavailable. Please retry shortly.",502)}
+    try{upstream=await env.AI.run(cloudModel(data.model,wantsSite(data)||wantsPlugin(data),data.mode==="thinking"),aiInput(data,true))}catch{return err("Cloud inference unavailable. Please retry shortly.",502)}
     if(!upstream?.getReader){
       const answer=upstream?.choices?.[0]?.message?.content??upstream?.response;
       if(typeof answer!=="string"||!answer.trim())return err("Invalid inference response",502);
