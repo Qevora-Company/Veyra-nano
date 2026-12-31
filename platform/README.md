@@ -33,7 +33,7 @@ Set the free **GROQ_API_KEY** secret so text keeps being answered when the Worke
 Search in chat uses Tavily (keyless access shares a low rate limit; set the free **TAVILY_API_KEY** secret for an own allowance) and falls back to Wikipedia, labelled as such. Only the typed text is sent.
 
 Optional GitHub OAuth. Set Worker secrets **GITHUB_CLIENT_ID** and **GITHUB_CLIENT_SECRET** for a GitHub OAuth application. The GitHub app must have homepage URL pointing to the deployed site, callback URL exactly `https://<worker-host>/auth/callback`. The login uses verified GitHub user ID, single-use state, hashed expiring HttpOnly sessions and no password storage. No OAuth tokens are stored.
-Bind Workers AI as AI for hosted Qwen previews. Shared hosted allowance is 50 attempts per UTC day and 12,000 input characters per conversation request. Thinking mode requests extra verification via instructions. The preview does not load local adapters.
+Bind Workers AI as AI for hosted Qwen previews. Each person gets 10 messages a day on Free, 40 on Plus and 100 on Team, and everyone together at most 200 attempts per UTC day and 12,000 input characters per conversation request. Thinking mode requests extra verification via instructions. The preview does not load local adapters.
 
 For custom inference configure:
 - `INFERENCE_URL`: HTTPS origin for the private model service, without /v1.

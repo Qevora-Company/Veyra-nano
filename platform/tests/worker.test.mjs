@@ -71,7 +71,7 @@ test("plan requests are reversible and never grant privileges",async()=>{
  assert.equal((await request("/api/plan")).status,401);
  for(const requested of ["team","plus",null]){
   const r=await (await request("/api/plan","POST",{requested},session)).json();
-  assert.equal(r.tier,"free");assert.equal(r.requested,requested);assert.equal(r.day,100);
+  assert.equal(r.tier,"free");assert.equal(r.requested,requested);assert.equal(r.day,10);
  }
 });
 test("verified email, password setup, phone and replay protection",async t=>{
@@ -150,7 +150,7 @@ test("profile and weekly and five-hour windows persist separately",async()=>{
  db.prepare("INSERT OR REPLACE INTO budgets VALUES(?,?,?,?,?)").run("gh_1",1,15,Math.floor(Date.now()/1000)+4000,23);
  const state=await(await request("/api/plan","GET",undefined,session)).json();
  assert.equal(state.shortUsed,0);assert.equal(state.weekUsed,23);
- assert.equal(state.short,15);assert.equal(state.weekly,60);
+ assert.equal(state.short,10);assert.equal(state.weekly,60);
 });
 for(const provider of ["github","gmail"])test(provider+" session connection, provider access and disconnect",async t=>{
  const github=provider==="github",id=github?"github":"google";

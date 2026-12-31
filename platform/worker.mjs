@@ -69,7 +69,8 @@ async function apiUser(req,env){
   if(!raw)return null;
   return first(env,"SELECT user_id AS id FROM api_keys WHERE hash=?",await hash(raw));
 }
-const tiers={free:[8,100,15,60],plus:[16,200,30,150],team:[24,400,45,300]};
+// Per person: [a minute, a day, five hours, a week]. The daily number keeps one visitor from using up the shared free allowance.
+const tiers={free:[8,10,10,60],plus:[16,40,30,150],team:[24,100,45,300]};
 async function plan(env,uid){
  const row=await first(env,"SELECT plan,requested FROM subscriptions WHERE user_id=?",uid);
  const tier=row?.plan||"free";
@@ -203,7 +204,7 @@ async function admit(env,uid,data){
   // 3D uses the costliest model, so each plan has its own daily number.
   const models=MODELS_PER_DAY[tier]??MODELS_PER_DAY.free;
   if(!viaOrigin&&wantsModel(data)&&!await limit(env,"model:"+uid,86400,models))return {response:err("Your plan makes "+models+" 3D models a day. Try again tomorrow or ask for a bigger plan on the Plans page.",429)};
-  if(!viaOrigin&&!await limit(env,"cloud-budget",86400,50))return {response:err("Shared preview quota reached for today",429)};
+  if(!viaOrigin&&!await limit(env,"cloud-budget",86400,200))return {response:err("Shared preview quota reached for today",429)};
   return {viaOrigin};
 }
 // Qwen3 reasons at length by default and sends no answer text meanwhile, so it reasons only in Thinking mode.
@@ -971,7 +972,7 @@ async function handler(req,env,ctx){
      const day=Math.floor(now()/86400);
      const used=await first(env,"SELECT count FROM quotas WHERE user_id=? AND bucket=?",user.id,"d"+day);
      const shared=await first(env,"SELECT count FROM quotas WHERE user_id=? AND bucket=?","cloud-budget","w86400-"+day);
-     return json({...await plan(env,user.id),...await usageWindows(env,user.id),used:used?.count||0,remaining:originReady(env)?null:Math.max(0,50-(shared?.count||0))});
+     return json({...await plan(env,user.id),...await usageWindows(env,user.id),used:used?.count||0,remaining:originReady(env)?null:Math.max(0,200-(shared?.count||0))});
     }
     if(p==="/api/playground"&&m==="POST"){
       const data=await body(req);
