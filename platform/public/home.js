@@ -1,11 +1,12 @@
 // Picks what this visitor most likely wants, and lets them pick anything else.
 const $=id=>document.getElementById(id);
-const TAG="apps-v1.0.0",REPO="Qevora-Company/Veyra-nano",FILES="https://github.com/"+REPO+"/releases/download/"+TAG+"/";
+// The files live in the veyra-downloads Worker (apps/downloads). Update the sizes with them.
+const FILES="https://veyra-downloads.boykamel8989.workers.dev/";
 const APPS={
- windows:{name:"Windows",file:"Veyra-Windows.exe",needs:"Windows 10 or newer",steps:["Open the file you downloaded.","If Windows shows a blue warning, press “More info”, then “Run anyway”.","Veyra opens by itself when it’s installed."]},
- mac:{name:"Mac",file:"Veyra-Mac.dmg",needs:"macOS 13 or newer, Apple or Intel",steps:["Open the file and drag Veyra into Applications.","Open Veyra. If your Mac blocks it, go to System Settings, then Privacy & Security.","Scroll down and press “Open Anyway”."]},
- linux:{name:"Linux",file:"Veyra-Linux.deb",needs:"Ubuntu, Debian or Mint, 64-bit Intel or AMD",steps:["Open the .deb file and press Install.","Find Veyra in your app list."],other:["Veyra-Linux.AppImage","On another Linux system? Get the AppImage."]},
- android:{name:"Android",file:"Veyra-Android.apk",needs:"Android 8 or newer",steps:["Open the file you downloaded.","If Android asks, allow your browser to install apps.","Press Install, then open Veyra."]}};
+ windows:{name:"Windows",file:"Veyra-Windows.exe",bytes:121554781,needs:"Windows 10 or newer",steps:["Open the file you downloaded.","If Windows shows a blue warning, press “More info”, then “Run anyway”.","Veyra opens by itself when it’s installed."]},
+ mac:{name:"Mac",file:"Veyra-Mac.dmg",bytes:224759041,needs:"macOS 13 or newer, Apple or Intel",steps:["Open the file and drag Veyra into Applications.","Open Veyra. If your Mac blocks it, go to System Settings, then Privacy & Security.","Scroll down and press “Open Anyway”."]},
+ linux:{name:"Linux",file:"Veyra-Linux.deb",bytes:101590848,needs:"Ubuntu, Debian or Mint, 64-bit Intel or AMD",steps:["Open the .deb file and press Install.","Find Veyra in your app list."],other:["Veyra-Linux.AppImage","On another Linux system? Get the AppImage."]},
+ android:{name:"Android",file:"Veyra-Android.apk",bytes:131627,needs:"Android 8 or newer",steps:["Open the file you downloaded.","If Android asks, allow your browser to install apps.","Press Install, then open Veyra."]}};
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
 
 // What is this device?
@@ -14,7 +15,7 @@ const apple=/iPhone|iPod/.test(agent)?"iPhone":/iPad/.test(agent)||touchMac?"iPa
 const device=apple||/CrOS/.test(agent)?"browser":/Android/.test(agent)?"android":/Windows NT/.test(agent)?"windows":/Macintosh/.test(agent)?"mac":/Linux|X11/.test(agent)?"linux":"browser";
 // Apps like Facebook and TikTok open links in their own small browser, which can't install anything.
 const trapped=/FBAN|FBAV|Instagram|TikTok|musical_ly|Snapchat|Line\//i.test(agent);
-let armLinux=/Linux (aarch64|armv)/.test(agent),installer=null,sizes=null,missing=false;
+let armLinux=/Linux (aarch64|armv)/.test(agent),installer=null;
 
 function step(list,text){const li=document.createElement("li");if(typeof text==="string")li.textContent=text;else li.append(text);list.append(li)}
 function browserSteps(){
@@ -22,7 +23,7 @@ function browserSteps(){
  return null;
 }
 function show(kind){
- const app=APPS[kind],down=app&&!missing&&!(kind==="linux"&&device==="linux"&&armLinux);
+ const app=APPS[kind],down=app&&!(kind==="linux"&&device==="linux"&&armLinux);
  const main=$("get-main"),other=$("get-other"),list=$("steps");list.replaceChildren();
  document.querySelector('.plate input[value="'+kind+'"]').checked=true;
  $("get-title").textContent=app?"Veyra for "+app.name:"Veyra in your browser";
@@ -38,11 +39,11 @@ function show(kind){
  $("get-lead").textContent="The same Veyra in its own "+(kind==="android"?"app":"window")+", with your account and chats.";
  if(!down){
   main.textContent="Use in browser";main.href="/chat";other.hidden=true;$("get-steps").hidden=true;
-  $("get-facts").textContent=missing?"The "+app.name+" download isn’t ready yet. The browser version works now.":"The Linux app doesn’t run on ARM computers yet. The browser version does.";
+  $("get-facts").textContent="The Linux app doesn’t run on ARM computers yet. The browser version does.";
   return;
  }
  main.textContent="Download for "+app.name;main.href=FILES+app.file;other.hidden=false;
- const bytes=sizes?.[app.file];
+ const bytes=app.bytes;
  $("get-facts").textContent=trapped?"To download, open this page in your phone’s own browser first.":app.needs+(bytes?" · "+(bytes<1e6?"under 1 MB":Math.round(bytes/1e6)+" MB"):"");
  $("get-steps").hidden=false;$("steps-title").textContent="After it downloads";
  app.steps.forEach(s=>step(list,s));
@@ -63,10 +64,5 @@ $("get-other").addEventListener("click",()=>store.set("veyra-uses","browser"));
 addEventListener("beforeinstallprompt",e=>{e.preventDefault();installer=e;show(current())});
 $("get-install").addEventListener("click",async()=>{const ask=installer;installer=null;$("get-install").hidden=true;if(ask){await ask.prompt();const {outcome}=await ask.userChoice;if(outcome==="accepted")store.set("veyra-uses","browser")}});
 
-// Only offer files that exist, and show their real size.
-fetch("https://api.github.com/repos/"+REPO+"/releases/tags/"+TAG,{headers:{accept:"application/vnd.github+json"}}).then(async r=>{
- if(r.status===404)missing=true;else if(r.ok)sizes=Object.fromEntries((await r.json()).assets.map(a=>[a.name,a.size]));else return;
- show(current());
-}).catch(()=>{});
 navigator.userAgentData?.getHighEntropyValues?.(["architecture"]).then(v=>{if(device==="linux"&&v.architecture==="arm"){armLinux=true;show(current())}}).catch(()=>{});
 fetch("/api/me").then(r=>r.json()).then(({user})=>{if(user){$("account").textContent="Your chats";$("account").href="/chat"}}).catch(()=>{});
