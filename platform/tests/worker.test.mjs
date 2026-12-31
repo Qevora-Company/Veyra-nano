@@ -710,12 +710,22 @@ test("Qore Studio gets an API key or the GitHub token only with the one-time cod
  assert.deepEqual(await(await swap({code:two,verifier})).json(),{login:"octo",token:"gho_example"});
 });
 
-test("the closed page sends an admin back to the app they came from",async t=>{
+test("a closed site shows visitors a repair picture with no sign-in; app sign-in goes to login",async t=>{
  db.exec("INSERT OR REPLACE INTO site VALUES('closed','1')");t.after(()=>db.exec("DELETE FROM site"));
+ for(const path of ["/","/chat","/register"]){
+  const r=await request(path);assert.equal(r.status,503);const page=await r.text();
+  assert.match(page,/isn’t working right now/);assert.match(page,/class="fix-art"/);assert.doesNotMatch(page,/auth\/|\/login"|[Ss]ign.?in/);
+ }
  const app="/app/signin?challenge="+"A".repeat(43),r=await request(app);
- assert.equal(r.status,503);const page=await r.text();
- assert.ok(page.includes('href="/auth/github?next='+encodeURIComponent(app)+'"'));assert.ok(page.includes('href="/login?next='+encodeURIComponent(app)+'"'));
- assert.ok((await(await request("/chat")).text()).includes('href="/auth/github?next=%2Fchat"'));
+ assert.equal(r.status,303);assert.equal(r.headers.get("location"),"/login?next="+encodeURIComponent(app));
+ assert.equal((await request("/login")).status,200);
+});
+
+test("a bad address shows a page to people and data to programs",async()=>{
+ const visit=(path,accept)=>worker.fetch(new Request("https://q.example"+path,{headers:{accept}}),env);
+ const page=await visit("/admin","text/html,*/*");assert.equal(page.status,404);assert.match(await page.text(),/This page isn’t here/);
+ assert.equal((await(await visit("/admin","*/*")).json()).error.message,"Not found");
+ assert.match((await visit("/api/nothing","text/html")).headers.get("content-type"),/json/);
 });
 
 test("Nova Loom writes videos, and goes to Groq first with Cloudflare behind it",async t=>{

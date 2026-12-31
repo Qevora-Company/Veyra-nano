@@ -584,3 +584,12 @@ legend{font-size:13px;font-weight:500;padding:0 4px}
 .film .player:fullscreen{align-content:center;background:#000}
 .film-making{display:flex;align-items:center;gap:12px;margin:.8em 0;padding:16px;max-width:640px;border:1px solid var(--line2);border-radius:var(--c3);background:linear-gradient(90deg,transparent 30%,#e4182b26 50%,transparent 70%) 0/200% 100%;animation:shine 1.6s linear infinite}
 .film-making i{width:14px;height:14px;background:var(--red);clip-path:polygon(15% 0,100% 50%,15% 100%)}
+body.fixing{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;text-align:center;background:radial-gradient(circle at 50% 38%,#e4182b2e,transparent 55%),#0b0c10;color:#f4f6fa}
+.fixing main{padding:24px;max-width:460px}.fixing h1{margin:22px 0 8px;font-size:clamp(24px,6vw,34px)}.fixing p{color:#aeb6c4;margin:6px 0}
+.fix-art{width:min(78vw,340px);height:auto;user-select:none;animation:fix-float 5s ease-in-out infinite}
+.fix-art .turn,.fix-art .wrench,.fix-art .spark path{transform-box:fill-box;transform-origin:center}
+.fix-art .turn{animation:fix-turn 14s linear infinite}.fix-art .back{animation-duration:9s;animation-direction:reverse}.fix-art .slow{animation-duration:7s}
+.fix-art .wrench{animation:fix-wrench 1.8s ease-in-out infinite}.fix-art .spark path{animation:fix-spark 1.6s ease-in-out infinite}.fix-art .spark path:nth-child(2){animation-delay:.5s}.fix-art .spark path:nth-child(3){animation-delay:1s}
+.fix-home{display:inline-block;margin-top:14px;padding:10px 18px;background:#e4182b;color:#fff;text-decoration:none;font-weight:600}
+@keyframes fix-turn{to{transform:rotate(360deg)}}@keyframes fix-float{50%{transform:translateY(-10px)}}@keyframes fix-wrench{50%{transform:rotate(-14deg)}}@keyframes fix-spark{0%,100%{opacity:0;transform:scale(.4)}50%{opacity:1;transform:scale(1.15)}}
+@media(prefers-reduced-motion:reduce){.fix-art,.fix-art *{animation:none!important}}
