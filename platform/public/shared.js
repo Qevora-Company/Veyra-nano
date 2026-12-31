@@ -84,7 +84,7 @@ export async function meters(data){
  if(!profileSession)return;
  const state=data||await api("/api/plan");
  for(const node of document.querySelectorAll(".meter-host")){
-  node.hidden=false;node.replaceChildren(ring("5 hours",state.shortUsed,state.short,state.shortEnd),ring("Weekly",state.weekUsed,state.weekly,state.weekEnd));
+  node.hidden=false;if(state.admin){node.replaceChildren(el("small","Admin · no limits"));continue}node.replaceChildren(ring("5 hours",state.shortUsed,state.short,state.shortEnd),ring("Weekly",state.weekUsed,state.weekly,state.weekEnd));
  }
  setText("current-tier",state.tier.toUpperCase()+" · Cloud requests");
  setText("remaining",state.remaining===null?"":state.remaining+" requests left in the shared daily preview. Resets at midnight UTC.");

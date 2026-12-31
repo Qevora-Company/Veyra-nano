@@ -170,10 +170,10 @@ async function plansPage(main){
  async function draw(requested){
   const p=await api("/api/plan",requested===undefined?"GET":"POST",requested===undefined?undefined:{requested});
   host.replaceChildren();tiers.replaceChildren();
-  for(const [label,max,used,end] of [["5 hours",p.short,p.shortUsed,p.shortEnd],["Today",p.day,p.used,(Math.floor(Date.now()/86400000)+1)*86400],["This week",p.weekly,p.weekUsed,p.weekEnd]]){
+  if(p.admin)host.append(el("p","You are an admin: no request limits."));else for(const [label,max,used,end] of [["5 hours",p.short,p.shortUsed,p.shortEnd],["Today",p.day,p.used,(Math.floor(Date.now()/86400000)+1)*86400],["This week",p.weekly,p.weekUsed,p.weekEnd]]){
    const card=el("article",undefined,"workspace-plugin"),progress=el("progress");progress.max=max;progress.value=used;card.append(el("h3",label),el("strong",Math.max(0,max-used)+" of "+max+" requests left"),progress,el("small",end?"Resets "+new Date(end*1000).toLocaleString():"Starts on first use"));host.append(card)
   }
-  for(const [tier,name,desc] of [["free","Free","Kestrel · 15 requests per 5 hours · 60 per week"],["plus","Plus","Kestrel Plus and Kestrel Plus Work · 30 requests per 5 hours · 150 per week"],["team","Team","Kestrel Plus and Kestrel Plus Work · 45 requests per 5 hours · 300 per week"]]){
+  for(const [tier,name,desc] of [["free","Free","Kestrel · 10 requests a day · 60 per week"],["plus","Plus","Kestrel Plus and Kestrel Plus Work · 40 requests a day · 150 per week"],["team","Team","Kestrel Plus and Kestrel Plus Work · 100 requests a day · 300 per week"]]){
    const card=el("article",undefined,"workspace-plugin"+(p.tier===tier?" current":""));card.append(el("h3",name),el("p",desc));
    if(p.tier===tier)card.append(el("strong","Current plan"));else if(tier!=="free")card.append(button(p.requested===tier?"Cancel request":"Request "+name,()=>draw(p.requested===tier?null:tier).catch(e=>message.textContent=e.message)));
    else card.append(el("small","Contact support to change an active plan."));tiers.append(card)

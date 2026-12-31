@@ -120,6 +120,7 @@ async function hub(){
  if(key==="credits"){
   const me=await request("/api/me");if(!me.user){card("Sign in to see credits","Credits are request allowances for your account.","Sign in","/login");return}
   const p=await request("/api/plan");
+  if(p.admin){card("Admin","No request limits on this account.","Manage plan","/developers/plans");return}
   for(const [label,max,used,end] of [["5 hours",p.short,p.shortUsed,p.shortEnd],["Today",p.day,p.used,(Math.floor(Date.now()/86400000)+1)*86400],["This week",p.weekly,p.weekUsed,p.weekEnd]]){
    const c=card(label,Math.max(0,max-used)+" of "+max+" requests left"),meter=element("progress");meter.max=max;meter.value=Math.max(0,max-used);c.append(meter,element("p",end?"Resets "+new Date(end*1000).toLocaleString():"Starts on first use"))
   }

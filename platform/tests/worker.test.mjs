@@ -327,6 +327,7 @@ test("website requests get the design brief and more room",async()=>{
  }finally{delete env.AI}
 });
 test("spoken lines are made once; replies are spoken for signed-in users within a daily cap",async()=>{
+ db.exec("DELETE FROM admins");// the owner has no daily cap
  let calls=0;env.AI={run:async(model,input)=>{calls++;assert.equal(model,"@cf/deepgram/aura-2-en");assert.equal(input.speaker,"thalia");return new Response("ID3fake")}};
  try{
   for(let i=0;i<2;i++){const r=await request("/voice/welcome/0");assert.equal(r.status,200);assert.equal(r.headers.get("content-type"),"audio/mpeg");assert.equal(await r.text(),"ID3fake")}
@@ -652,4 +653,27 @@ test("with the allowance spent, a full backup model is skipped, hearing still wo
  assert.match(events.find(e=>e.error).error,/pictures are used up/);
  const heard=await worker.fetch(new Request("https://q.example/api/transcribe?lang=en",{method:"POST",headers:{"content-type":"audio/webm",origin:"https://q.example",cookie},body:new Uint8Array(2000)}),env);
  assert.equal((await heard.json()).text,"heard you");
+});
+
+test("the owner makes admins, who have no limits, and can close Veyra to everyone else",async t=>{
+ db.exec("DELETE FROM quotas;DELETE FROM admins;DELETE FROM roles;DELETE FROM site");
+ const link="e".repeat(64),digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(link))),x=>x.toString(16).padStart(2,"0")).join("");
+ const boss=(await signup("Boss")).headers.get("set-cookie").split(";")[0],helper=(await signup("Helper")).headers.get("set-cookie").split(";")[0],visitor=(await signup("Visitor")).headers.get("set-cookie").split(";")[0];
+ const idOf=async c=>(await(await request("/api/me","GET",undefined,c)).json()).user.id;
+ db.prepare("INSERT INTO admins VALUES(?,?)").run(await idOf(boss),digest);
+ env.AI={run:async()=>({response:"ok"})};t.after(()=>{delete env.AI;db.exec("DELETE FROM site;DELETE FROM roles;DELETE FROM admins")});
+ const dash=(cookie,data)=>worker.fetch(new Request("https://q.example/api/admin",{method:"POST",headers:{cookie,"x-veyra-link":link,origin:"https://q.example","content-type":"application/json"},body:JSON.stringify(data)}),env);
+ const helperId=await idOf(helper);
+ assert.equal((await dash(helper,{user_id:helperId,admin:true})).status,404);assert.equal((await dash(visitor,{closed:true})).status,404);
+ assert.equal((await dash(boss,{user_id:helperId,admin:true})).status,200);
+ const ask=c=>request("/api/playground","POST",{model:"veyra-kestrel",messages:[{role:"user",content:"Make a 3D model of a cat"}]},c);
+ for(let i=0;i<14;i++)assert.equal((await ask(helper)).status,200);
+ assert.equal((await(await request("/api/plan","GET",undefined,helper)).json()).admin,true);
+ assert.equal((await(await dash(boss,{closed:true})).json()).closed,true);
+ assert.equal((await ask(visitor)).status,503);assert.equal((await ask(helper)).status,200);assert.equal((await ask(boss)).status,200);
+ for(const path of ["/","/chat","/developers"])assert.equal((await request(path,"GET",undefined,visitor)).status,503);
+ assert.equal((await request("/chat","GET",undefined,helper)).status,200);
+ for(const path of ["/login","/api/me","/admin/"+link])assert.equal((await request(path,"GET",undefined,visitor)).status,path==="/admin/"+link?200:200);
+ assert.equal((await dash(boss,{closed:false})).status,200);assert.equal((await ask(visitor)).status,200);
+ assert.equal((await dash(boss,{user_id:helperId,admin:false})).status,200);assert.notEqual((await(await request("/api/plan","GET",undefined,helper)).json()).admin,true);
 });

@@ -71,7 +71,27 @@ async function apiUser(req,env){
 }
 // Per person: [a minute, a day, five hours, a week]. The daily number keeps one visitor from using up the shared free allowance.
 const tiers={free:[8,10,10,60],plus:[16,40,30,150],team:[24,100,45,300]};
+// Admins are the owner and whoever the owner gives the role on the dashboard. Veyra's own limits don't apply to them.
+const isAdmin=async(env,uid)=>Boolean(await first(env,"SELECT 1 AS ok FROM roles WHERE user_id=? AND role='admin' UNION SELECT 1 FROM admins WHERE user_id=?",uid,uid));
+// A counted limit that admins skip.
+const quota=async(env,uid,subject,period,max)=>await isAdmin(env,uid)||limit(env,subject,period,max);
+// The owner can close Veyra to everyone but admins.
+const isClosed=async env=>(await first(env,"SELECT value FROM site WHERE key='closed'"))?.value==="1";
+const CLOSED_PAGE='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Veyra is closed for now</title><link rel="stylesheet" href="/app.css"></head><body><main class="app-signin"><h1>Veyra is closed for now</h1><p>Please come back later. Your chats are safe.</p><p><a href="/auth/github?next=/chat">Admin sign-in with GitHub</a></p><p><a href="/login">Admin sign-in with email</a></p></main></body></html>';
+// Sign-in, the dashboard and public files stay reachable while closed, so an admin can always get back in.
+const OPEN_API=["/api/me","/api/status","/api/capabilities","/api/health","/api/admin","/api/logout","/api/password","/api/password/setup","/api/app/session"];
+async function shut(req,env,p){
+ if(p.startsWith("/auth/")||p==="/verify-email"||OPEN_API.includes(p))return null;
+ const api=p.startsWith("/api/")||p.startsWith("/v1/");
+ const page=["/","/chat","/register","/plugins","/skills","/projects","/plans","/home","/tools","/models","/docs","/status","/credits","/app/signin"].includes(p)||p.startsWith("/developers");
+ if(!api&&!page)return null;
+ if(!await isClosed(env))return null;
+ const user=p.startsWith("/v1/")?await apiUser(req,env):await session(req,env);
+ if(user&&await isAdmin(env,user.id))return null;
+ return api?err("Veyra is closed for now.",503):new Response(CLOSED_PAGE,{status:503,headers:{...C,"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
+}
 async function plan(env,uid){
+ if(await isAdmin(env,uid))return {tier:"team",admin:true,minute:1e9,day:1e9,short:1e9,weekly:1e9,requested:null};
  const row=await first(env,"SELECT plan,requested FROM subscriptions WHERE user_id=?",uid);
  const tier=row?.plan||"free";
  const [minute,day,short,weekly]=tiers[tier];
@@ -92,19 +112,23 @@ async function admin(req,env,user){
  const link=await adminLink(env,req.headers.get("x-veyra-link"));
  if(link?.user_id!==user.id)return err("Not found",404);
  if(req.method==="POST"){
-  const {user_id,plan:tier,decline}=await body(req);
-  if(typeof user_id!=="string"||!await first(env,"SELECT id FROM users WHERE id=?",user_id))return err("Account not found",404);
-  if(decline===true)await run(env,"UPDATE subscriptions SET requested=NULL,updated=? WHERE user_id=?",now(),user_id);
+  const {user_id,plan:tier,decline,admin:make,closed}=await body(req);
+  if(typeof closed==="boolean")await run(env,"INSERT OR REPLACE INTO site VALUES('closed',?)",closed?"1":"0");
+  else if(typeof user_id!=="string"||!await first(env,"SELECT id FROM users WHERE id=?",user_id))return err("Account not found",404);
+  else if(typeof make==="boolean")await (make?run(env,"INSERT OR REPLACE INTO roles VALUES(?,'admin',?)",user_id,now()):run(env,"DELETE FROM roles WHERE user_id=?",user_id));
+  else if(decline===true)await run(env,"UPDATE subscriptions SET requested=NULL,updated=? WHERE user_id=?",now(),user_id);
   else if(typeof tier==="string"&&Object.hasOwn(tiers,tier))await run(env,"INSERT INTO subscriptions(user_id,plan,requested,updated) VALUES(?,?,NULL,?) ON CONFLICT(user_id) DO UPDATE SET plan=excluded.plan,requested=NULL,updated=excluded.updated",user_id,tier,now());
   else return err("Unknown plan");
  }
- return json({accounts:await all(env,`SELECT u.id,u.name,u.github_login AS login,u.created,e.email,coalesce(s.plan,'free') AS plan,s.requested,s.updated,
- (SELECT coalesce(sum(requests),0) FROM usage WHERE user_id=u.id) AS requests
+ return json({closed:await isClosed(env),accounts:await all(env,`SELECT u.id,u.name,u.github_login AS login,u.created,e.email,coalesce(s.plan,'free') AS plan,s.requested,s.updated,
+ (SELECT coalesce(sum(requests),0) FROM usage WHERE user_id=u.id) AS requests,
+ EXISTS(SELECT 1 FROM roles WHERE user_id=u.id) AS admin,EXISTS(SELECT 1 FROM admins WHERE user_id=u.id) AS owner
  FROM users u LEFT JOIN subscriptions s ON s.user_id=u.id LEFT JOIN email_credentials e ON e.user_id=u.id
  ORDER BY s.requested IS NULL,CASE WHEN s.requested IS NULL THEN -u.created ELSE s.updated END LIMIT 1000`)});
 }
 async function throttle(env,uid){
  const limits=await plan(env,uid),t=now();
+ if(limits.admin)return true;
  if(!await limit(env,uid,60,limits.minute))return false;
  const r=await first(env,`INSERT INTO budgets VALUES(?,?,1,?,1)
  ON CONFLICT(user_id) DO UPDATE SET
@@ -212,15 +236,15 @@ const MODELS_PER_DAY={free:2,plus:5,team:15};
 // Validates and charges the quota. Every delivery path must pass through here.
 async function admit(env,uid,data){
   const bad=validateCompletion(data,env);if(bad)return {response:err(bad,bad.includes("not connected")?503:400)};
-  const {tier}=await plan(env,uid);
+  const {tier,admin}=await plan(env,uid);
   if(!onPlan(MODELS.find(x=>x.id===data.model),tier))return {response:err(shortName(data.model)+" is part of the Plus and Team plans. Request access on the Plans page.",403)};
   const viaOrigin=isUncensored(data.model)||originReady(env);
   if(!viaOrigin&&data.messages.reduce((n,m)=>n+m.content.length,0)>contextLimit(env,data.model))return {response:err("Start a new conversation or shorten the prompt")};
   if(!await throttle(env,uid))return {response:err("Request limit reached",429)};
   // 3D uses the costliest model, so each plan has its own daily number.
   const models=MODELS_PER_DAY[tier]??MODELS_PER_DAY.free;
-  if(!viaOrigin&&wantsModel(data)&&!await limit(env,"model:"+uid,86400,models))return {response:err("Your plan makes "+models+" 3D models a day. Try again tomorrow or ask for a bigger plan on the Plans page.",429)};
-  if(!viaOrigin&&!await limit(env,"cloud-budget",86400,200))return {response:err("Shared preview quota reached for today",429)};
+  if(!admin&&!viaOrigin&&wantsModel(data)&&!await limit(env,"model:"+uid,86400,models))return {response:err("Your plan makes "+models+" 3D models a day. Try again tomorrow or ask for a bigger plan on the Plans page.",429)};
+  if(!admin&&!viaOrigin&&!await limit(env,"cloud-budget",86400,200))return {response:err("Shared preview quota reached for today",429)};
   return {viaOrigin};
 }
 // Qwen3 reasons at length by default and sends no answer text meanwhile, so it reasons only in Thinking mode.
@@ -802,7 +826,7 @@ async function speech(req,env,uid){
  if(!say||say.length>320||/[\u0600-\u06ff]/.test(say))return err("Send up to 320 characters of English text");
  const day="speech"+Math.floor(now()/86400);
  const add=(who,max)=>first(env,"INSERT INTO quotas SELECT ?,?,? WHERE ?<=? ON CONFLICT(user_id,bucket) DO UPDATE SET count=count+excluded.count WHERE count+excluded.count<=? RETURNING count",who,day,say.length,say.length,max,max);
- if(!await add(uid,SPEECH_USER)||!await add("speech-all",SPEECH_DAY))return err("Today's voice allowance is used up",429);
+ if(!await isAdmin(env,uid)&&(!await add(uid,SPEECH_USER)||!await add("speech-all",SPEECH_DAY)))return err("Today's voice allowance is used up",429);
  try{return mp3(await speak(env,say),"no-store")}catch{return err("Voice unavailable",503)}
 }
 // Speech to text for browsers without their own, or whose own fails.
@@ -811,7 +835,7 @@ async function transcribe(req,env,uid,url){
  const bytes=new Uint8Array(await req.arrayBuffer());
  if(bytes.length<1000||bytes.length>2000000)return err("Send up to 2 MB of audio");
  if(!env.AI)return err("Voice unavailable",503);
- if(!await limit(env,"hear:"+uid,86400,120)||!await limit(env,"hear-all",86400,500))return err("Today's voice allowance is used up",429);
+ if(!await quota(env,uid,"hear:"+uid,86400,120)||!await quota(env,uid,"hear-all",86400,500))return err("Today's voice allowance is used up",429);
  let binary="";for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
  const language=url.searchParams.get("lang");
  try{
@@ -874,7 +898,7 @@ const PAINTER="You write prompts for an image generator. Read the conversation a
 async function imageChat(env,uid,data,save,chatId){
   const gate=await admit(env,uid,data);if(gate.response)return gate.response;
   if(!env.AI)return err("Images are unavailable",503);
-  if(!await limit(env,"image:"+uid,86400,10)||!await limit(env,"image-all",86400,40))return err("Today's image allowance is used up",429);
+  if(!await quota(env,uid,"image:"+uid,86400,10)||!await quota(env,uid,"image-all",86400,40))return err("Today's image allowance is used up",429);
   const {readable,writable}=new TransformStream(),writer=writable.getWriter();
   const send=async value=>{try{await writer.write(enc.encode("data: "+JSON.stringify(value)+"\n\n"))}catch{}};
   return {stream:readable,run:async()=>{
@@ -940,6 +964,7 @@ async function preview(req,url){
 }
 async function handler(req,env,ctx){
   const url=new URL(req.url),p=url.pathname,m=req.method;
+  const closed=env.DB&&await shut(req,env,p);if(closed)return closed;
   if(m==="GET"&&["/auth/google","/auth/google/callback"].includes(p))return google(req,env,url);
   if(m==="GET"&&["/auth/email","/verify-email"].includes(p))return verifyEmail(req,env,url);
   if(m==="GET"&&(p==="/auth/github"||p==="/auth/callback"))return oauth(req,env,url);
@@ -973,11 +998,11 @@ async function handler(req,env,ctx){
     if(p==="/api/speech"&&m==="POST")return speech(req,env,user.id);
     if(p==="/api/transcribe"&&m==="POST")return transcribe(req,env,user.id,url);
     if(p==="/api/plugins/mcp"&&m==="POST"){
-      if(!await limit(env,"mcp:"+user.id,60,8))return err("Please wait a minute",429);
+      if(!await quota(env,user.id,"mcp:"+user.id,60,8))return err("Please wait a minute",429);
       return mcpRequest(env,await body(req));
     }
     if(p==="/api/lookup"&&m==="POST"){
-      if(!await limit(env,"tools:"+user.id,60,20))return err("Please wait a minute",429);
+      if(!await quota(env,user.id,"tools:"+user.id,60,20))return err("Please wait a minute",429);
       return lookup(req,env);
     }
     if(["/api/plugins/github","/api/plugins/gmail"].includes(p))return plugin(req,env,user.id,p.split("/").pop());
@@ -991,7 +1016,7 @@ async function handler(req,env,ctx){
      const day=Math.floor(now()/86400);
      const used=await first(env,"SELECT count FROM quotas WHERE user_id=? AND bucket=?",user.id,"d"+day);
      const shared=await first(env,"SELECT count FROM quotas WHERE user_id=? AND bucket=?","cloud-budget","w86400-"+day);
-     return json({...await plan(env,user.id),...await usageWindows(env,user.id),used:used?.count||0,remaining:originReady(env)?null:Math.max(0,200-(shared?.count||0))});
+     return json({...await plan(env,user.id),...await usageWindows(env,user.id),used:used?.count||0,remaining:originReady(env)||await isAdmin(env,user.id)?null:Math.max(0,200-(shared?.count||0))});
     }
     if(p==="/api/playground"&&m==="POST"){
       const data=await body(req);
@@ -1008,7 +1033,7 @@ async function handler(req,env,ctx){
       const chat=await first(env,"SELECT * FROM chats WHERE id=? AND user_id=?",branch[1],user.id);if(!chat)return err("Chat not found",404);
       const {count}=await body(req);
       if(!Number.isInteger(count)||count<1||count>200)return err("Choose a message to start from");
-      if(!await limit(env,"thread:"+user.id,86400,30))return err("Thread limit reached for today",429);
+      if(!await quota(env,user.id,"thread:"+user.id,86400,30))return err("Thread limit reached for today",429);
       const rows=await all(env,"SELECT role,content FROM messages WHERE chat_id=? ORDER BY id LIMIT ?",chat.id,count),id=crypto.randomUUID();
       const project=(await first(env,"SELECT project_id FROM chat_meta WHERE chat_id=?",chat.id))?.project_id;
       await env.DB.batch([query(env,"INSERT INTO chats VALUES(?,?,?,?,?)",id,user.id,("↳ "+chat.title.replace(/^↳ /,"")).slice(0,52),chat.model,now()),
@@ -1040,7 +1065,7 @@ async function handler(req,env,ctx){
       const lastReply=old.findLast(x=>x.role==="assistant")?.content||"";
       let web=null,question=data.message;
       if(data.search===true){
-        if(!await limit(env,"search:"+user.id,60,6)||!await limit(env,"search-day:"+user.id,86400,40))return err("Search limit reached. Turn Search off or try later.",429);
+        if(!await quota(env,user.id,"search:"+user.id,60,6)||!await quota(env,user.id,"search-day:"+user.id,86400,40))return err("Search limit reached. Turn Search off or try later.",429);
         // Only the typed text is sent to the search service, never attachments or added skills.
         const typed=typeof data.query==="string"&&data.query.trim()?data.query:data.message;
         web=await webSearch(env,typed.trim().slice(0,400));question+=searchNote(web);
@@ -1067,7 +1092,7 @@ async function handler(req,env,ctx){
       const picked=lastReply.includes(ASKED)&&data.message.match(/^\s*(human|ai|انسان|إنسان|بشري|ذكاء)/i);
       const wants=data.stream===true&&!web&&!picked&&wantsImage(data.message,data.model,lastReply);
       if(wants&&data.model==="nova-loom"&&(IMAGE.test(data.message)||PICTURE.test(data.message))){
-        if(!await limit(env,"ask:"+user.id,60,20))return err("Request limit reached",429);
+        if(!await quota(env,user.id,"ask:"+user.id,60,20))return err("Request limit reached",429);
         const question=(/[\u0600-\u06ff]/.test(data.message)?"الصورة دي تبقى **Human** (كأنها صورة حقيقية أو مرسومة بإيد) ولا **AI** (فن رقمي)؟":"Should this picture look **Human** (like a real photo or hand-made) or **AI** (digital art)?")+"\n\n"+ASKED;
         const events=[{chat_id:id},{delta:question},{done:true,chat_id:await save(question),finish_reason:"stop"}];
         return new Response(events.map(e=>"data: "+JSON.stringify(e)+"\n\n").join(""),{headers:{...C,"content-type":"text/event-stream; charset=utf-8","cache-control":"no-store"}});
