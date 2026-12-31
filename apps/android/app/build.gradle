@@ -1,0 +1,44 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.qevora.veyra'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.qevora.veyra'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+    }
+    // The opening animation is shared with the desktop app.
+    sourceSets.main.assets.srcDirs += '../../shared'
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    // The release key stays out of the repository. Every update must use the same key.
+    def store = System.getenv('VEYRA_KEYSTORE')
+    if (store) signingConfigs {
+        release {
+            storeFile file(store)
+            storePassword System.getenv('VEYRA_KEYSTORE_PASSWORD')
+            keyAlias 'veyra'
+            keyPassword System.getenv('VEYRA_KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (store) signingConfig signingConfigs.release
+        }
+    }
+    lint { warningsAsErrors false; abortOnError true }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.14.0'
+    testImplementation 'junit:junit:4.13.2'
+}

@@ -1,0 +1,71 @@
+"""Installs the app on a running emulator, opens it and checks it. Needs adb on the path."""
+import os, re, subprocess, sys, time
+OUT, APP = "smoke", "com.qevora.veyra"
+os.makedirs(OUT, exist_ok=True)
+failed = []
+
+def adb(*a, raw=False, check=False):
+    r = subprocess.run(["adb", *a], capture_output=True, timeout=120)
+    if check and r.returncode: sys.exit(r.stderr.decode() or r.stdout.decode())
+    return r.stdout if raw else r.stdout.decode(errors="replace")
+
+def shot(name): open(f"{OUT}/{name}.png", "wb").write(adb("exec-out", "screencap", "-p", raw=True))
+
+def screen():
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+    return adb("shell", "cat", "/sdcard/ui.xml")
+
+def find(words, xml):
+    for node in re.findall(r"<node [^>]*>", xml):
+        text = " ".join(re.findall(r'(?:text|content-desc)="([^"]*)"', node))
+        if re.search(words, text, re.I):
+            b = list(map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups()))
+            if b[2] > b[0] and b[3] > b[1]: return (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+
+def wait(words, seconds=40):
+    end = time.time() + seconds
+    while time.time() < end:
+        at = find(words, screen())
+        if at: return at
+        time.sleep(1)
+
+def step(name, ok):
+    print(("PASS " if ok else "FAIL ") + name, flush=True)
+    if not ok: failed.append(name)
+    return ok
+
+def front(): return adb("shell", "dumpsys activity activities | grep -E 'ResumedActivity'")
+
+adb("install", "-r", "app/build/outputs/apk/debug/app-debug.apk", check=True)
+adb("logcat", "-c")
+print(adb("shell", "dumpsys webviewupdate | grep -i 'current webview'").strip())
+film = subprocess.Popen(["adb", "shell", "screenrecord", "--time-limit", "15", "/sdcard/opening.mp4"])
+time.sleep(1)
+adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity", check=True)
+film.wait(); adb("pull", "/sdcard/opening.mp4", f"{OUT}/opening.mp4")
+step("the opening finishes and the live chat shows", bool(wait("Meet Veyra|Ask Veyra", 60)))
+shot("chat")
+
+if step("Sign in button is there", bool(at := wait("^Sign in$", 10))):
+    adb("shell", "input", "tap", *map(str, at)); time.sleep(3); shot("signin")
+    if step("Continue with Google is there", bool(at := wait("Continue with Google", 15))):
+        adb("shell", "input", "tap", *map(str, at)); time.sleep(8); shot("browser")
+        step("Google sign-in leaves for the browser", APP not in front())
+        # A made-up code must come back to the app, reach the server and be refused there.
+        adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "veyra://signin?code=not-a-real-code-000")
+        step("the return link opens the app and a wrong code is refused", bool(wait("Sign-in did not finish", 25)))
+        step("the app is in front again", APP in front()); shot("return")
+
+adb("shell", "am", "force-stop", APP)
+adb("shell", "svc", "wifi", "disable"); adb("shell", "svc", "data", "disable"); time.sleep(3)
+adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
+offline = wait("Try again", 40); shot("offline")
+step("with no internet it says so and offers Try again", bool(offline))
+adb("shell", "svc", "wifi", "enable"); adb("shell", "svc", "data", "enable"); time.sleep(12)
+if offline:
+    adb("shell", "input", "tap", *map(str, offline))
+    step("Try again recovers", bool(wait("Meet Veyra|Ask Veyra", 40))); shot("recovered")
+
+log = adb("logcat", "-d"); open(f"{OUT}/log.txt", "w").write(log)
+step("no crash", not re.search(rf"FATAL EXCEPTION[\s\S]{{0,300}}{APP}", log))
+sys.exit(1 if failed else 0)
