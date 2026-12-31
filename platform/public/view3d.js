@@ -1,5 +1,5 @@
 // A small WebGL viewer for the coloured models Veyra writes as a list of shapes, with a .glb export.
-const SHAPES=["box","sphere","cylinder","cone","torus","pyramid"];
+const SHAPES=["box","sphere","cylinder","cone","torus","pyramid","roof"];
 const num=(v,d,max=100)=>Number.isFinite(+v)?Math.max(-max,Math.min(max,+v)):d;
 const triple=(v,d)=>Array.isArray(v)?[0,1,2].map(i=>num(v[i],d)):[d,d,d];
 function part(p){
@@ -25,6 +25,9 @@ function mesh(shape){
  if(shape==="box"){
   const v=(x,y,z)=>[x/2,y/2,z/2];
   for(const f of [[[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]],[[1,-1,-1],[-1,-1,-1],[-1,1,-1],[1,1,-1]],[[1,-1,1],[1,-1,-1],[1,1,-1],[1,1,1]],[[-1,-1,-1],[-1,-1,1],[-1,1,1],[-1,1,-1]],[[-1,1,1],[1,1,1],[1,1,-1],[-1,1,-1]],[[-1,-1,-1],[1,-1,-1],[1,-1,1],[-1,-1,1]]])quad(...f.map(c=>v(...c)));
+ }else if(shape==="roof"){
+  const a=[-.5,-.5,.5],b=[.5,-.5,.5],c=[.5,.5,0],d=[-.5,.5,0],e=[-.5,-.5,-.5],f=[.5,-.5,-.5];
+  quad(a,b,c,d);quad(f,e,d,c);quad(e,f,b,a);tri(a,d,e);tri(b,f,c);
  }else if(shape==="sphere"){
   const n=28,m=18,at=(i,j)=>{const a=j/m*Math.PI-Math.PI/2,r=Math.cos(a)/2;return ring(r,Math.sin(a)/2,i,n)};
   for(let j=0;j<m;j++)for(let i=0;i<n;i++){const q=[at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1)];quad(...q,...q.map(norm))}

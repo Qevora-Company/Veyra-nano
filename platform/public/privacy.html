@@ -9,8 +9,8 @@
 <li><b>In your browser:</b> a sign-in cookie that lasts up to seven days, and settings such as the theme. There are no advertising or tracking cookies.</li></ul>
 <h2>Who processes it</h2><ul>
 <li>Cloudflare hosts Veyra and its database, verifies email sign-in, and runs the AI models. Your messages and attached text are sent to the model to write the reply.</li>
-<li>When Cloudflare's free daily AI allowance is used up and a backup is set up, your message and recent chat text are sent to Groq (groq.com) to write the reply.</li>
-<li>Pictures you ask for are drawn by a model on Cloudflare and saved with the chat; deleting the chat deletes them.</li>
+<li>When Cloudflare's free daily AI allowance is used up and a backup is set up, your message and recent chat text are sent to Groq (groq.com) to write the reply, and a voice recording that needs turning into text is sent there too.</li>
+<li>Pictures you ask for are drawn by a model on Cloudflare and saved with the chat; deleting the chat deletes them. When the free daily allowance is used up, the picture's description is sent to Pollinations (pollinations.ai) to draw it instead.</li>
 <li>Voice chat uses your browser's speech service. Where that is missing or fails, the recording is turned into text by a model on Cloudflare and is not stored.</li>
 <li>Icons of searched sites are fetched by Veyra's server from Google's icon service, which receives only the site's name.</li>
 <li>If you turn on Search, the text you typed is sent to Tavily (tavily.com), a web search service, or to Wikipedia when that is unavailable, to find pages.</li>

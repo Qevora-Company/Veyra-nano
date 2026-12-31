@@ -158,7 +158,7 @@ const wantsModel=data=>{
   return !wantsSite(data)&&(MODEL.test(last)||/"shape"/.test(before)&&last.length<300&&CHANGE.test(last));
 };
 // Workers AI refuses everything once the free daily allowance is spent; say so instead of asking people to retry.
-const aiDown=e=>/daily free allocation|4006/.test(String(e?.message))?err("Veyra has used today’s free AI allowance. It resets at 00:00 UTC.",429):err("Cloud inference unavailable. Please retry shortly.",502);
+const aiDown=e=>/backup busy/.test(String(e?.message))?err("Veyra is very busy right now. Try again in a minute.",429):/daily free allocation|4006/.test(String(e?.message))?err("Veyra has used today’s free AI allowance. It resets at 00:00 UTC.",429):err("Cloud inference unavailable. Please retry shortly.",502);
 // When the free Workers AI allowance is spent, text is answered by Groq's free tier if GROQ_API_KEY is set.
 const SPENT=/daily free allocation|\b4006\b/;
 async function runText(env,model,input){
@@ -169,17 +169,41 @@ async function backup(env,model,input){
   // Groq's free tier takes about 8,000 tokens a minute, so the oldest turns are dropped to fit.
   const [system,...turns]=input.messages,kept=[];let room=12000;
   for(const m of turns.reverse()){if(room<=0)break;const content=m.content.slice(-room);kept.unshift({role:m.role,content});room-=content.length}
-  const id=/qwen/.test(model)?"qwen/qwen3.8-27b":"openai/gpt-oss-120b";
-  const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+env.GROQ_API_KEY},body:JSON.stringify({model:id,messages:[system,...kept],max_completion_tokens:Math.min(input.max_tokens||3500,3500),stream:Boolean(input.stream),...(id.startsWith("openai/")?{reasoning_effort:"low"}:{reasoning_effort:"none"})}),signal:AbortSignal.timeout(90000)});
-  if(!r.ok)throw Error("daily free allocation spent and the backup answered "+r.status);
-  return input.stream?r.body:r.json();
+  // Each model has its own free limit, so when one is full the next one answers.
+  const wanted=/qwen/.test(model)?"qwen/qwen3.8-27b":"openai/gpt-oss-120b";
+  let status=0;
+  for(const id of new Set([wanted,"openai/gpt-oss-120b","qwen/qwen3.8-27b","openai/gpt-oss-20b"])){
+    try{
+      const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+env.GROQ_API_KEY},body:JSON.stringify({model:id,messages:[system,...kept],max_completion_tokens:Math.min(input.max_tokens||3500,3500),stream:Boolean(input.stream),reasoning_effort:id.startsWith("openai/")?"low":"none"}),signal:AbortSignal.timeout(90000)});
+      if(r.ok)return input.stream?r.body:await r.json();
+      status=r.status;
+    }catch{status=0}
+    console.error("Qevora backup refused",id,status);
+  }
+  throw Error("backup busy "+status);
+}
+// Pictures when the allowance is spent: Pollinations draws them free and without a key. It receives only the picture's description.
+async function spareImage(prompt){
+  const r=await fetch("https://image.pollinations.ai/prompt/"+encodeURIComponent(prompt.slice(0,600))+"?width=768&height=768&safe=true&nologo=true&private=true&seed="+Math.floor(Math.random()*1e9),{signal:AbortSignal.timeout(60000)});
+  if(!r.ok||!/^image\/(jpeg|png)/.test(r.headers.get("content-type")||""))throw Error("no spare image "+r.status);
+  const bytes=new Uint8Array(await r.arrayBuffer());
+  let binary="";for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
+  return {image:btoa(binary)};
+}
+async function spareHearing(env,bytes,type,language){
+  const form=new FormData();
+  form.append("file",new Blob([bytes],{type}),"speech."+(/mp4|m4a/.test(type)?"mp4":/ogg/.test(type)?"ogg":/wav/.test(type)?"wav":"webm"));
+  form.append("model","whisper-large-v3-turbo");if(language)form.append("language",language);
+  const r=await fetch("https://api.groq.com/openai/v1/audio/transcriptions",{method:"POST",headers:{authorization:"Bearer "+env.GROQ_API_KEY},body:form,signal:AbortSignal.timeout(60000)});
+  if(!r.ok)throw Error("spare hearing "+r.status);
+  return r.json();
 }
 // Nova Loom writes code with a stronger coding model than the quick chat one.
 const CODE=/```|\b(code|coding|program|function|script|bug|debug|error|compile|python|javascript|typescript|java|c\+\+|c#|rust|golang|sql|api|regex|algorithm|class)\b|كود|برمج|برنامج/i;
 const wantsCode=data=>data.model==="nova-loom"&&!wantsSite(data)&&!wantsPlugin(data)&&CODE.test(data.messages.findLast(m=>m.role==="user")?.content||"");
 const builds=data=>wantsSite(data)||wantsModel(data)||wantsPlugin(data);
-const MODEL_PROMPT=` When asked to make or change a 3D model, build it yourself as one fenced block tagged 3d holding only JSON: {"name":"short name","parts":[{"shape":"box","size":[1,1,1],"position":[0,0.5,0],"rotation":[0,0,0],"color":"#e4182b"}]}. Shapes: box, sphere, cylinder, cone, torus, pyramid. size is width (x), height (y), depth (z) before rotation; position is the CENTRE; rotation is degrees. Y is up, the ground is y=0 and the front faces +z. A cylinder stands along y and a torus lies flat, so rotate a wheel [0,0,90] with size [diameter,thickness,diameter].
-Method: build the large main body first, then add smaller parts that touch or overlap it, computing every position from the body's edges so nothing floats. Use 20 to 45 parts, never more than 60, mirrored left and right where the object is, with fitting colours including darker details. One part per distinct feature: never stack copies of the same slab to make one surface. A pitched roof over walls of width W, depth D and top y=T is ONE pyramid of size [W+0.4,1.8,D+0.4] at [0,T+0.9,0].
+const MODEL_PROMPT=` When asked to make or change a 3D model, build it yourself as one fenced block tagged 3d holding only JSON: {"name":"short name","parts":[{"shape":"box","size":[1,1,1],"position":[0,0.5,0],"rotation":[0,0,0],"color":"#e4182b"}]}. Shapes: box, sphere, cylinder, cone, torus, pyramid, roof. A roof is a pointed (gable) roof: a triangular prism whose ridge runs along x, so size is its length, rise and span. size is width (x), height (y), depth (z) before rotation; position is the CENTRE; rotation is degrees. Y is up, the ground is y=0 and the front faces +z. A cylinder stands along y and a torus lies flat, so rotate a wheel [0,0,90] with size [diameter,thickness,diameter].
+Method: build the large main body first, then add smaller parts that touch or overlap it, computing every position from the body's edges so nothing floats. Use 20 to 45 parts, never more than 60, mirrored left and right where the object is, with fitting colours including darker details. One part per distinct feature: never stack copies of the same slab to make one surface. A pitched roof over walls of width W, depth D and top y=T is ONE roof of size [W+0.5,D*0.4,D+0.6] at [0,T+D*0.2,0]; never a box. A house also has a door with a frame, knob and step, windows with glass, frames and sills on at least two sides, and a chimney that rises out of one roof slope.
 Example, a small truck: body size [2,0.5,4] position [0,0.65,0]; its top is y=0.9, so the cab is size [1.8,0.9,1.4] position [0,1.35,0.9]; wheels are cylinders size [0.8,0.35,0.8] at [1.05,0.4,1.3] rotation [0,0,90] and the same at x=-1.05 and z=-1.3; headlights sit on the front face z=2: size [0.35,0.2,0.08] position [0.6,0.7,2.02].
 Write one part per line. After the block add one short sentence. Do not mention other 3D software unless asked, and when asked to change the model return the whole updated block.`;
 const systemPrompt=data=>{
@@ -799,7 +823,10 @@ async function transcribe(req,env,uid,url){
  let binary="";for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
  const language=url.searchParams.get("lang");
  try{
-  const heard=await env.AI.run("@cf/openai/whisper-large-v3-turbo",{audio:btoa(binary),vad_filter:true,...(["ar","en"].includes(language)?{language}:{})});
+  const known=["ar","en"].includes(language)?language:"";
+  let heard;
+  try{heard=await env.AI.run("@cf/openai/whisper-large-v3-turbo",{audio:btoa(binary),vad_filter:true,...(known?{language:known}:{})})}
+  catch(e){if(!env.GROQ_API_KEY||!SPENT.test(String(e?.message)))throw e;heard=await spareHearing(env,bytes,req.headers.get("content-type"),known)}
   return json({text:String(heard.text||"").trim().slice(0,4000)});
  }catch{return err("Voice unavailable",503)}
 }
@@ -868,7 +895,9 @@ async function imageChat(env,uid,data,save,chatId){
       let answer="I can’t make that picture. Try describing something else.";
       if(!/^\W*REFUSE/i.test(prompt)){
         await send({status:"Painting your image"});
-        const made=await env.AI.run("@cf/black-forest-labs/flux-1-schnell",{prompt,steps:6});
+        let made;
+        try{made=await env.AI.run("@cf/black-forest-labs/flux-1-schnell",{prompt,steps:6})}
+        catch(e){if(!SPENT.test(String(e?.message)))throw e;made=await spareImage(prompt)}
         if(typeof made?.image!=="string"||made.image.length>1800000)throw Error("no image");
         const id=crypto.randomUUID();
         await run(env,"INSERT INTO images VALUES(?,?,?,?,?)",id,uid,chatId,made.image,now());
@@ -878,7 +907,7 @@ async function imageChat(env,uid,data,save,chatId){
       await recordUsage(env,uid,data.model,tokenCount(plan.usage));
       await send({delta:answer});const saved=await save(answer);
       await send({done:true,chat_id:saved,finish_reason:"stop"});
-    }catch(e){console.error("Qevora image failed",String(e?.message).slice(0,60));await send({error:/daily free allocation|4006/.test(String(e?.message))?"Veyra has used today’s free AI allowance. It resets at 00:00 UTC.":"The picture could not be made. It may have been refused; try other words."})}
+    }catch(e){console.error("Qevora image failed",String(e?.message).slice(0,60));await send({error:/no spare image/.test(String(e?.message))?"The free picture service is busy. Try again in a minute.":/daily free allocation|4006/.test(String(e?.message))?"Veyra has used today’s free AI allowance. It resets at 00:00 UTC.":"The picture could not be made. It may have been refused; try other words."})}
     finally{await writer.close().catch(()=>{})}
   }};
 }
