@@ -639,9 +639,10 @@ test("with the allowance spent, a full backup model is skipped, hearing still wo
  db.exec("DELETE FROM quotas");
  const cookie=(await signup("Spare")).headers.get("set-cookie").split(";")[0];
  env.AI={run:async()=>{throw Error("4006: you have used up your daily free allocation")}};env.GROQ_API_KEY="k";
- const tried=[];let full=1;
+ const tried=[];let full=1,drawing='<svg viewBox="0 0 10 10" width="5"><rect width="10" height="10"/></svg>';
  t.mock.method(globalThis,"fetch",async(url,init)=>{
   if(url.endsWith("/audio/transcriptions")){assert.equal(init.body.get("model"),"whisper-large-v3-turbo");return Response.json({text:"heard you"})}
+  if(JSON.parse(init.body).messages[0].content.startsWith("You are an illustrator"))return Response.json({choices:[{message:{content:drawing}}]});
   tried.push(JSON.parse(init.body).model);
   return tried.length<=full?new Response("slow down",{status:429}):Response.json({choices:[{message:{content:"a red fox"}}]});
  });
@@ -649,8 +650,11 @@ test("with the allowance spent, a full backup model is skipped, hearing still wo
  const ask=()=>request("/api/playground","POST",{model:"veyra-kestrel",messages:[{role:"user",content:"hello"}]},cookie);
  assert.equal((await ask()).status,200);assert.deepEqual(tried,["openai/gpt-oss-120b","qwen/qwen3.8-27b"]);
  tried.length=0;full=9;const busy=await ask();assert.equal(busy.status,429);assert.match((await busy.json()).error.message,/busy/);assert.equal(tried.length,3);
- full=0;const events=sse(await(await request("/api/chat","POST",{model:"veyra-kestrel",message:"draw me a picture of a fox",stream:true},cookie)).text());
- assert.match(events.find(e=>e.error).error,/pictures are used up/);
+ full=0;const paint=async()=>sse(await(await request("/api/chat","POST",{model:"veyra-kestrel",message:"draw me a picture of a fox",stream:true},cookie)).text());
+ const src=(await paint()).find(e=>e.delta).delta.match(/\((\/media\/[a-f0-9-]+)\)/)[1];
+ const file=await request(src,"GET",undefined,cookie);assert.equal(file.headers.get("content-type"),"image/svg+xml");assert.match(file.headers.get("content-security-policy"),/sandbox/);
+ assert.match(await file.text(),/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" width="1024" height="1024" viewBox/);
+ drawing='<svg><script>alert(1)</script></svg>';assert.ok((await paint()).find(e=>e.error));
  const heard=await worker.fetch(new Request("https://q.example/api/transcribe?lang=en",{method:"POST",headers:{"content-type":"audio/webm",origin:"https://q.example",cookie},body:new Uint8Array(2000)}),env);
  assert.equal((await heard.json()).text,"heard you");
 });

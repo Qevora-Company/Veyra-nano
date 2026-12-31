@@ -920,6 +920,16 @@ const wantsImage=(text,model,last="")=>text.length<1500&&!(model==="nova-loom"&&
 const ASKED="[[choose:Human|AI]]";
 const LOOKS={human:" The picture must look human-made: a realistic photograph or a hand-made painting, natural light and texture.",ai:" The picture must look like striking AI digital art: futuristic, vivid, stylised."};
 const PAINTER="You write prompts for an image generator. Read the conversation and answer with one English prompt under 500 characters for the picture in the last message: subject, setting, style, light, colours. Put no words, titles or captions in the picture unless the user asks for them; quote any text they ask for. Answer with the prompt only. If it asks for nudity, sexual content, a sexualised or harmed child, graphic gore, or a realistic picture of a named real person, answer exactly REFUSE.";
+// Groq draws no photos, but it writes drawings as SVG, so pictures still work when the allowance is spent.
+const DRAWER="You are an illustrator. Answer with one complete SVG drawing and nothing else, under 9000 characters, viewBox=\"0 0 1024 1024\". Make it rich and polished: a full background with gradients, layered shapes and paths, soft shadows, highlights and fine detail, a clear subject in the centre. No scripts, links, images or foreignObject. No text unless asked for.";
+async function drawSvg(env,prompt){
+  const out=await runText(env,"@cf/openai/gpt-oss-120b",{messages:[{role:"system",content:DRAWER},{role:"user",content:prompt}],max_tokens:5200,long:true},true);
+  let svg=String(out.choices?.[0]?.message?.content??out.response??"").match(/<svg[\s\S]*<\/svg>/i)?.[0];
+  if(!svg||svg.length>200000||/<(script|foreignObject|image|iframe)\b|\son\w+\s*=|href\s*=\s*["'](?!#)|<!(DOCTYPE|ENTITY)/i.test(svg))throw Error("no drawing");
+  svg=svg.replace(/<svg\b([^>]*)>/i,(all,attrs)=>'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"'+attrs.replace(/\s(xmlns|width|height)\s*=\s*("[^"]*"|'[^']*')/g,"")+">");
+  const bytes=enc.encode(svg);let binary="";for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
+  return {image:btoa(binary),drawn:true};
+}
 async function imageChat(env,uid,data,save,chatId){
   const gate=await admit(env,uid,data);if(gate.response)return gate.response;
   if(!env.AI)return err("Images are unavailable",503);
@@ -936,12 +946,14 @@ async function imageChat(env,uid,data,save,chatId){
       let answer="I can’t make that picture. Try describing something else.";
       if(!/^\W*REFUSE/i.test(prompt)){
         await send({status:"Painting your image"});
-        const made=await env.AI.run("@cf/black-forest-labs/flux-1-schnell",{prompt,steps:6});
+        let made;
+        try{made=await env.AI.run("@cf/black-forest-labs/flux-1-schnell",{prompt,steps:6})}
+        catch(e){if(!env.GROQ_API_KEY||!SPENT.test(String(e?.message)))throw e;await send({status:"Painting it as an illustration"});made=await drawSvg(env,prompt)}
         if(typeof made?.image!=="string"||made.image.length>1800000)throw Error("no image");
         const id=crypto.randomUUID();
         await run(env,"INSERT INTO images VALUES(?,?,?,?,?)",id,uid,chatId,made.image,now());
         const alt=prompt.replace(/[\[\]()\n"]+/g," ").slice(0,160).trim();
-        answer="!["+alt+"](/media/"+id+")\n\nHere is your picture. Tell me what to change.";
+        answer="!["+alt+"](/media/"+id+")\n\n"+(made.drawn?"Here it is, drawn as an illustration. Photo-style pictures come back at 00:00 UTC. Tell me what to change.":"Here is your picture. Tell me what to change.");
       }
       await recordUsage(env,uid,data.model,tokenCount(plan.usage));
       await send({delta:answer});const saved=await save(answer);
@@ -1217,7 +1229,8 @@ async function handler(req,env,ctx){
   if(picture){
    const user=await session(req,env),row=user&&await first(env,"SELECT data FROM images WHERE id=? AND user_id=?",picture[1],user.id);
    if(!row)return err("Not found",404);
-   return new Response(Uint8Array.from(atob(row.data),c=>c.charCodeAt(0)),{headers:{...C,"content-type":row.data.startsWith("iVBOR")?"image/png":"image/jpeg","cache-control":"private, max-age=86400"}});
+   const drawing=row.data.startsWith("PHN2");
+   return new Response(Uint8Array.from(atob(row.data),c=>c.charCodeAt(0)),{headers:{...C,...(drawing?{"content-security-policy":"sandbox; default-src 'none'; style-src 'unsafe-inline'"}:{}),"content-type":drawing?"image/svg+xml":row.data.startsWith("iVBOR")?"image/png":"image/jpeg","cache-control":"private, max-age=86400"}});
   }
   const spoken=m==="GET"&&p.match(/^\/voice\/(welcome|ready|bye)\/(\d{1,2})$/);
   if(spoken)return voiceLine(env,spoken[1],Number(spoken[2]));

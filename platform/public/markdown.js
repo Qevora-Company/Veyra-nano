@@ -72,7 +72,7 @@ function videoCard(text,done){
 function picture(alt,src){
  const figure=el("figure",undefined,"picture"),open=el("button"),img=el("img"),down=el("a","Download","tiny");
  open.type="button";open.setAttribute("aria-label","Open picture");img.src=src;img.alt=alt;img.width=img.height=1024;open.append(img);open.onclick=()=>canvas.picture(src,alt);
- down.href=src;down.download="veyra-image.jpg";figure.append(open,down);return figure;
+ down.href=src;down.download="veyra-image";figure.append(open,down);return figure;
 }
 // Options Veyra offers become buttons; picking one sends it.
 function choices(list){

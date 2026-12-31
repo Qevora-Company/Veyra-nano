@@ -57,7 +57,7 @@ export function videoIn(text){
 export function picture(src,title){
  open("Image");panel.classList.remove("building");state.textContent=title.slice(0,70);clear();
  const img=el("img");img.src=src;img.alt=title;shown=el("div",undefined,"stage");shown.append(img);panel.append(shown);
- current={href:src,name:"veyra-image.jpg"};download.hidden=false;
+ current={href:src,name:"veyra-image"};download.hidden=false;
 }
 export const fresh=()=>{view=null;shown?.remove();shown=null};
 export function close(){clearTimeout(timer);timer=0;if(panel)clear();panel?.remove();document.body.classList.remove("canvas-open")}
