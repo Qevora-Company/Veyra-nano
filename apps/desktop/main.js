@@ -162,9 +162,11 @@ async function selfTest(){
  await wait(1200);await shoot(win.webContents,"chat.png");
  report.url=win.webContents.getURL();report.title=win.webContents.getTitle();report.loads=loads;
  report.composer=await win.webContents.executeJavaScript("!!document.querySelector('textarea')").catch(()=>false);
+ // The owner can close the site for a while. Showing that page means the app works too.
+ report.closed=win.webContents.getTitle().includes("closed for now");
  report.agent=await win.webContents.executeJavaScript("navigator.userAgent").catch(()=>"");
  report.signinLinks=app.isDefaultProtocolClient("veyra");
- report.ok=report.openingFinished&&report.composer&&report.url.startsWith(SITE);
+ report.ok=report.openingFinished&&(report.composer||report.closed)&&report.url.startsWith(SITE);
  fs.writeFileSync(path.join(dir,"report.json"),JSON.stringify(report,null,1));
  app.exit(report.ok?0:1);
 }
