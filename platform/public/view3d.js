@@ -1,11 +1,30 @@
 // A small WebGL viewer for the coloured models Veyra writes as a list of shapes, with a .glb export.
-const SHAPES=["box","sphere","cylinder","cone","torus","pyramid","roof"];
+const SHAPES=["box","sphere","cylinder","cone","torus","pyramid","roof","dome","wedge","capsule"];
 const num=(v,d,max=100)=>Number.isFinite(+v)?Math.max(-max,Math.min(max,+v)):d;
 const triple=(v,d)=>Array.isArray(v)?[0,1,2].map(i=>num(v[i],d)):[d,d,d];
 function part(p){
  if(!p||!SHAPES.includes(p.shape))return null;
  const color=/^#[0-9a-f]{6}$/i.test(p.color)?p.color:"#c3cad4";
- return {shape:p.shape,size:triple(p.size,1).map(v=>Math.max(.01,Math.abs(v))),position:triple(p.position,0),rotation:Array.isArray(p.rotation)?[0,1,2].map(i=>num(p.rotation[i],0,360)):[0,0,0],color};
+ return {shape:p.shape,size:triple(p.size,1).map(v=>Math.max(.01,Math.abs(v))),position:triple(p.position,0),rotation:Array.isArray(p.rotation)?[0,1,2].map(i=>num(p.rotation[i],0,360)):[0,0,0],color,material:["metal","glass","glow"].includes(p.material)?p.material:""};
+}
+// Short forms for detail: a row of copies, a circle of copies and a mirrored pair.
+function expand(source,made){
+ let list=[made];
+ const count=Math.round(num(source.repeat,1,64));
+ if(count>1&&Array.isArray(source.step)){const step=triple(source.step,0);list=list.flatMap(p=>Array.from({length:count},(_,i)=>({...p,position:p.position.map((v,k)=>v+step[k]*i)})))}
+ const around=Math.round(num(source.around,1,64));
+ if(around>1){
+  const [cx,cz]=Array.isArray(source.centre)?[num(source.centre[0],0),num(source.centre[1],0)]:[0,0];
+  list=list.flatMap(p=>Array.from({length:around},(_,i)=>{
+   const a=i/around*2*Math.PI,x=p.position[0]-cx,z=p.position[2]-cz;
+   return {...p,position:[cx+x*Math.cos(a)+z*Math.sin(a),p.position[1],cz-x*Math.sin(a)+z*Math.cos(a)],rotation:[p.rotation[0],p.rotation[1]+i*360/around,p.rotation[2]]};
+  }));
+ }
+ for(const [axis,k] of [["x",0],["z",2]]){
+  if(!String(source.mirror||"").includes(axis))continue;
+  list=list.flatMap(p=>Math.abs(p.position[k])<.001?[p]:[p,{...p,position:p.position.map((v,i)=>i===k?-v:v),rotation:p.rotation.map((v,i)=>i===1||i===(k?0:2)?-v:v)}]);
+ }
+ return list;
 }
 // Models often leave a roof hovering over or sunk into its walls, so it is set down on the widest box under it.
 function seatRoofs(parts){
@@ -20,8 +39,8 @@ function seatRoofs(parts){
 export function readModel(text){
  const parts=[];
  for(const m of text.matchAll(/\{[^{}]*"shape"[^{}]*\}/g)){
-  if(parts.length>=500)break;
-  try{const p=part(JSON.parse(m[0]));if(p)parts.push(p)}catch{}
+  if(parts.length>=900)break;
+  try{const source=JSON.parse(m[0]),p=part(source);if(p)parts.push(...expand(source,p).slice(0,900-parts.length))}catch{}
  }
  seatRoofs(parts);
  return {name:(text.match(/"name"\s*:\s*"([^"\\]{1,60})"/)?.[1])||"3D model",parts};
@@ -38,6 +57,17 @@ function mesh(shape){
  }else if(shape==="roof"){
   const a=[-.5,-.5,.5],b=[.5,-.5,.5],c=[.5,.5,0],d=[-.5,.5,0],e=[-.5,-.5,-.5],f=[.5,-.5,-.5];
   quad(a,b,c,d);quad(f,e,d,c);quad(e,f,b,a);tri(a,d,e);tri(b,f,c);
+ }else if(shape==="wedge"){
+  const a=[-.5,-.5,.5],b=[.5,-.5,.5],d=[-.5,-.5,-.5],c=[.5,-.5,-.5],e=[-.5,.5,-.5],f=[.5,.5,-.5];
+  quad(d,c,b,a);quad(c,d,e,f);quad(a,b,f,e);tri(d,a,e);tri(b,c,f);
+ }else if(shape==="dome"||shape==="capsule"){
+  const n=28,m=14,cap=shape==="capsule";
+  // A dome fills its box from a flat base; a capsule is a cylinder with rounded ends.
+  const at=(i,j)=>{const a=j/m*(cap?Math.PI:Math.PI/2)-(cap?Math.PI/2:0),r=Math.cos(a)/2,s=Math.sin(a);return ring(r,cap?s*.25+(j>m/2?.25:-.25):s-.5,i,n)};
+  const normal=(i,j)=>{const a=j/m*(cap?Math.PI:Math.PI/2)-(cap?Math.PI/2:0);return norm(ring(Math.cos(a),Math.sin(a),i,n))};
+  for(let j=0;j<m;j++)for(let i=0;i<n;i++)quad(at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1),normal(i,j),normal(i+1,j),normal(i+1,j+1),normal(i,j+1));
+  if(cap)for(let i=0;i<n;i++){const q=[ring(.5,-.25,i,n),ring(.5,-.25,i+1,n),ring(.5,.25,i+1,n),ring(.5,.25,i,n)],s=[i,i+1,i+1,i].map(k=>norm(ring(1,0,k,n)));quad(...q,...s)}
+  else for(let i=0;i<n;i++)tri([0,-.5,0],ring(.5,-.5,i+1,n),ring(.5,-.5,i,n));
  }else if(shape==="sphere"){
   const n=28,m=18,at=(i,j)=>{const a=j/m*Math.PI-Math.PI/2,r=Math.cos(a)/2;return ring(r,Math.sin(a)/2,i,n)};
   for(let j=0;j<m;j++)for(let i=0;i<n;i++){const q=[at(i,j),at(i+1,j),at(i+1,j+1),at(i,j+1)];quad(...q,...q.map(norm))}
@@ -78,9 +108,10 @@ function bounds(parts){
  return {centre:min.map((v,i)=>(v+max[i])/2),radius:Math.max(.5,Math.hypot(...max.map((v,i)=>v-min[i]))/2),floor:min[1]};
 }
 const VS=`attribute vec3 p,n;uniform mat4 vp,m;uniform mat3 nm;varying vec3 N,W;void main(){vec4 w=m*vec4(p,1.);W=w.xyz;N=nm*n;gl_Position=vp*w;}`;
-const FS=`precision mediump float;varying vec3 N,W;uniform vec3 color,eye;uniform float flatness;void main(){vec3 n=normalize(N),v=normalize(eye-W);if(dot(n,v)<0.)n=-n;
+const FS=`precision mediump float;varying vec3 N,W;uniform vec3 color,eye;uniform float flatness,alpha,shine,glow;void main(){vec3 n=normalize(N),v=normalize(eye-W);if(dot(n,v)<0.)n=-n;
 vec3 l=normalize(v*.7+vec3(.3,.8,.2));float sun=max(dot(n,l),0.),sky=.5+.5*n.y,rim=pow(1.-max(dot(n,v),0.),3.);vec3 h=normalize(l+v);
-vec3 c=color*(.28+.3*sky+.62*sun)+vec3(.35)*pow(max(dot(n,h),0.),48.)+vec3(.9,.12,.2)*rim*.35;gl_FragColor=vec4(mix(c,color,flatness),1.);}`;
+vec3 c=color*(.28+.3*sky+.62*sun)*(1.-shine*.35)+vec3(.35+shine*.5)*pow(max(dot(n,h),0.),48.+shine*80.)+color*shine*pow(sky,3.)*.5+vec3(.9,.12,.2)*rim*.35;
+gl_FragColor=vec4(mix(mix(c,color*1.25,glow),color,flatness),alpha);}`;
 export function viewer(){
  const canvas=document.createElement("canvas");canvas.className="view3d";canvas.tabIndex=0;canvas.setAttribute("role","img");
  const gl=canvas.getContext("webgl",{antialias:true,alpha:true,preserveDrawingBuffer:true});
@@ -94,7 +125,7 @@ export function viewer(){
  function draw(part,model,normal,flatness=0){
   const [[p,count],[n]]=bufferOf(part.shape);
   for(const [name,b] of [["p",p],["n",n]]){gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(at(name));gl.vertexAttribPointer(at(name),3,gl.FLOAT,false,0,0)}
-  gl.uniformMatrix4fv(un("m"),false,model);gl.uniformMatrix3fv(un("nm"),false,normal);gl.uniform3fv(un("color"),rgb(part.color));gl.uniform1f(un("flatness"),flatness);gl.drawArrays(gl.TRIANGLES,0,count);
+  gl.uniformMatrix4fv(un("m"),false,model);gl.uniformMatrix3fv(un("nm"),false,normal);gl.uniform3fv(un("color"),rgb(part.color));gl.uniform1f(un("flatness"),flatness);gl.uniform1f(un("alpha"),part.material==="glass"?.38:1);gl.uniform1f(un("shine"),part.material==="metal"||part.material==="glass"?1:0);gl.uniform1f(un("glow"),part.material==="glow"?1:0);gl.drawArrays(gl.TRIANGLES,0,count);
  }
  function render(now){
   frame=0;
@@ -116,12 +147,22 @@ export function viewer(){
   const d=view.radius*2.4;
   const stage={shape:"cylinder",size:[d,view.radius*.02,d],position:[view.centre[0],view.floor-view.radius*.03,view.centre[2]],rotation:[0,0,0],color:"#1c2029"};
   draw(stage,...place(stage),.85);
-  let moving=false;
+  // Soft shadows: each part pressed flat onto the floor, away from a light up and to the side.
+  const floor=view.floor-view.radius*.012;
+  for(const p of parts){
+   if(p.material==="glass"||p.position[1]-p.size[1]/2-view.floor<.02&&p.size[1]<.3)continue;
+   const [model,normal]=place(p),flat=new Float32Array(model);
+   for(let c=0;c<4;c++){const height=model[c*4+1]-(c===3?floor:0);flat[c*4]-=.35*height;flat[c*4+2]-=.22*height;flat[c*4+1]=c===3?floor:0}
+   draw({...p,color:"#0c0e13",material:""},flat,normal,1);
+  }
+  let moving=false;const clear=[];
   parts.forEach((p,i)=>{
    const age=Math.min(1,Math.max(0,(now-born[i])/520));if(age<1)moving=true;if(!age)return;
-   const k=age-1,ease=1+2.7*k*k*k+1.7*k*k;
-   draw(p,...place(p,(1-age)**2*view.radius*1.2,Math.max(.01,ease)));
+   const k=age-1,ease=1+2.7*k*k*k+1.7*k*k,placed=place(p,(1-age)**2*view.radius*1.2,Math.max(.01,ease));
+   if(p.material==="glass")clear.push([p,placed]);else draw(p,...placed);
   });
+  // Glass last, so what is behind it shows through.
+  if(clear.length){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);for(const [p,placed] of clear)draw(p,...placed);gl.depthMask(true);gl.disable(gl.BLEND)}
   if(spin||moving||Math.abs(target.radius-view.radius)>.001)frame=requestAnimationFrame(render);
  }
  const wake=()=>{frame||=requestAnimationFrame(render)};
@@ -139,7 +180,7 @@ export function viewer(){
  new ResizeObserver(wake).observe(canvas);
  return {canvas,set(next){
   const now=performance.now();
-  born=next.map((_,i)=>born[i]??now+Math.min(1400,(i-parts.length)*45));parts=next;canvas.setAttribute("aria-label","3D model with "+next.length+" parts. Drag or use arrow keys to turn it.");wake();
+  born=next.map((_,i)=>born[i]??now+Math.min(1400,(i-parts.length)*(next.length>150?6:45)));parts=next;canvas.setAttribute("aria-label","3D model with "+next.length+" parts. Drag or use arrow keys to turn it.");wake();
  }};
 }
 // Binary glTF with one coloured material per colour, readable by Blender, Unity, Godot and phone viewers.

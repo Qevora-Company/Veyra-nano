@@ -713,3 +713,16 @@ test("the closed page sends an admin back to the app they came from",async t=>{
  assert.ok(page.includes('href="/auth/github?next='+encodeURIComponent(app)+'"'));assert.ok(page.includes('href="/login?next='+encodeURIComponent(app)+'"'));
  assert.ok((await(await request("/chat")).text()).includes('href="/auth/github?next=%2Fchat"'));
 });
+
+test("Nova Loom writes videos, and goes to Groq first with Cloudflare behind it",async t=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=(await signup("Filmer")).headers.get("set-cookie").split(";")[0];
+ const cloud=[],groq=[];let down=false;
+ env.AI={run:async(id,input)=>{assert.equal(input.long,undefined);cloud.push(id);return {response:"cloud"}}};env.GROQ_API_KEY="k";
+ t.mock.method(globalThis,"fetch",async(url,init)=>{groq.push(JSON.parse(init.body));return down?new Response("no",{status:503}):Response.json({choices:[{message:{content:"groq"}}]})});
+ t.after(()=>{delete env.AI;delete env.GROQ_API_KEY});
+ const ask=(model,content)=>request("/api/playground","POST",{model,messages:[{role:"user",content}]},cookie);
+ await ask("nova-loom","Make a video about Cairo");assert.equal(cloud.length,0);assert.match(groq[0].messages[0].content,/tagged video/);assert.ok(groq[0].max_completion_tokens>3500);
+ await ask("veyra-kestrel","hello");assert.equal(cloud.length,1);assert.equal(groq.length,1);
+ down=true;assert.equal((await ask("nova-loom","hello")).status,200);assert.equal(cloud.length,2);
+});

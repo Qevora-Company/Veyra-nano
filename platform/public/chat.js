@@ -179,6 +179,8 @@ async function cloud(message,shown,used,query){
    step("build",(shape.closed?"Built":"Building")+" a 3D model · "+count+" parts");
    if(!shape.closed)canvas.model(shape.text,true);
   }
+  const film=canvas.videoIn(answer);
+  if(film&&!film.closed){step("build","Writing the video scenes");canvas.video(film.text,true)}
   const page=canvas.pageIn(answer);
   if(!page)return;
   step("build",(page.closed?"Built ":"Building ")+page.name+" · "+page.html.split("\n").length+" lines");
@@ -203,7 +205,8 @@ async function cloud(message,shown,used,query){
  clearInterval(tick);thoughtDone();if(frame)cancelAnimationFrame(frame);live.remove();sites?.remove();
  const page=canvas.pageIn(answer);
  if(page?.html.trim()&&!spoken_)canvas.finish(page.html,page.name);
- const shape=canvas.modelIn(answer);if(shape&&!spoken_)canvas.model(shape.text,false);body.classList.remove("streaming");controller=null;
+ const shape=canvas.modelIn(answer);if(shape&&!spoken_)canvas.model(shape.text,false);
+ const film=canvas.videoIn(answer);if(film&&!spoken_)canvas.video(film.text,false);body.classList.remove("streaming");controller=null;
  if(!answer){
   waiting.remove();pending.remove();if(failure==="stopped")chatId=$("messages").children.length?chatId:null;
   prompt.value=shown===message?shown:shown+prompt.value;if(!$("messages").children.length)$("welcome").hidden=false;

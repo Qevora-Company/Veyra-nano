@@ -1,6 +1,7 @@
 import {el,copy} from "/shared.js";
 import * as canvas from "/canvas.js";
 import {readModel} from "/view3d.js";
+import {readVideo} from "/video.js";
 import {drawFlow} from "/diagram.js";
 export function save(name,text,type="text/plain"){
  const a=el("a");a.href=URL.createObjectURL(new Blob([text],{type:type+";charset=utf-8"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
@@ -24,6 +25,7 @@ export function highlight(code,ext,text){
 function snippet(info,text,done){
  const lang=info.split(/\s/)[0].toLowerCase();
  if(lang==="3d"||lang==="json"&&/"parts"[\s\S]*"shape"/.test(text))return modelCard(text,done);
+ if(lang==="video"||lang==="json"&&/"scenes"[\s\S]*"elements"/.test(text))return videoCard(text,done);
  if(lang==="mermaid"&&done){const chart=drawFlow(text);if(chart){const figure=el("figure",undefined,"diagram"),scroll=el("div"),copyCode=el("button","Copy diagram code","tiny");copyCode.type="button";copyCode.onclick=()=>copy(text,copyCode);scroll.append(chart);figure.append(scroll,copyCode);return figure}}
  const ext=EXT.get(lang)||(/^[a-z0-9]{1,10}$/.test(lang)?lang:"txt");
  const name=info.match(/[\w-]{1,60}\.[a-z0-9]{1,10}$/i)?.[0]||"snippet."+ext;
@@ -40,6 +42,12 @@ function modelCard(text,done){
  card.type="button";art.setAttribute("aria-hidden","true");
  words.append(el("strong",data.name),el("small",(done?"3D model · ":"Building · ")+data.parts.length+" parts"));
  card.append(art,words,el("b",done?"Open in 3D":"Watch"));card.onclick=()=>{canvas.reset();canvas.model(text,false)};return card;
+}
+function videoCard(text,done){
+ const data=readVideo(text),card=el("button",undefined,"shape-card film"),words=el("span"),art=el("i");
+ card.type="button";art.setAttribute("aria-hidden","true");
+ words.append(el("strong",data.name),el("small",done?"Video · "+Math.round(data.seconds)+" seconds":"Writing the video · "+data.scenes.length+" scenes"));
+ card.append(art,words,el("b",done?"Play":""));card.onclick=()=>{canvas.reset();canvas.video(text,!done)};return card;
 }
 // Pictures Veyra made. Only this site's own images are ever loaded.
 function picture(alt,src){
