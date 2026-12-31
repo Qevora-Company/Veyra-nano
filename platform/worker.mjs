@@ -78,7 +78,7 @@ const isAdmin=async(env,uid)=>Boolean(await first(env,"SELECT 1 AS ok FROM roles
 const quota=async(env,uid,subject,period,max)=>await isAdmin(env,uid)||limit(env,subject,period,max);
 // The owner can close Veyra to everyone but admins.
 const isClosed=async env=>(await first(env,"SELECT value FROM site WHERE key='closed'"))?.value==="1";
-const CLOSED_PAGE='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Veyra is closed for now</title><link rel="stylesheet" href="/app.css"></head><body><main class="app-signin"><h1>Veyra is closed for now</h1><p>Please come back later. Your chats are safe.</p><p><a href="/auth/github?next=/chat">Admin sign-in with GitHub</a></p><p><a href="/login">Admin sign-in with email</a></p></main></body></html>';
+const closedPage=back=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Veyra is closed for now</title><link rel="stylesheet" href="/app.css"></head><body><main class="app-signin"><h1>Veyra is closed for now</h1><p>Please come back later. Your chats are safe.</p><p><a href="/auth/github?next='+encodeURIComponent(back)+'">Admin sign-in with GitHub</a></p><p><a href="/login?next='+encodeURIComponent(back)+'">Admin sign-in with email</a></p></main></body></html>';
 // Sign-in, the dashboard and public files stay reachable while closed, so an admin can always get back in.
 const OPEN_API=["/api/me","/api/status","/api/capabilities","/api/health","/api/admin","/api/logout","/api/password","/api/password/setup","/api/app/session","/api/studio/session"];
 async function shut(req,env,p){
@@ -89,7 +89,10 @@ async function shut(req,env,p){
  if(!await isClosed(env))return null;
  const user=p.startsWith("/v1/")?await apiUser(req,env):await session(req,env);
  if(user&&await isAdmin(env,user.id))return null;
- return api?err("Veyra is closed for now.",503):new Response(CLOSED_PAGE,{status:503,headers:{...C,"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
+ // An admin who came from the desktop or phone app, or Studio, is sent back there after signing in.
+ const url=new URL(req.url),app=p+url.search;
+ const back=APP_SIGNIN.test(app)?app:(p==="/studio/signin"&&studioFields(Object.fromEntries(url.searchParams)))||"/chat";
+ return api?err("Veyra is closed for now.",503):new Response(closedPage(back),{status:503,headers:{...C,"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
 }
 async function plan(env,uid){
  if(await isAdmin(env,uid))return {tier:"team",admin:true,minute:1e9,day:1e9,short:1e9,weekly:1e9,requested:null};

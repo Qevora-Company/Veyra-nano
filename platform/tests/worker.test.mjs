@@ -705,3 +705,11 @@ test("Qore Studio gets an API key or the GitHub token only with the one-time cod
  const two=await code("github");assert.doesNotMatch(JSON.stringify(db.prepare("SELECT * FROM studio_codes").all()),/gho_example/);
  assert.deepEqual(await(await swap({code:two,verifier})).json(),{login:"octo",token:"gho_example"});
 });
+
+test("the closed page sends an admin back to the app they came from",async t=>{
+ db.exec("INSERT OR REPLACE INTO site VALUES('closed','1')");t.after(()=>db.exec("DELETE FROM site"));
+ const app="/app/signin?challenge="+"A".repeat(43),r=await request(app);
+ assert.equal(r.status,503);const page=await r.text();
+ assert.ok(page.includes('href="/auth/github?next='+encodeURIComponent(app)+'"'));assert.ok(page.includes('href="/login?next='+encodeURIComponent(app)+'"'));
+ assert.ok((await(await request("/chat")).text()).includes('href="/auth/github?next=%2Fchat"'));
+});
