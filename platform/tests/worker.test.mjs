@@ -726,3 +726,8 @@ test("Nova Loom writes videos, and goes to Groq first with Cloudflare behind it"
  await ask("veyra-kestrel","hello");assert.equal(cloud.length,1);assert.equal(groq.length,1);
  down=true;assert.equal((await ask("nova-loom","hello")).status,200);assert.equal(cloud.length,2);
 });
+
+test("pages still load when the database is unavailable",async()=>{
+ const r=await worker.fetch(new Request("https://q.example/chat"),{DB:{prepare(){throw Error("down")}}});
+ assert.equal(r.status,200);
+});

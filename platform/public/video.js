@@ -3,7 +3,7 @@ const W=1280,H=720;
 const num=(v,d,min=-4000,max=4000)=>Number.isFinite(+v)?Math.max(min,Math.min(max,+v)):d;
 const color=(v,d)=>/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)?v:d;
 const str=(v,max=160)=>typeof v==="string"||typeof v==="number"?String(v).slice(0,max):"";
-const TYPES=["text","rect","circle","ring","line","bar","counter"];
+const TYPES=["text","rect","circle","ring","line","bar","counter","star","polygon","donut","burst"];
 // An answer cut off midway still plays: keep every finished scene and close the brackets.
 function parse(text){
  try{return JSON.parse(text)}catch{}
@@ -21,7 +21,7 @@ export function readVideo(text){
  const scenes=(Array.isArray(data.scenes)?data.scenes:[]).slice(0,20).map(s=>({
   seconds:num(s?.seconds,3,1,12),
   background:(Array.isArray(s?.background)?s.background:[s?.background]).slice(0,3).map(c=>color(c,"#0b0d12")),
-  effect:str(s?.effect,12),
+  effect:str(s?.effect,12)||"aurora",camera:str(s?.camera,8)||"zoom",transition:str(s?.transition,8),
   elements:(Array.isArray(s?.elements)?s.elements:[]).filter(e=>e&&TYPES.includes(e.type)).slice(0,40),
  }));
  return {name:str(data.name,60)||"Video",scenes,seconds:scenes.reduce((n,s)=>n+s.seconds,0)};
@@ -31,11 +31,24 @@ const out=t=>1-(1-t)**3;
 const back=t=>1+2.7*(t-1)**3+1.7*(t-1)**2;
 // A fixed scatter, so every frame and every replay look the same.
 const seed=n=>{const x=Math.sin(n*91.7)*43758.5;return x-Math.floor(x)};
+// The scene's own accent: its first strongly coloured element, else the brand red.
+function accentOf(scene){
+ const hit=scene.elements.map(e=>color(e.color,"")).find(c=>c.length===7&&Math.max(...[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)))-Math.min(...[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)))>90);
+ return hit||"#e4182b";
+}
 function backdrop(g,scene,t){
  const [a,b=a,c]=scene.background,grad=g.createLinearGradient(0,0,W,H);
  grad.addColorStop(0,a);if(c){grad.addColorStop(.5,b);grad.addColorStop(1,c)}else grad.addColorStop(1,b);
  g.fillStyle=grad;g.fillRect(0,0,W,H);
  g.save();
+ const accent=accentOf(scene);
+ if(scene.effect==="aurora")for(let i=0;i<4;i++){
+  const x=W*(.15+.7*seed(i+1))+Math.sin(t*.5+i*2)*220,y=H*(.2+.6*seed(i+4))+Math.cos(t*.4+i)*140,glow=g.createRadialGradient(x,y,0,x,y,430);
+  glow.addColorStop(0,(i%2?accent:"#3a5bff")+"55");glow.addColorStop(1,"#00000000");g.fillStyle=glow;g.fillRect(0,0,W,H);
+ }
+ if(scene.effect==="stars")for(let i=0;i<150;i++){const d=.3+seed(i+2),x=((seed(i)*W-t*30*d)%W+W)%W;g.globalAlpha=.25+.55*Math.abs(Math.sin(t*2+i));g.fillStyle="#fff";g.fillRect(x,seed(i+8)*H,d*2.4,d*2.4)}
+ if(scene.effect==="waves")for(let i=0;i<4;i++){g.beginPath();g.moveTo(0,H);for(let x=0;x<=W;x+=32)g.lineTo(x,H*.66+i*48+Math.sin(x/180+t*(1.1+i*.3)+i)*(34-i*4));g.lineTo(W,H);g.fillStyle=accent+"2e";g.fill()}
+ if(scene.effect==="bokeh")for(let i=0;i<22;i++){const r=20+seed(i)*70,y=((seed(i+6)*H-t*(10+seed(i)*30))%(H+200)+H+200)%(H+200)-100;g.globalAlpha=.07+seed(i+2)*.1;g.fillStyle=i%3?"#fff":accent;g.beginPath();g.arc(seed(i+3)*W,y,r,0,7);g.fill()}
  if(scene.effect==="particles")for(let i=0;i<70;i++){
   const y=(seed(i)*H-t*(18+seed(i+9)*50))%H;g.globalAlpha=.12+seed(i+3)*.4;g.fillStyle="#fff";
   g.beginPath();g.arc(seed(i+5)*W+Math.sin(t+i)*14,y<0?y+H:y,1+seed(i+7)*3,0,7);g.fill();
@@ -64,7 +77,7 @@ function element(g,e,t,length){
  const p=clamp(age/num(e.duration,.7,.1,5)),k=out(p),enter=str(e.enter,8)||"fade";
  let x=num(e.x,W/2),y=num(e.y,H/2),scale=1,turn=num(e.rotate,0,-360,360)*Math.PI/180;
  g.save();
- g.globalAlpha=num(e.opacity,1,0,1)*(enter==="none"?1:clamp(p*1.6))*(e.until===undefined?1:clamp((num(e.until,length)-t)/.4));
+ g.globalAlpha=num(e.opacity,1,0,1)*(enter==="none"||enter==="words"?1:clamp(p*1.6))*(e.until===undefined?1:clamp((num(e.until,length)-t)/.4));
  if(enter==="up")y+=(1-k)*90;if(enter==="down")y-=(1-k)*90;if(enter==="left")x+=(1-k)*220;if(enter==="right")x-=(1-k)*220;
  if(enter==="pop")scale=Math.max(.01,back(p));if(enter==="zoom")scale=1.8-.8*k;
  const loop=str(e.loop,8);
@@ -78,13 +91,33 @@ function element(g,e,t,length){
   g.font=num(e.weight,700,100,900)+" "+size+"px 'Veyra Display',system-ui,sans-serif";g.textAlign="center";g.textBaseline="middle";
   let words=str(e.text);
   if(e.type==="counter")words=str(e.prefix,12)+Math.round(num(e.to,100,-1e12,1e12)*out(clamp(age/num(e.duration,1.6,.2,8)))).toLocaleString("en-US")+str(e.suffix,12);
-  const lines=fitted(g,words,num(e.w,1100,100,W));
-  let left=enter==="type"?Math.floor(age*28):Infinity;
-  lines.forEach((line,i)=>{const part=line.slice(0,Math.max(0,left));left-=line.length;g.fillText(part,0,(i-(lines.length-1)/2)*size*1.18)});
+  const lines=fitted(g,words,num(e.w,1100,100,W)),wide=Math.max(1,...lines.map(line=>g.measureText(line).width)),step=size*1.18,at_=i=>(i-(lines.length-1)/2)*step;
+  if(color(e.highlight,"")){g.fillStyle=e.highlight;lines.forEach((line,i)=>{const w=(g.measureText(line).width+size*.5)*out(clamp(age/.6));box(g,-(g.measureText(line).width+size*.5)/2,at_(i)-size*.62,w,size*1.2,size*.14);g.fill()});g.fillStyle=fill}
+  if(Array.isArray(e.gradient)){const shade=g.createLinearGradient(-wide/2,0,wide/2,0);e.gradient.slice(0,4).forEach((c,i,a)=>shade.addColorStop(a.length>1?i/(a.length-1):0,color(c,fill)));g.fillStyle=shade}
+  if(enter==="words"){
+   // Each word springs up after the one before it.
+   let n=0;g.textAlign="left";
+   lines.forEach((line,i)=>{let left=-g.measureText(line).width/2;for(const word of line.split(" ")){const q=clamp((age-n++*.14)/.5);g.save();g.globalAlpha*=clamp(q*2);g.translate(left,at_(i)+(1-back(q||.001))*60);g.fillText(word,0,0);g.restore();left+=g.measureText(word+" ").width}});
+  }else{
+   let left=enter==="type"?Math.floor(age*28):Infinity;
+   lines.forEach((line,i)=>{const part=line.slice(0,Math.max(0,left));left-=line.length;g.fillText(part,0,at_(i))});
+  }
  }else if(e.type==="rect"){
   let w=num(e.w,200,1,W*2),h=num(e.h,120,1,H*2);
   if(enter==="wipe")w=Math.max(1,w*k);
   box(g,-num(e.w,200,1,W*2)/2,-h/2,w,h,num(e.radius,0,0,400));g.fill();
+ }else if(e.type==="star"||e.type==="polygon"){
+  const r=num(e.r,90,2,900),sides=Math.round(num(e.sides,e.type==="star"?5:6,3,24)),points=e.type==="star"?sides*2:sides;
+  g.beginPath();for(let i=0;i<points;i++){const a=i/points*Math.PI*2-Math.PI/2,d=e.type==="star"&&i%2?r*.45:r;g.lineTo(Math.cos(a)*d,Math.sin(a)*d)}g.closePath();g.fill();
+ }else if(e.type==="donut"){
+  const r=num(e.r,140,20,400),part=num(e.value,75,0,100)/100*out(clamp(age/1.4));
+  g.lineWidth=r*.24;g.lineCap="round";g.strokeStyle="#ffffff1f";g.beginPath();g.arc(0,0,r,0,7);g.stroke();
+  g.strokeStyle=fill;g.beginPath();g.arc(0,0,r,-Math.PI/2,-Math.PI/2+part*Math.PI*2);g.stroke();
+  g.fillStyle="#fff";g.textAlign="center";g.textBaseline="middle";g.font="800 "+Math.round(r*.45)+"px 'Veyra Display',system-ui,sans-serif";g.fillText(Math.round(part*100)+"%",0,0);
+ }else if(e.type==="burst"){
+  // Confetti thrown from one point.
+  const s=clamp(age/1.8),reach=num(e.r,320,40,900),base=g.globalAlpha;
+  for(let i=0;i<60;i++){const a=seed(i)*Math.PI*2,d=out(s)*reach*(.35+seed(i+1)*.65);g.globalAlpha=base*(1-s);g.fillStyle=i%3===0?"#ffffff":i%3===1?fill:"#ffc53d";g.save();g.translate(Math.cos(a)*d,Math.sin(a)*d+s*s*160);g.rotate(a+age*6);g.fillRect(-7,-3,14,6);g.restore()}
  }else if(e.type==="circle"){g.beginPath();g.arc(0,0,num(e.r,60,1,900),0,7);g.fill()}
  else if(e.type==="ring"){g.lineWidth=num(e.width,10,1,200);g.beginPath();g.arc(0,0,num(e.r,120,1,900),-Math.PI/2,-Math.PI/2+(enter==="draw"?k:1)*Math.PI*2);g.stroke()}
  else if(e.type==="line"){
@@ -107,10 +140,23 @@ export function frameAt(g,video,time){
  while(i<video.scenes.length-1&&t>=video.scenes[i].seconds){t-=video.scenes[i].seconds;i++}
  const scene=video.scenes[i];if(!scene){g.fillStyle="#0b0d12";g.fillRect(0,0,W,H);return}
  g.save();backdrop(g,scene,time);
+ // A slow camera move keeps every scene alive.
+ const q=t/scene.seconds;
+ g.save();
+ if(scene.camera!=="still"){const zoom=scene.camera==="pan"?1.06:1+.07*q;g.translate(W/2+(scene.camera==="pan"?(q-.5)*-50:0),H/2);g.scale(zoom,zoom);g.translate(-W/2,-H/2)}
  for(const e of scene.elements)element(g,e,t,scene.seconds);
- // Scenes fade through black into each other.
- const edge=Math.min(i?t/.35:1,i<video.scenes.length-1?(scene.seconds-t)/.35:1);
- if(edge<1){g.globalAlpha=1-clamp(edge);g.fillStyle="#000";g.fillRect(0,0,W,H)}
+ g.restore();
+ const shade=g.createRadialGradient(W/2,H/2,H*.45,W/2,H/2,W*.68);shade.addColorStop(0,"#00000000");shade.addColorStop(1,"#00000066");g.fillStyle=shade;g.fillRect(0,0,W,H);
+ // Between scenes a slanted band in the accent colour sweeps across, or a short fade.
+ const cover=Math.max(i?1-t/.45:0,i<video.scenes.length-1?1-(scene.seconds-t)/.45:0);
+ if(cover>0){
+  const kind=scene.transition||(i%2?"fade":"wipe");
+  if(kind==="fade"){g.globalAlpha=clamp(cover);g.fillStyle="#000";g.fillRect(0,0,W,H)}
+  else{
+   const leaving=i<video.scenes.length-1&&scene.seconds-t<.45,move=leaving?out(clamp(cover)):2-out(clamp(cover)),x=-W-400+move*(W+400);
+   for(const [off,fill] of [[0,accentOf(scene)],[90,"#0b0d12"]]){g.fillStyle=fill;g.beginPath();g.moveTo(x+off,0);g.lineTo(x+off+W+200,0);g.lineTo(x+off+W,H);g.lineTo(x+off-200,H);g.fill()}
+  }
+ }
  g.restore();
 }
 // A player with play, scrub and record-to-file.
@@ -120,6 +166,7 @@ export function player(video){
  const g=canvas.getContext("2d"),bar=document.createElement("div"),play=document.createElement("button"),seek=document.createElement("input"),clock=document.createElement("small");
  play.type="button";play.className="tiny";seek.type="range";seek.min=0;seek.max=video.seconds;seek.step=.05;seek.setAttribute("aria-label","Position");
  bar.append(play,seek,clock);root.append(canvas,bar);
+ canvas.onclick=()=>play.click();
  let time=0,last=0,playing=!matchMedia("(prefers-reduced-motion:reduce)").matches,frame=0,done=null;
  const paint=()=>{frameAt(g,video,time);seek.value=time;clock.textContent=Math.floor(time)+" / "+Math.round(video.seconds)+" s";play.textContent=playing?"Pause":"Play"};
  function tick(now){
@@ -131,6 +178,7 @@ export function player(video){
  }
  const go=()=>{last=0;frame||=requestAnimationFrame(tick)};
  play.onclick=()=>{playing=!playing;go()};
+ let seen=false;new IntersectionObserver(([entry])=>{if(done)return;if(!entry.isIntersecting){if(playing){seen=true;playing=false}}else if(seen){playing=true;seen=false;go()}}).observe(canvas);
  seek.oninput=()=>{playing=false;time=+seek.value;paint()};
  document.fonts?.ready.then(paint);paint();queueMicrotask(go);
  // Plays once from the start while recording; resolves with the file.

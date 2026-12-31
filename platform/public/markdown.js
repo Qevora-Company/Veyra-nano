@@ -1,7 +1,7 @@
 import {el,copy} from "/shared.js";
 import * as canvas from "/canvas.js";
 import {readModel} from "/view3d.js";
-import {readVideo} from "/video.js";
+import {readVideo,player} from "/video.js";
 import {drawFlow} from "/diagram.js";
 export function save(name,text,type="text/plain"){
  const a=el("a");a.href=URL.createObjectURL(new Blob([text],{type:type+";charset=utf-8"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
@@ -34,20 +34,39 @@ function snippet(info,text,done){
  bar.append(el("strong",name),button("Wrap",b=>b.textContent=pre.classList.toggle("wrapped")?"Unwrap":"Wrap"),button("Copy",b=>copy(text,b)),button("Download",()=>save(name,text)));
  // The page runs its own scripts in an isolated origin: no cookies, no network, no access to Veyra.
  if(done&&["html","svg"].includes(ext))bar.append(button("Preview",()=>canvas.show(text,name)));
+ if(done&&ext==="js"&&!/^\s*(import|export)\s|require\(/m.test(text))bar.append(button("Run",()=>canvas.show(runner(text),name)));
  if(["txt","md","csv"].includes(ext))code.textContent=text;else highlight(code,ext,text);
  pre.append(code);box.append(bar,pre);return box;
 }
+// JavaScript runs in the same locked-away frame as page previews, with its output printed.
+const runner=code=>`<!doctype html><meta charset="utf-8"><style>body{margin:0;padding:18px;font:14px/1.6 ui-monospace,monospace;background:#0b0d12;color:#e8ecf2;white-space:pre-wrap;word-break:break-word}.error{color:#ff6b78}.done{color:#8a94a6}</style><body><script>
+const show=(values,kind)=>{const line=document.createElement("div");line.className=kind;line.textContent=values.map(v=>{try{return typeof v==="string"?v:v instanceof Error?v.stack:JSON.stringify(v)??String(v)}catch{return String(v)}}).join(" ");document.body.append(line)};
+for(const k of ["log","info","warn","error"])console[k]=(...v)=>show(v,k==="error"?"error":k);
+addEventListener("error",e=>show([e.message],"error"));addEventListener("unhandledrejection",e=>show([e.reason],"error"));
+<\/script><script>
+${code.replace(/<\/script/gi,"<\\/script")}
+<\/script><script>if(!document.body.querySelector("div"))show(["Finished with no output."],"done")<\/script>`;
 function modelCard(text,done){
  const data=readModel(text),card=el("button",undefined,"shape-card"),words=el("span"),art=el("i");
  card.type="button";art.setAttribute("aria-hidden","true");
  words.append(el("strong",data.name),el("small",(done?"3D model · ":"Building · ")+data.parts.length+" parts"));
  card.append(art,words,el("b",done?"Open in 3D":"Watch"));card.onclick=()=>{canvas.reset();canvas.model(text,false)};return card;
 }
+// The video plays right in the answer. Players are kept, so a repaint while more text arrives doesn't restart them.
+const films=new Map();
 function videoCard(text,done){
- const data=readVideo(text),card=el("button",undefined,"shape-card film"),words=el("span"),art=el("i");
- card.type="button";art.setAttribute("aria-hidden","true");
- words.append(el("strong",data.name),el("small",done?"Video · "+Math.round(data.seconds)+" seconds":"Writing the video · "+data.scenes.length+" scenes"));
- card.append(art,words,el("b",done?"Play":""));card.onclick=()=>{canvas.reset();canvas.video(text,!done)};return card;
+ const data=readVideo(text);
+ if(!done||!data.scenes.length){const box=el("div",undefined,"film-making");box.append(el("i"),el("span",done?"This video could not be read. Press Try again.":"Making your video · "+data.scenes.length+" scenes written"));return box}
+ if(films.has(text))return films.get(text);
+ const film=player(data),figure=el("figure",undefined,"film"),bar=el("figcaption"),down=el("button","Download video","tiny"),big=el("button","Full screen","tiny"),note=el("small",Math.round(data.seconds)+" s · "+data.scenes.length+" scenes · no sound");
+ down.type=big.type="button";big.onclick=()=>film.root.requestFullscreen?.();
+ down.onclick=async()=>{
+  down.disabled=true;note.textContent="Recording · it plays once through, keep this tab open";
+  try{const {blob,ext}=await film.record(),a=el("a");a.href=URL.createObjectURL(blob);a.download=data.name.replace(/[^\w-]+/g,"-")+"."+ext;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);note.textContent="Saved as "+ext.toUpperCase()}
+  catch(e){note.textContent=e.message}
+  down.disabled=false;
+ };
+ bar.append(el("strong",data.name),note,down,big);figure.append(film.root,bar);films.set(text,figure);return figure;
 }
 // Pictures Veyra made. Only this site's own images are ever loaded.
 function picture(alt,src){

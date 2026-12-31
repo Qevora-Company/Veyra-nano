@@ -575,6 +575,12 @@ legend{font-size:13px;font-weight:500;padding:0 4px}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .canvas-open .composer .mode span{display:none}
 .app-signin{max-width:420px;margin:14vh auto;padding:0 22px;text-align:center}.app-signin .primary{width:100%;margin-top:12px}
-.canvas .player{display:grid;gap:10px;width:100%;padding:14px;align-content:center}.canvas .player canvas{display:block;width:100%;height:auto;max-height:70vh;object-fit:contain;background:#000}
 .player div{display:flex;align-items:center;gap:10px}.player input{flex:1;min-width:0;accent-color:var(--red)}.player small{color:#aeb6c4;white-space:nowrap}
-.shape-card.film i{transform:none;background:var(--red);clip-path:polygon(15% 0,100% 50%,15% 100%)}
+.composer.dropping{outline:2px dashed var(--red);outline-offset:4px}
+@media(min-width:1081px){.suggestion-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.film{margin:.8em 0;border:1px solid var(--line2);border-radius:var(--c3);overflow:hidden;background:#000;max-width:640px}
+.film .player{display:grid}.film .player canvas{display:block;width:100%;height:auto;cursor:pointer}.film .player>div{display:flex;align-items:center;gap:10px;padding:6px 12px;background:var(--panel)}
+.film figcaption{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;background:var(--panel)}.film figcaption strong{font-size:13.5px}.film figcaption small{flex:1;color:var(--muted)}
+.film .player:fullscreen{align-content:center;background:#000}
+.film-making{display:flex;align-items:center;gap:12px;margin:.8em 0;padding:16px;max-width:640px;border:1px solid var(--line2);border-radius:var(--c3);background:linear-gradient(90deg,transparent 30%,#e4182b26 50%,transparent 70%) 0/200% 100%;animation:shine 1.6s linear infinite}
+.film-making i{width:14px;height:14px;background:var(--red);clip-path:polygon(15% 0,100% 50%,15% 100%)}

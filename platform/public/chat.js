@@ -44,7 +44,15 @@ $("composer").addEventListener("dragover",e=>e.preventDefault());
 $("composer").addEventListener("drop",e=>{e.preventDefault();warn("");attach(e.dataTransfer.files)});
 const withFiles=message=>message+attachments.map(f=>{const ext=f.name.split(".").pop().toLowerCase(),fence=f.text.includes("```")?"":"```";return "\n\nFile: "+f.name+"\n"+(fence?fence+ext+" "+f.name+"\n":"")+f.text+(fence?"\n"+fence:"")}).join("");
 
-document.querySelectorAll(".suggestion").forEach(b=>b.onclick=()=>{prompt.value=b.dataset.prompt+" ";prompt.focus()});
+document.querySelectorAll(".suggestion").forEach(b=>b.onclick=()=>{
+ const wanted=[...model.options].find(o=>o.value===b.dataset.model&&!o.disabled);if(wanted){model.value=wanted.value;updateMode()}
+ prompt.value=b.dataset.prompt+" ";prompt.focus();prompt.dispatchEvent(new Event("input"));
+});
+// Files can be dropped anywhere on the chat, not only on the message box.
+document.addEventListener("dragover",e=>{if(e.dataTransfer?.types.includes("Files")){e.preventDefault();$("composer").classList.add("dropping")}});
+for(const type of ["drop","dragend"])document.addEventListener(type,()=>$("composer").classList.remove("dropping"));
+document.addEventListener("dragleave",e=>{if(!e.relatedTarget)$("composer").classList.remove("dropping")});
+document.addEventListener("drop",e=>{if(e.defaultPrevented||!e.dataTransfer?.files.length)return;e.preventDefault();warn("");attach(e.dataTransfer.files)});
 const call=voice({$,setText,warn,sound,interrupt:()=>controller?.abort(),ready:()=>!busy&&(!!user||!!auth()),send:text=>{if(busy||prompt.value.trim()){call.stop("Your draft was kept. Start voice chat again when ready.");return}prompt.value=text;$("composer").requestSubmit()}});
 
 // Model selector
@@ -109,6 +117,12 @@ function readAloud(content){
 function tools(bubble,content){
  const bar=el("div",undefined,"bubble-tools");
  bar.append(button("Start thread",()=>startThread(bubble.closest(".message"))),button("Copy",e=>copy(content,e.target)),button("Read aloud",()=>readAloud(content)),button("Download",()=>save("veyra-answer.md",content)));
+ bar.append(button("Try again",()=>{
+  // Asks the last question above this answer once more, as a new turn.
+  let item=bubble.closest(".message");while(item&&!item.classList.contains("user"))item=item.previousElementSibling;
+  if(!item||busy||prompt.value.trim())return;
+  prompt.value=item.dataset.md.replace(/^## You\n\n/,"");$("composer").requestSubmit();
+ }));
  offerPluginImport(bar,content);bubble.append(bar);
 }
 // A thread is a copy of the conversation up to one answer, to explore without changing the original.
@@ -180,7 +194,7 @@ async function cloud(message,shown,used,query){
    if(!shape.closed)canvas.model(shape.text,true);
   }
   const film=canvas.videoIn(answer);
-  if(film&&!film.closed){step("build","Writing the video scenes");canvas.video(film.text,true)}
+  if(film&&!film.closed)step("build","Writing the video scenes");
   const page=canvas.pageIn(answer);
   if(!page)return;
   step("build",(page.closed?"Built ":"Building ")+page.name+" · "+page.html.split("\n").length+" lines");
@@ -205,8 +219,7 @@ async function cloud(message,shown,used,query){
  clearInterval(tick);thoughtDone();if(frame)cancelAnimationFrame(frame);live.remove();sites?.remove();
  const page=canvas.pageIn(answer);
  if(page?.html.trim()&&!spoken_)canvas.finish(page.html,page.name);
- const shape=canvas.modelIn(answer);if(shape&&!spoken_)canvas.model(shape.text,false);
- const film=canvas.videoIn(answer);if(film&&!spoken_)canvas.video(film.text,false);body.classList.remove("streaming");controller=null;
+ const shape=canvas.modelIn(answer);if(shape&&!spoken_)canvas.model(shape.text,false);body.classList.remove("streaming");controller=null;
  if(!answer){
   waiting.remove();pending.remove();if(failure==="stopped")chatId=$("messages").children.length?chatId:null;
   prompt.value=shown===message?shown:shown+prompt.value;if(!$("messages").children.length)$("welcome").hidden=false;

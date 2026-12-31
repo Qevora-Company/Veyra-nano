@@ -1,7 +1,6 @@
 // A side panel that shows a page while Veyra writes it, then runs the finished one. Both frames are sandboxed.
 import {el} from "/shared.js";
 import {viewer,readModel,glb} from "/view3d.js";
-import {player,readVideo} from "/video.js";
 let panel,frame,state,pending="",ready=false,dismissed=false,sent=0,timer=0,view=null,current=null,download=null,full=null,shown=null;
 function open(name){
  if(!panel){
@@ -16,18 +15,12 @@ function open(name){
  panel.querySelector("strong").textContent=name;
  if(!panel.isConnected){document.body.append(panel);document.body.classList.add("canvas-open")}
 }
-async function save(){
+function save(){
  if(!current)return;
- if(current.record){
-  const made=current;download.disabled=true;state.textContent="Recording · plays once through, keep this open";
-  try{const {blob,ext}=await made.record(),a=el("a");a.href=URL.createObjectURL(blob);a.download=made.name+"."+ext;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);state.textContent="Saved as "+ext.toUpperCase()}
-  catch(e){state.textContent=e.message}
-  download.disabled=false;return;
- }
  const a=el("a");a.href=current.href||URL.createObjectURL(new Blob([glb(current.model)],{type:"model/gltf-binary"}));a.download=current.name;a.click();
  if(!current.href)setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
-function clear(){frame?.remove();frame=null;shown?.remove();shown=null;view=null;current=null;download.hidden=true;download.disabled=false}
+function clear(){frame?.remove();frame=null;shown?.remove();shown=null;view=null;current=null;download.hidden=true}
 function setFrame(node){clear();frame=node;frame.setAttribute("sandbox","allow-scripts");frame.title="Preview";panel.append(frame)}
 const push=()=>{timer=0;sent=Date.now();if(ready&&frame?.contentWindow)frame.contentWindow.postMessage(pending,"*")};
 addEventListener("message",e=>{if(e.data==="veyra-preview-ready"&&e.source===frame?.contentWindow){ready=true;push()}});
@@ -56,16 +49,6 @@ export function model(text,building){
   shown=el("div",undefined,"stage");shown.append(view.canvas);panel.append(shown);
  }
  view.set(data.parts);current={model:data,name:data.name.replace(/[^\w-]+/g,"-")+".glb"};download.hidden=!data.parts.length;
-}
-// An animated video, ready to play and save once its scenes are written.
-export function video(text,building){
- if(building&&dismissed)return;
- const data=readVideo(text);
- open(data.name);panel.classList.toggle("building",building);clear();
- if(building||!data.scenes.length){state.textContent=building?"Writing scenes · "+data.scenes.length:"This video could not be read";return}
- const film=player(data);shown=el("div",undefined,"stage");shown.append(film.root);panel.append(shown);
- state.textContent=data.scenes.length+" scenes · "+Math.round(data.seconds)+" seconds · no sound";
- current={record:film.record,name:data.name.replace(/[^\w-]+/g,"-")};download.hidden=false;
 }
 export function videoIn(text){
  const m=text.match(/^[ \t]*```(video|json)[^\n]*\n([\s\S]*?)(^[ \t]*```|(?![\s\S]))/im);
