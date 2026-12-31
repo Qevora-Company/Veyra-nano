@@ -17,7 +17,7 @@ def screen():
 
 def find(words, xml):
     for node in re.findall(r"<node [^>]*>", xml):
-        text = " ".join(re.findall(r'(?:text|content-desc)="([^"]*)"', node))
+        text = " ".join(re.findall(r'(?:text|content-desc)="([^"]*)"', node)).strip()
         if re.search(words, text, re.I):
             b = list(map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups()))
             if b[2] > b[0] and b[3] > b[1]: return (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
@@ -38,11 +38,14 @@ def front(): return adb("shell", "dumpsys activity activities | grep -E 'Resumed
 
 adb("install", "-r", "app/build/outputs/apk/release/app-release.apk", check=True)
 adb("logcat", "-c")
-print(adb("shell", "dumpsys webviewupdate | grep -i 'current webview'").strip())
+version = adb("shell", "dumpsys webviewupdate | grep -i 'current webview package'").strip(); print(version)
 film = subprocess.Popen(["adb", "shell", "screenrecord", "--time-limit", "15", "/sdcard/opening.mp4"])
 time.sleep(1)
 adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity", check=True)
 film.wait(); adb("pull", "/sdcard/opening.mp4", f"{OUT}/opening.mp4")
+if int(re.search(r", (\d+)\.", version).group(1)) < 108:
+    step("an outdated Android System WebView is explained", bool(wait("Veyra needs a newer version", 30)))
+    shot("update"); sys.exit(1 if failed else 0)
 step("the opening finishes and the live chat shows", bool(wait("Meet Veyra|Ask Veyra", 60)))
 shot("chat")
 

@@ -3,9 +3,11 @@ package com.qevora.veyra;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -54,7 +56,7 @@ public final class MainActivity extends Activity {
 
     private FrameLayout root, holder;
     private WebView site, splash;
-    private boolean splashLoaded, siteReady, siteFailed, light;
+    private boolean modern = true, splashLoaded, siteReady, siteFailed, light;
     private String trouble, waitingCode;
     private ValueCallback<Uri[]> picking;
     private PermissionRequest asking;
@@ -77,6 +79,7 @@ public final class MainActivity extends Activity {
                 return WindowInsets.CONSUMED;
             });
         }
+        checkBrowser();
         site = makeSite();
         holder.addView(site, fill());
         play();
@@ -89,8 +92,20 @@ public final class MainActivity extends Activity {
         return new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
     }
 
+    /** The site needs a browser part from late 2022 or newer. Phones normally update it by themselves. */
+    private void checkBrowser() {
+        PackageInfo part = WebViewCompat.getCurrentWebViewPackage(this);
+        if (part == null || part.versionName == null) return;
+        try { modern = Integer.parseInt(part.versionName.split("\\.")[0]) >= 108; } catch (NumberFormatException e) { return; }
+        if (modern) return;
+        new AlertDialog.Builder(this).setTitle("Update needed").setMessage("Veyra needs a newer version of Android System WebView to look and work right.")
+            .setPositiveButton("Update", (d, w) -> browse(Uri.parse("https://play.google.com/store/apps/details?id=" + part.packageName)))
+            .setNegativeButton("Not now", null).show();
+    }
+
     /* The opening */
     @SuppressLint("SetJavaScriptEnabled") private void play() {
+        if (!modern) return;
         splashLoaded = false;
         final WebView own = splash = new WebView(this);
         own.setBackgroundColor(Color.TRANSPARENT);
