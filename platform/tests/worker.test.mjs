@@ -42,7 +42,7 @@ test("search shows the sites, cites them and saves them; thinking is streamed",a
  assert.equal(asked,"What is new?");assert.match(sent.id,/glm/);assert.match(sent.input.messages.at(-1).content,/Fresh fact/);
  assert.deepEqual(events.find(e=>e.sources).sources.map(x=>x.url),["https://example.com/a_%28b%29"]);
  assert.equal(events.find(e=>e.thinking).thinking,"Let me see.");
- const done=events.find(e=>e.done);assert.match(done.appendix,/\[A page \]\(https:\/\/example\.com/);
+ const done=events.find(e=>e.done);assert.match(done.appendix,/\[A page\]\(https:\/\/example\.com/);
  const saved=db.prepare("SELECT role,content FROM messages WHERE chat_id=? ORDER BY id").all(done.chat_id);
  assert.doesNotMatch(saved[0].content,/Web results/);assert.match(saved[1].content,/\*\*Sources\*\*/);
  limited=true;const wiki=(await ask({search:true})).find(e=>e.sources);assert.equal(wiki.scope,"wikipedia");assert.match(sent.input.messages.at(-1).content,/Only Wikipedia/);
