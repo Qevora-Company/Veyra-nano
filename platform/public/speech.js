@@ -12,6 +12,13 @@ export async function unlock(){
  if(c.state!=="running")await Promise.race([c.resume().catch(()=>{}),new Promise(r=>setTimeout(r,250))]);
  return c.state==="running";
 }
+// Loudness of the microphone, 0 to 1, so Veyra knows when you have stopped talking.
+export function meter(stream){
+ const c=audio();if(!c)return null;
+ const input=c.createMediaStreamSource(stream),analyser=c.createAnalyser();analyser.fftSize=1024;input.connect(analyser);
+ const data=new Uint8Array(analyser.fftSize);
+ return {level(){analyser.getByteTimeDomainData(data);let sum=0;for(const v of data)sum+=((v-128)/128)**2;return Math.sqrt(sum/data.length)},close(){input.disconnect()}};
+}
 export function hush(){turn++;try{source?.stop()}catch{}source=null}
 async function play(request,started){
  hush();const id=turn;

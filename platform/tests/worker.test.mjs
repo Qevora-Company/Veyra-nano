@@ -323,7 +323,7 @@ test("website requests get the design brief and more room",async()=>{
  try{
   const ask=content=>request("/api/playground","POST",{model:"veyra-kestrel",messages:[{role:"user",content}]},cookie);
   await ask("Make me a website for a bakery");assert.match(sent.messages[0].content,/single fenced html block/);assert.equal(sent.max_tokens,16000);assert.match(used,/glm/);
-  await ask("Explain recursion");assert.equal(sent.chat_template_kwargs,undefined);assert.doesNotMatch(sent.messages[0].content,/single fenced html block/);assert.equal(sent.max_tokens,8192);
+  await ask("Explain recursion");assert.deepEqual(sent.chat_template_kwargs,{enable_thinking:false});assert.match(used,/glm/);assert.doesNotMatch(sent.messages[0].content,/single fenced html block/);assert.equal(sent.max_tokens,8192);
  }finally{delete env.AI}
 });
 test("spoken lines are made once; replies are spoken for signed-in users within a daily cap",async()=>{
@@ -518,4 +518,18 @@ test("preview frame runs isolated, offline and same origin only",async()=>{
  assert.equal((await send("https://evil.example")).status,403);
  const r=await send("https://q.example");assert.equal(r.status,200);
  const csp=r.headers.get("content-security-policy");assert.match(csp,/^sandbox allow-scripts; default-src 'none'/);assert.doesNotMatch(csp,/allow-same-origin|connect-src/);
+});
+
+test("speech to text needs a session and audio; site icons only fetch from the icon service; the live preview is isolated",async t=>{
+ const cookie=(await signup("Speaker")).headers.get("set-cookie").split(";")[0];
+ env.AI={run:async(id,input)=>{assert.match(id,/whisper/);assert.equal(input.language,"en");assert.equal(Buffer.from(input.audio,"base64").length,2000);return {text:" hello there "}}};
+ t.after(()=>delete env.AI);
+ const send=(type,size,who=cookie)=>worker.fetch(new Request("https://q.example/api/transcribe?lang=en",{method:"POST",headers:{"content-type":type,origin:"https://q.example",cookie:who},body:new Uint8Array(size)}),env);
+ assert.equal((await(await send("audio/webm",2000)).json()).text,"hello there");
+ assert.equal((await send("audio/webm",10)).status,400);assert.equal((await send("text/plain",2000)).status,400);assert.equal((await send("audio/webm",2000,"")).status,401);
+ const seen=[];t.mock.method(globalThis,"fetch",async url=>{seen.push(url);return new Response("png",{headers:{"content-type":"image/png"}})});
+ assert.equal((await request("/icon/example.com")).headers.get("content-type"),"image/png");
+ for(const bad of ["/icon/localhost","/icon/a.com%2F..","/icon/a.com&x=1"])assert.equal((await request(bad)).status,404);
+ assert.deepEqual(seen,["https://www.google.com/s2/favicons?sz=64&domain=example.com"]);
+ const live=await request("/preview");assert.match(live.headers.get("content-security-policy"),/^sandbox allow-scripts; default-src 'none'/);
 });

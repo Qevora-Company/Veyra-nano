@@ -1,4 +1,5 @@
 import {el,copy} from "/shared.js";
+import * as canvas from "/canvas.js";
 export function save(name,text,type="text/plain"){
  const a=el("a");a.href=URL.createObjectURL(new Blob([text],{type:type+";charset=utf-8"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 }
@@ -25,15 +26,8 @@ function snippet(info,text,done){
  const box=el("section",undefined,"snippet"),bar=el("div"),pre=el("pre"),code=el("code");
  const button=(label,fn)=>{const b=el("button",label,"tiny");b.type="button";b.onclick=()=>fn(b);return b};
  bar.append(el("strong",name),button("Wrap",b=>b.textContent=pre.classList.toggle("wrapped")?"Unwrap":"Wrap"),button("Copy",b=>copy(text,b)),button("Download",()=>save(name,text)));
- if(done&&["html","svg"].includes(ext))bar.append(button("Preview",b=>{
-  const open=box.querySelector("iframe");
-  if(open){box.querySelector(".full-preview")?.remove();open.remove();b.textContent="Preview";return}
-  // The page runs its own scripts in an isolated origin: no cookies, no network, no access to Veyra.
-  const frame=el("iframe"),form=el("form"),field=el("input");frame.setAttribute("sandbox","allow-scripts");frame.title="Preview of "+name;frame.name="preview-"+crypto.randomUUID();
-  form.method="post";form.action="/preview";form.target=frame.name;form.hidden=true;field.type="hidden";field.name="html";field.value=text;form.append(field);
-  const full=button("Full screen",()=>frame.requestFullscreen?.());full.classList.add("full-preview");
-  box.append(full,frame,form);form.submit();form.remove();b.textContent="Close preview";
- }));
+ // The page runs its own scripts in an isolated origin: no cookies, no network, no access to Veyra.
+ if(done&&["html","svg"].includes(ext))bar.append(button("Preview",()=>canvas.show(text,name)));
  if(["txt","md","csv"].includes(ext))code.textContent=text;else highlight(code,ext,text);
  pre.append(code);box.append(bar,pre);return box;
 }
@@ -91,10 +85,34 @@ function blocks(parent,text){
   parent.append(p);
  }
 }
+const hostOf=url=>{try{return new URL(url).hostname.replace(/^www\./,"")}catch{return ""}};
+function icon(url){
+ const host=new URL(url).hostname,img=el("img");img.alt="";img.width=img.height=20;img.src="/icon/"+host;
+ img.onerror=()=>img.replaceWith(el("b",hostOf(url)[0].toUpperCase()));return img;
+}
+const link=(a,url)=>{a.href=url;a.target="_blank";a.rel="noopener noreferrer nofollow";return a};
+// Searched sites as cards: an icon, the site's name and the page title.
+export function sourceCards(items){
+ const list=el("ul",undefined,"sites");
+ items.forEach((x,i)=>{const li=el("li"),a=link(el("a"),x.url),words=el("span");a.title=x.url;words.append(el("strong",hostOf(x.url)),el("small",x.title));a.append(icon(x.url),words,el("i",String(i+1)));li.append(a);list.append(li)});
+ return list;
+}
+// [1] in the text becomes a small chip with the site's icon.
+function cite(root,items){
+ const walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),found=[];
+ while(walk.nextNode())if(/\[\d{1,2}\]/.test(walk.currentNode.data)&&!walk.currentNode.parentElement.closest("a,code,pre"))found.push(walk.currentNode);
+ for(const node of found)node.replaceWith(...node.data.split(/(\[\d{1,2}\])/).map(part=>{
+  const x=items[Number(part.match(/^\[(\d{1,2})\]$/)?.[1])-1];if(!x)return part;
+  const a=link(el("a",undefined,"cite"),x.url);a.title=x.title;a.setAttribute("aria-label","Source: "+x.title);a.append(icon(x.url));return a;
+ }));
+}
+const SOURCES=/\n\n\*\*Sources\*\*\n((?:\d+\. \[[^\]\n]*\]\(https?:\/\/[^\s)]+\)\n?)+)\s*$/;
 // done=false while streaming: an unfinished code fence still renders, without preview.
 export function format(parent,text,done=true){
  const nodes=el("div");
- let rest=text;
+ let rest=text,sources=[];
+ const listed=rest.match(SOURCES);
+ if(listed){rest=rest.slice(0,listed.index);sources=[...listed[1].matchAll(/\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g)].map(m=>({title:m[1],url:m[2]})).filter(x=>hostOf(x.url))}
  const approach=rest.match(/^\s*Approach:\s*([^\n]+)\n/i);
  if(approach){
   const d=el("details",undefined,"activity-log");d.append(el("summary","Approach"),el("p",approach[1]));nodes.append(d);rest=rest.slice(approach[0].length);
@@ -105,5 +123,6 @@ export function format(parent,text,done=true){
   const n=part.indexOf("\n");
   nodes.append(snippet(n<0?"":part.slice(0,n).trim(),(n<0?part:part.slice(n+1)).replace(/\n$/,""),done||i<parts.length-1));
  });
+ if(sources.length){cite(nodes,sources);const d=el("div",undefined,"web-log");d.append(el("span","Sources"),sourceCards(sources));nodes.append(d)}
  parent.replaceChildren(...nodes.childNodes);
 }

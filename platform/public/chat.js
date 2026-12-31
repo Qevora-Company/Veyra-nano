@@ -1,7 +1,8 @@
 import {initWorkspace,workspacePage,expandPluginMessage,offerPluginImport,hasPluginMention,mentioned} from "/workspace.js";
 import {voice,bestVoice} from "/voice.js";
 import * as sound from "/speech.js";
-import {save,format} from "/markdown.js";
+import {save,format,sourceCards} from "/markdown.js";
+import * as canvas from "/canvas.js";
 import {find} from "/library.js";
 import {mark} from "/mark.js";
 import {offerModels,pickModel,modelName,initProfile,meters,identities,$,api,el,setText,copy,stream} from "/shared.js";
@@ -19,7 +20,7 @@ function context(){
  const text=agent?"Agent · "+agent.name:project?"Project · "+project.name:"";
  setText("context-chip",text);$("context-chip").hidden=!text;
 }
-function newChat(){if(workspacePage){location.assign("/chat");return}if(busy)return;if(call.active)call.stop();chatId=null;project=null;agent=null;context();title();$("messages").replaceChildren();$("welcome").hidden=false;warn("");prompt.value="";prompt.focus();closeRail();drawHistory()}
+function newChat(){if(workspacePage){location.assign("/chat");return}if(busy)return;canvas.close();if(call.active)call.stop();chatId=null;project=null;agent=null;context();title();$("messages").replaceChildren();$("welcome").hidden=false;warn("");prompt.value="";prompt.focus();closeRail();drawHistory()}
 $("signin").onclick=auth;$("account-button").onclick=auth;$("new-chat").onclick=newChat;$("menu").onclick=()=>$("rail").classList.toggle("open");
 $("plugins").onclick=$("browse").onclick=()=>location.assign("/plugins");
 
@@ -132,41 +133,58 @@ async function cloud(message,shown,used,query){
  const search=$("search").getAttribute("aria-pressed")==="true";
  setBusy(true);warn("");
  const pending=showMessage("user",shown),waiting=showMessage("assistant",""),bubble=waiting.querySelector(".bubble"),body=waiting.querySelector(".answer");
- const label=nameOf(model.value),mode=thinking.getAttribute("aria-pressed")==="true"?"thinking":"fast";
+ const spoken_=call.active;
+ const label=nameOf(model.value),mode=!spoken_&&thinking.getAttribute("aria-pressed")==="true"?"thinking":"fast";
  const start=performance.now(),seconds=()=>((performance.now()-start)/1000).toFixed(1)+" s";
- const live=el("div",undefined,"activity"),timer=el("span");timer.setAttribute("aria-hidden","true");
- live.append(el("i"),el("span",search?"Searching the web":label+(mode==="thinking"?" is thinking":" is replying")),timer);bubble.prepend(live);
+ // What Veyra is doing now and what it has done, from the reply's own events.
+ const live=el("div",undefined,"work"),list=el("ol"),timer=el("span");timer.setAttribute("aria-hidden","true");live.append(list);bubble.prepend(live);
+ const done=[];let current=null;
+ const step=(key,text)=>{
+  if(current?.key===key){current.label.textContent=text;return}
+  if(current){current.li.className="done";done.push(current.label.textContent)}
+  const li=el("li",undefined,"now"),label=el("span",text);li.append(el("i"),label,timer);list.append(li);current={key,li,label};
+ };
+ if(search)step("search","Searching the web");else if(mode==="thinking")step("think",label+" is thinking");else step("write",label+" is replying");
  const tick=setInterval(()=>timer.textContent=seconds(),200);
- let answer="",first=null,finished=null,frame=0,thought=null,sites=0;
+ let answer="",first=null,finished=null,frame=0,thought=null,sites=null;
+ canvas.reset();
  const think=text=>{
+  step("think",label+" is thinking");
   if(!thought){const d=el("details",undefined,"thinking-log");d.open=true;d.append(el("summary","Thinking…"),el("div"));body.before(d);thought=d}
   const box=thought.lastChild,stick=nearBottom();box.append(text);box.scrollTop=box.scrollHeight;if(stick)toBottom();
  };
  const thoughtDone=()=>{if(thought?.open){thought.open=false;thought.firstChild.textContent="Thought for "+seconds()}};
  const showSites=(items,ok,scope)=>{
-  live.querySelector("span").textContent=label+(mode==="thinking"?" is thinking":" is replying");
-  const d=el("div",undefined,"web-log"),list=el("ul");sites=items.length;
-  d.append(el("span",ok?"Visited "+items.length+(scope==="wikipedia"?" Wikipedia "+(items.length===1?"page":"pages"):items.length===1?" site":" sites"):"Web search didn’t work this time."));
-  for(const x of items){const li=el("li"),a=el("a",new URL(x.url).hostname.replace(/^www\./,""));a.href=x.url;a.title=x.title;a.target="_blank";a.rel="noreferrer noopener";li.append(a);list.append(li)}
-  d.append(list);body.before(d);
+  const noun=scope==="wikipedia"?"Wikipedia page":"site";
+  step("search",ok?"Read "+items.length+" "+noun+(items.length===1?"":"s"):"Web search didn’t work this time");
+  if(ok){sites=el("div",undefined,"web-log");sites.append(sourceCards(items));body.before(sites)}
+  if(mode!=="thinking")step("write",label+" is replying");
  };
- const paint=()=>{frame=0;const stick=nearBottom();format(body,answer,false);if(stick)toBottom()};
+ const paint=()=>{
+  frame=0;const stick=nearBottom();format(body,answer,false);if(stick)toBottom();
+  const page=canvas.pageIn(answer);
+  if(!page)return;
+  step("build",(page.closed?"Built ":"Building ")+page.name+" · "+page.html.split("\n").length+" lines");
+  if(!page.closed)canvas.live(page.html,page.name);
+ };
  controller=new AbortController();
- const steps=()=>[...used,"Sent to "+label+(mode==="thinking"?" in thinking mode":""),first?"First words after "+first:null,finished?.usage?.total_tokens?finished.usage.total_tokens.toLocaleString()+" tokens":null].filter(Boolean);
+ const steps=()=>[...used,"Sent to "+label+(mode==="thinking"?" in thinking mode":""),...done,current?.label.textContent,first?"First words after "+first:null,finished?.usage?.total_tokens?finished.usage.total_tokens.toLocaleString()+" tokens":null].filter(Boolean);
  let failure=null;
  try{
-  await stream("/api/chat",{chat_id:chatId,project_id:chatId?undefined:project?.id,instructions:agent?.instructions,model:model.value,message,mode,search,query},event=>{
+  await stream("/api/chat",{chat_id:chatId,project_id:chatId?undefined:project?.id,instructions:agent?.instructions,model:model.value,message,mode,search,query,voice:spoken_},event=>{
    if(event.chat_id&&!event.done)chatId=event.chat_id;
    if(event.sources)showSites(event.sources,event.searched,event.scope);
    if(event.thinking)think(event.thinking);
-   if(event.delta){thoughtDone();first??=seconds();answer+=event.delta;body.classList.add("streaming");frame||=requestAnimationFrame(paint)}
+   if(event.delta){thoughtDone();if(current?.key!=="build")step("write",label+" is writing");first??=seconds();answer+=event.delta;body.classList.add("streaming");frame||=requestAnimationFrame(paint)}
    if(event.error)failure=event.error;
    if(event.done)finished=event;
   },controller.signal);
   if(failure)throw Error(failure);
   if(!finished)throw Error("The reply was interrupted.");
  }catch(e){failure=e.name==="AbortError"?"stopped":e.message}
- clearInterval(tick);thoughtDone();if(frame)cancelAnimationFrame(frame);live.remove();body.classList.remove("streaming");controller=null;
+ clearInterval(tick);thoughtDone();if(frame)cancelAnimationFrame(frame);live.remove();sites?.remove();
+ const page=canvas.pageIn(answer);
+ if(page?.html.trim()&&!spoken_)canvas.finish(page.html,page.name);body.classList.remove("streaming");controller=null;
  if(!answer){
   waiting.remove();pending.remove();if(failure==="stopped")chatId=$("messages").children.length?chatId:null;
   prompt.value=shown===message?shown:shown+prompt.value;if(!$("messages").children.length)$("welcome").hidden=false;
@@ -211,7 +229,7 @@ prompt.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComp
 // History
 async function openChat(id){
  if(workspacePage){location.assign("/chat?conversation="+encodeURIComponent(id));return}
- if(busy)return;if(call.active)call.stop();
+ if(busy)return;if(call.active)call.stop();canvas.close();
  try{
   const data=await api("/api/chats/"+encodeURIComponent(id));chatId=data.chat.id;agent=null;
   project=projects.find(p=>p.id===chats.find(c=>c.id===chatId)?.project_id)||null;context();title(data.chat.title);
