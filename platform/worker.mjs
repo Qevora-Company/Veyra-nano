@@ -37,7 +37,8 @@ const enabled=(env,model)=>isUncensored(model)?uncensoredReady(env):!originReady
 const DEV_PAGES={"/developers":"overview","/developers/models":"models","/developers/playground":"playground","/developers/keys":"keys","/developers/usage":"usage","/developers/agents":"agents","/developers/credits":"credits","/developers/plans":"plans","/developers/docs":"api","/developers/status":"service","/developers/account":"account"};
 const ADMIN_PAGE=/^\/admin\/([a-f0-9]{64})$/;
 const APP_SIGNIN=/^\/app\/signin\?challenge=[A-Za-z0-9_-]{43}$/;
-const safeReturn=s=>ADMIN_PAGE.test(s||"")||APP_SIGNIN.test(s||"")||["/chat","/plugins","/skills","/projects","/plans"].includes(s)||Object.hasOwn(DEV_PAGES,s)?s:"/chat";
+const STUDIO_SIGNIN=/^\/studio\/signin\?port=\d{4,5}&challenge=[A-Za-z0-9_-]{43}&state=[a-f0-9]{16,64}&want=(?:veyra|github)$/;
+const safeReturn=s=>ADMIN_PAGE.test(s||"")||APP_SIGNIN.test(s||"")||STUDIO_SIGNIN.test(s||"")||["/chat","/plugins","/skills","/projects","/plans"].includes(s)||Object.hasOwn(DEV_PAGES,s)?s:"/chat";
 function developerPage(html,path){
  const id=DEV_PAGES[path];
  const match=html.match(/<main class="dev-content" id="console-content">([\s\S]*?)<\/main>/);
@@ -79,11 +80,11 @@ const quota=async(env,uid,subject,period,max)=>await isAdmin(env,uid)||limit(env
 const isClosed=async env=>(await first(env,"SELECT value FROM site WHERE key='closed'"))?.value==="1";
 const CLOSED_PAGE='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Veyra is closed for now</title><link rel="stylesheet" href="/app.css"></head><body><main class="app-signin"><h1>Veyra is closed for now</h1><p>Please come back later. Your chats are safe.</p><p><a href="/auth/github?next=/chat">Admin sign-in with GitHub</a></p><p><a href="/login">Admin sign-in with email</a></p></main></body></html>';
 // Sign-in, the dashboard and public files stay reachable while closed, so an admin can always get back in.
-const OPEN_API=["/api/me","/api/status","/api/capabilities","/api/health","/api/admin","/api/logout","/api/password","/api/password/setup","/api/app/session"];
+const OPEN_API=["/api/me","/api/status","/api/capabilities","/api/health","/api/admin","/api/logout","/api/password","/api/password/setup","/api/app/session","/api/studio/session"];
 async function shut(req,env,p){
  if(p.startsWith("/auth/")||p==="/verify-email"||OPEN_API.includes(p))return null;
  const api=p.startsWith("/api/")||p.startsWith("/v1/");
- const page=["/","/chat","/register","/plugins","/skills","/projects","/plans","/home","/tools","/models","/docs","/status","/credits","/app/signin"].includes(p)||p.startsWith("/developers");
+ const page=["/","/chat","/register","/plugins","/skills","/projects","/plans","/home","/tools","/models","/docs","/status","/credits","/app/signin","/studio/signin"].includes(p)||p.startsWith("/developers");
  if(!api&&!page)return null;
  if(!await isClosed(env))return null;
  const user=p.startsWith("/v1/")?await apiUser(req,env):await session(req,env);
@@ -434,14 +435,16 @@ async function linkKey(req){
 async function linkStart(req,env,url,provider){
  if(url.searchParams.get("connect")!=="1")return safeReturn(url.searchParams.get("next"));
  if(!await session(req,env))return null;
- return "link:"+provider+":"+await sessionDigest(req);
+ const back=url.searchParams.get("next")||"";
+ return "link:"+provider+":"+await sessionDigest(req)+(STUDIO_SIGNIN.test(back)?"|"+back:"");
 }
 async function linkFinish(req,env,provider,record,identity,access,expires,cookieName){
- if(record.redirect_to!=="link:"+provider+":"+await sessionDigest(req)||!await session(req,env))return err("Sign in again to connect",401);
+ const [marker,back]=record.redirect_to.split("|");
+ if(marker!=="link:"+provider+":"+await sessionDigest(req)||!await session(req,env))return err("Sign in again to connect",401);
  const iv=crypto.getRandomValues(new Uint8Array(12));
  const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:enc.encode(provider)},await linkKey(req),enc.encode(access));
  await run(env,"INSERT OR REPLACE INTO connections VALUES(?,?,?,?,?)",await sessionDigest(req),provider,identity,b64(iv)+"."+b64(encrypted),now()+Math.min(expires||3600,604800));
- return redirect("/chat?connected="+provider,[cookie(cookieName,"",0)]);
+ return redirect(STUDIO_SIGNIN.test(back||"")?back:"/chat?connected="+provider,[cookie(cookieName,"",0)]);
 }
 async function plugin(req,env,uid,provider){
  const digest=await sessionDigest(req);
@@ -565,7 +568,7 @@ async function issueEmailSession(env,email,next,verified){
  if(verified)rows.push(query(env,"INSERT INTO verified_sessions VALUES(?,?)",h,now()+600));
  await env.DB.batch(rows);
  const c=cookie("__Host-qevora",raw,604800);
- return verified?redirect(APP_SIGNIN.test(next||"")?next:safeReturn(next)+"?security=1",[c,cookie("__Host-qverify","",0)]):json({ok:true},200,{"set-cookie":c});
+ return verified?redirect(APP_SIGNIN.test(next||"")||STUDIO_SIGNIN.test(next||"")?next:safeReturn(next)+"?security=1",[c,cookie("__Host-qverify","",0)]):json({ok:true},200,{"set-cookie":c});
 }
 const decode64=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
 async function verifyEmail(req,env,url){
@@ -954,6 +957,61 @@ async function appSession(req,env){
  await run(env,"INSERT INTO sessions VALUES(?,?,?)",await hash(raw),row.user_id,now()+604800);
  return json({ok:true},200,{"set-cookie":cookie("__Host-qevora",raw,604800)});
 }
+// Qore Studio runs on the person's own computer. It gets a Veyra API key or their GitHub token only after they press the button.
+const studioFields=v=>{
+ const port=Number(v.port);
+ return /^\d{4,5}$/.test(v.port||"")&&port>=1024&&port<=65535&&/^[A-Za-z0-9_-]{43}$/.test(v.challenge||"")&&/^[a-f0-9]{16,64}$/.test(v.state||"")&&["veyra","github"].includes(v.want)
+  ?"/studio/signin?port="+port+"&challenge="+v.challenge+"&state="+v.state+"&want="+v.want:null;
+};
+const githubLink=async(req,env)=>first(env,"SELECT identity,secret FROM connections WHERE session_hash=? AND provider='github' AND expires>?",await sessionDigest(req),now());
+// The key that seals a GitHub token for its two minutes comes from the code, which the server only keeps hashed.
+const codeKey=async code=>crypto.subtle.importKey("raw",await crypto.subtle.digest("SHA-256",enc.encode("qevora.studio.v1:"+code)),"AES-GCM",false,["encrypt","decrypt"]);
+async function studioPage(req,env,url){
+ const v=Object.fromEntries(url.searchParams),here=studioFields(v);
+ if(!here)return err("Start sign-in from Qore Studio.");
+ const user=await session(req,env);
+ if(!user)return redirect("/login?next="+encodeURIComponent(here));
+ const link=v.want==="github"?await githubLink(req,env):null;
+ if(v.want==="github"&&!link)return redirect("/auth/github?connect=1&next="+encodeURIComponent(here));
+ const gets=v.want==="veyra"?"a new Veyra API key named “Qore Studio”. It uses your plan’s request limits, and you can delete it on the developer platform.":"your GitHub access as <strong>"+escapeHtml(link.identity)+"</strong>. It can read and change <strong>all your repositories, including private ones</strong>. You can revoke it in GitHub under Settings, Applications.";
+ return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect Qore Studio</title><link rel="stylesheet" href="/app.css"></head><body><main class="app-signin"><h1>Connect Qore Studio</h1><p>You are signed in as <strong>'+escapeHtml(user.name)+'</strong>. Qore Studio on this computer will get '+gets+'</p><p>Press the button only if you just asked for this in Qore Studio.</p><button type="button" id="open" class="primary" data-port="'+Number(v.port)+'" data-challenge="'+v.challenge+'" data-state="'+v.state+'" data-want="'+v.want+'">Connect Qore Studio</button><p id="note" role="status"></p></main><script type="module" src="/studio-signin.js"></script></body></html>',{headers:{...C,"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
+}
+async function studioCode(req,env,user){
+ const v=await body(req);
+ if(!studioFields(v))return err("Start sign-in from Qore Studio.");
+ if(!await limit(env,"studiocode:"+user.id,600,10))return err("Try again later",429);
+ const code=token();let secret=null;
+ if(v.want==="github"){
+  const link=await githubLink(req,env);if(!link)return err("Connect GitHub first.",401);
+  const [iv,cipher]=link.secret.split(".");
+  const access=await crypto.subtle.decrypt({name:"AES-GCM",iv:decode64(iv),additionalData:enc.encode("github")},await linkKey(req),decode64(cipher));
+  const fresh=crypto.getRandomValues(new Uint8Array(12));
+  const sealed=await crypto.subtle.encrypt({name:"AES-GCM",iv:fresh},await codeKey(code),enc.encode(JSON.stringify({login:link.identity,token:new TextDecoder().decode(access)})));
+  secret=b64(fresh)+"."+b64(sealed);
+ }
+ await env.DB.batch([query(env,"DELETE FROM studio_codes WHERE expires<?",now()),query(env,"INSERT INTO studio_codes VALUES(?,?,?,?,?,?)",await hash(code),user.id,v.challenge,v.want,secret,now()+120)]);
+ return json({code});
+}
+async function studioSession(req,env){
+ if(!await limit(env,"studiosession:"+await hash(req.headers.get("cf-connecting-ip")||"unknown"),600,20))return err("Try again later",429);
+ const fail=()=>err("Sign-in failed. Start again from Qore Studio.");
+ const {code,verifier}=await body(req);
+ if(typeof code!=="string"||typeof verifier!=="string"||!/^[a-f0-9]{64}$/.test(code)||verifier.length<43||verifier.length>128)return fail();
+ // The code is spent on first use, whatever the outcome.
+ const row=await first(env,"DELETE FROM studio_codes WHERE hash=? RETURNING user_id,challenge,want,secret,expires",await hash(code));
+ if(!row||row.expires<now()||b64url(await crypto.subtle.digest("SHA-256",enc.encode(verifier)))!==row.challenge)return fail();
+ if(await isClosed(env)&&!await isAdmin(env,row.user_id))return err("Veyra is closed for now.",503);
+ if(row.want==="github"){
+  const [iv,cipher]=row.secret.split(".");
+  return json(JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:decode64(iv)},await codeKey(code),decode64(cipher)))));
+ }
+ const raw="qv_"+token();
+ // Connecting again adds a key; only when all ten are taken does the oldest Studio key make room.
+ await run(env,"DELETE FROM api_keys WHERE id=(SELECT id FROM api_keys WHERE user_id=? AND name='Qore Studio' ORDER BY created LIMIT 1) AND (SELECT count(*) FROM api_keys WHERE user_id=?)>=10",row.user_id,row.user_id);
+ const made=await run(env,"INSERT INTO api_keys SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM api_keys WHERE user_id=?)<10",crypto.randomUUID(),row.user_id,await hash(raw),raw.slice(0,11),"Qore Studio",now(),row.user_id);
+ if(!made.meta.changes)return err("You already have ten API keys. Delete one first.",409);
+ return json({key:raw});
+}
 async function preview(req,url){
   if(req.headers.get("origin")!==url.origin)return err("Origin not allowed",403);
   const text=await req.text();
@@ -985,6 +1043,8 @@ async function handler(req,env,ctx){
     const user=await apiUser(req,env);if(!user)return err("Invalid API key",401);
     const output=await complete(env,user.id,await body(req));return output.response||json(output.result);
   }
+  // Studio's own program calls this, so there is no browser origin or cookie; the one-time code and its secret prove it.
+  if(p==="/api/studio/session"&&m==="POST")return studioSession(req,env);
   if(p.startsWith("/api/")){
     if(!["GET","HEAD"].includes(m)&&req.headers.get("origin")!==url.origin)return err("Origin not allowed",403);
     if(m==="POST"&&p==="/api/app/session")return appSession(req,env);
@@ -995,6 +1055,7 @@ async function handler(req,env,ctx){
 
     if(p==="/api/admin"&&["GET","POST"].includes(m))return admin(req,env,user);
     if(p==="/api/app/code"&&m==="POST")return appCode(req,env,user);
+    if(p==="/api/studio/code"&&m==="POST")return studioCode(req,env,user);
     if(p==="/api/speech"&&m==="POST")return speech(req,env,user.id);
     if(p==="/api/transcribe"&&m==="POST")return transcribe(req,env,user.id,url);
     if(p==="/api/plugins/mcp"&&m==="POST"){
@@ -1126,6 +1187,7 @@ async function handler(req,env,ctx){
   }
   if(p==="/developers/downloads"&&m==="GET")return redirect("/developers/models");
   if(p==="/app/signin"&&m==="GET")return appPage(req,env,url);
+  if(p==="/studio/signin"&&m==="GET")return studioPage(req,env,url);
   if(p==="/preview"&&m==="POST")return preview(req,url);
   if(p==="/preview"&&m==="GET")return new Response(LIVE,{headers:PREVIEW_HEADERS});
   if(m==="GET"&&p.startsWith("/icon/"))return siteIcon(p.slice(6));

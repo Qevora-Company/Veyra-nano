@@ -677,3 +677,31 @@ test("the owner makes admins, who have no limits, and can close Veyra to everyon
  assert.equal((await dash(boss,{closed:false})).status,200);assert.equal((await ask(visitor)).status,200);
  assert.equal((await dash(boss,{user_id:helperId,admin:false})).status,200);assert.notEqual((await(await request("/api/plan","GET",undefined,helper)).json()).admin,true);
 });
+
+test("Qore Studio gets an API key or the GitHub token only with the one-time code and its secret",async t=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=(await signup("Studio")).headers.get("set-cookie").split(";")[0];
+ const verifier="v".repeat(50),challenge=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))).toString("base64url"),state="ab12".repeat(5);
+ const page=want=>"/studio/signin?port=4123&challenge="+challenge+"&state="+state+"&want="+want;
+ const out=await request(page("veyra"));assert.equal(out.status,303);assert.equal(out.headers.get("location"),"/login?next="+encodeURIComponent(page("veyra")));
+ for(const bad of [page("veyra").replace("4123","80"),page("veyra").replace(state,"zz"),page("other")])assert.equal((await request(bad,"GET",undefined,cookie)).status,400);
+ assert.match(await(await request(page("veyra"),"GET",undefined,cookie)).text(),/Connect Qore Studio/);
+ const link=await request(page("github"),"GET",undefined,cookie);assert.equal(link.headers.get("location"),"/auth/github?connect=1&next="+encodeURIComponent(page("github")));
+ const code=async want=>(await(await request("/api/studio/code","POST",{port:"4123",challenge,state,want},cookie)).json()).code;
+ const swap=(body)=>worker.fetch(new Request("https://q.example/api/studio/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}),env);
+ assert.equal((await swap({code:await code("veyra"),verifier:"w".repeat(50)})).status,400);
+ const one=await code("veyra"),{key}=await(await swap({code:one,verifier})).json();assert.match(key,/^qv_[a-f0-9]{64}$/);
+ assert.equal((await swap({code:one,verifier})).status,400);
+ assert.equal((await worker.fetch(new Request("https://q.example/v1/models",{headers:{authorization:"Bearer "+key}}),env)).status,200);
+ // Link GitHub the way the site does, then hand the token over.
+ env.GITHUB_CLIENT_ID="id";env.GITHUB_CLIENT_SECRET="secret";
+ t.mock.method(globalThis,"fetch",async url=>url.includes("access_token")?Response.json({access_token:"gho_example"}):Response.json({id:7,login:"octo"}));
+ t.after(()=>{delete env.GITHUB_CLIENT_ID;delete env.GITHUB_CLIENT_SECRET});
+ const start=await request("/auth/github?connect=1&next="+encodeURIComponent(page("github")),"GET",undefined,cookie);
+ const oauthState=new URL(start.headers.get("location")).searchParams.get("state");
+ const back=await request("/auth/callback?code=c&state="+oauthState,"GET",undefined,cookie+"; __Host-qstate="+oauthState);
+ assert.equal(back.headers.get("location"),page("github"));
+ assert.match(await(await request(page("github"),"GET",undefined,cookie)).text(),/all your repositories/);
+ const two=await code("github");assert.doesNotMatch(JSON.stringify(db.prepare("SELECT * FROM studio_codes").all()),/gho_example/);
+ assert.deepEqual(await(await swap({code:two,verifier})).json(),{login:"octo",token:"gho_example"});
+});

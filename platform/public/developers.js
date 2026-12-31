@@ -85,12 +85,12 @@ async function planStatus(requested){
  await meters(result);if($("limits-guest"))$("limits-guest").hidden=true;
  if($("credit-windows")){
   const host=$("credit-windows");host.replaceChildren();
-  for(const [label,max,used,end] of [["5 hours",result.short,result.shortUsed,result.shortEnd],["Today",result.day,result.used,(Math.floor(Date.now()/86400000)+1)*86400],["This week",result.weekly,result.weekUsed,result.weekEnd]]){
+  if(result.admin)host.append(el("p","You are an admin: no request limits."));else for(const [label,max,used,end] of [["5 hours",result.short,result.shortUsed,result.shortEnd],["Today",result.day,result.used,(Math.floor(Date.now()/86400000)+1)*86400],["This week",result.weekly,result.weekUsed,result.weekEnd]]){
    const card=el("article"),p=el("progress");p.max=max;p.value=used;card.append(el("span",label),el("b",String(Math.max(0,max-used))),el("span","of "+max+" requests left"),p,el("span",end?"Resets "+new Date(end*1000).toLocaleString():"Starts on first use"));host.append(card)
   }
   setText("credit-note",result.tier.toUpperCase()+" plan."+(result.remaining===null?"":" The shared preview has "+result.remaining+" requests left today."));
  }
- setText("plan-status",result.tier.toUpperCase()+" · "+result.used+" of "+result.day+" daily requests used"+(result.remaining===null?"":" · "+result.remaining+" left in the shared preview")+(result.requested?" · "+result.requested+" requested":""));
+ setText("plan-status",result.admin?"Admin · no request limits":result.tier.toUpperCase()+" · "+result.used+" of "+result.day+" daily requests used"+(result.remaining===null?"":" · "+result.remaining+" left in the shared preview")+(result.requested?" · "+result.requested+" requested":""));
  if($("plan-meter")){$("plan-meter").hidden=false;const host=$("plan-meter");host.replaceChildren();for(const [label,used,max,end] of [["5 hours",result.shortUsed,result.short,result.shortEnd],["This week",result.weekUsed,result.weekly,result.weekEnd]]){const p=el("progress");p.max=max;p.value=used;host.append(el("strong",label+" · "+used+" of "+max),p,el("p",end?"Resets "+new Date(end*1000).toLocaleString():"Starts on first use"))}}
  for(const b of document.querySelectorAll("[data-plan]")){b.disabled=b.dataset.plan===result.tier;b.textContent=b.disabled?"Active":b.dataset.plan===result.requested?"Cancel request":"Request "+(b.dataset.plan==="team"?"Team":"Plus");b.onclick=()=>planStatus(result.requested===b.dataset.plan?null:b.dataset.plan).catch(e=>setText("plan-status",e.message))}
 }

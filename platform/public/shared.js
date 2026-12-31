@@ -41,7 +41,7 @@ export function identities(status){
  for(const [id,active] of Object.entries({google:status.google,github:status.githubOAuth,email:status.email})){
   $(id).hidden=!active;
   const requested=new URLSearchParams(location.search).get("next");
-  const destination=["/plugins","/skills","/projects","/plans"].includes(requested)||/^\/developers(?:\/(?:models|playground|downloads|keys|usage|agents|credits|plans|docs|status|account))?$/.test(requested||"")||/^\/app\/signin\?challenge=[A-Za-z0-9_-]{43}$/.test(requested||"")?requested:location.pathname;
+  const destination=["/plugins","/skills","/projects","/plans"].includes(requested)||/^\/developers(?:\/(?:models|playground|downloads|keys|usage|agents|credits|plans|docs|status|account))?$/.test(requested||"")||/^\/app\/signin\?challenge=[A-Za-z0-9_-]{43}$/.test(requested||"")||/^\/studio\/signin\?port=\d{4,5}&challenge=[A-Za-z0-9_-]{43}&state=[a-f0-9]{16,64}&want=(?:veyra|github)$/.test(requested||"")?requested:location.pathname;
   $(id).href="/auth/"+id+"?next="+encodeURIComponent(destination);
  }
  if(new URLSearchParams(location.search).has("security")){

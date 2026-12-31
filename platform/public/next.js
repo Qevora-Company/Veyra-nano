@@ -63,7 +63,7 @@ if(dialog){
  function gesture(){if(dialog.open&&!spoken){sound.unlock().then(()=>{if(spoken)return;if(waiting){serial++;synth?.cancel();waiting=false}greet()})}}
  document.addEventListener("click",gesture,{capture:true,passive:true});
  document.addEventListener("keydown",gesture,{capture:true});
- const destination=pathname=>["/plugins","/skills","/projects","/plans"].includes(pathname)||/^\/developers(?:\/(?:models|playground|downloads|keys|usage|agents|credits|plans|docs|status|account))?$/.test(pathname||"")||/^\/app\/signin\?challenge=[A-Za-z0-9_-]{43}$/.test(pathname||"")?pathname:"/chat";
+ const destination=pathname=>["/plugins","/skills","/projects","/plans"].includes(pathname)||/^\/developers(?:\/(?:models|playground|downloads|keys|usage|agents|credits|plans|docs|status|account))?$/.test(pathname||"")||/^\/app\/signin\?challenge=[A-Za-z0-9_-]{43}$/.test(pathname||"")||/^\/studio\/signin\?port=\d{4,5}&challenge=[A-Za-z0-9_-]{43}&state=[a-f0-9]{16,64}&want=(?:veyra|github)$/.test(pathname||"")?pathname:"/chat";
  const next=destination(new URLSearchParams(location.search).get("next"));
  const access=$("access");
  const links=element("nav",null,"auth-mode-links");
