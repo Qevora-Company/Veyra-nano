@@ -13,7 +13,19 @@ def adb(*a, raw=False, check=False):
 
 def shot(name): open(f"{OUT}/{name}.png", "wb").write(adb("exec-out", "screencap", "-p", raw=True))
 
+# A fresh emulator updates Google Play services, and Android then closes every app that uses its fonts.
+# That is the system's doing, so open the app again. Any other way of closing still fails the check.
+UPDATED = rf"Killing \d+:{APP}/\S+ \(adj \S+\): depends on provider com\.google\.android\.gms/"
+reopened = 0
+def reopen():
+    global reopened
+    closed = len(re.findall(UPDATED, adb("logcat", "-d", "-s", "ActivityManager:I")))
+    if closed > reopened:
+        reopened = closed; print("Google Play services updated and Android closed the app, so opening it again", flush=True)
+        adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity"); time.sleep(6)
+
 def screen():
+    reopen()
     adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
     return adb("shell", "cat", "/sdcard/ui.xml")
 
@@ -51,7 +63,7 @@ if int(re.search(r", (\d+)\.", version).group(1)) < 108:
 step("the opening finishes and the live chat shows", bool(wait(CHAT, 60)))
 shot("chat")
 
-closed = bool(find("Veyra is closed", screen())); print("the site is", "closed" if closed else "open")
+wait(CHAT, 30); closed = bool(find("Veyra is closed", screen())); print("the site is", "closed" if closed else "open")
 if step("Sign in button is there", bool(at := wait("Admin sign-in with GitHub" if closed else "^Sign in$", 10))):
     if not closed: adb("shell", "input", "tap", *map(str, at)); time.sleep(3); shot("signin")
     if closed or step("Continue with Google is there", bool(at := wait("Continue with Google", 15))):
