@@ -785,3 +785,14 @@ test("a video reply without its fence still plays, and asking politely for a pic
  const out=sse(await(await request("/api/chat","POST",{model:"nova-loom",message:"can i have cool image about ramadan",stream:true},cookie)).text());
  assert.match(out.find(e=>e.delta).delta,/\[\[choose:Human\|AI\]\]/);
 });
+
+test("pictures come from Pollinations when its key is set, within each plan's number a day",async t=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=(await signup("Pollinator")).headers.get("set-cookie").split(";")[0];let asked=0;
+ env.AI={run:async id=>{assert.doesNotMatch(id,/flux/);return {choices:[{message:{content:"a fox"}}]}}};env.POLLINATIONS_API_KEY="sk_test";
+ t.mock.method(globalThis,"fetch",async(url,init)=>{assert.match(url,/^https:\/\/gen\.pollinations\.ai\/image\/a%20fox\?/);assert.equal(init.headers.authorization,"Bearer sk_test");asked++;return new Response(new Uint8Array([255,216,255]),{headers:{"content-type":"image/jpeg"}})});
+ t.after(()=>{delete env.AI;delete env.POLLINATIONS_API_KEY});
+ const draw=()=>request("/api/chat","POST",{model:"veyra-kestrel",message:"draw me a picture of a fox",stream:true},cookie);
+ for(let i=0;i<2;i++)assert.match(sse(await(await draw()).text()).find(e=>e.delta).delta,/\/media\//);
+ const over=await draw();assert.equal(over.status,429);assert.match((await over.json()).error.message,/2 pictures a day/);assert.equal(asked,2);
+});

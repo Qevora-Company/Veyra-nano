@@ -938,7 +938,17 @@ const LOOKS={human:" The picture must look human-made: a realistic photograph or
 const PAINTER="You write prompts for an image generator. Read the conversation and answer with one English prompt under 500 characters for the picture in the last message: subject, setting, style, light, colours. Put no words, titles or captions in the picture unless the user asks for them; quote any text they ask for. Answer with the prompt only. If it asks for nudity, sexual content, a sexualised or harmed child, graphic gore, or a realistic picture of a named real person, answer exactly REFUSE.";
 // FLUX.2 klein is the better painter but costs about eight times more of the allowance, so a few pictures a day use it
 // and the rest use FLUX schnell. Both make real pictures; nothing is ever drawn with code.
+// With a Pollinations key the picture comes from there first; Cloudflare is the other painter.
+async function pollinate(env,prompt){
+  const r=await fetch("https://gen.pollinations.ai/image/"+encodeURIComponent(prompt.slice(0,900))+"?"+new URLSearchParams({model:"black-forest-labs/flux.1-schnell",width:"768",height:"768",seed:String(crypto.getRandomValues(new Uint32Array(1))[0]%1e9)}),{headers:{authorization:"Bearer "+env.POLLINATIONS_API_KEY},signal:AbortSignal.timeout(60000)});
+  if(!r.ok||!/^image\/(jpeg|png)/.test(r.headers.get("content-type")||""))throw Error("pollinations "+r.status);
+  const bytes=new Uint8Array(await r.arrayBuffer());let binary="";for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
+  const image=btoa(binary);
+  if(image.length>1800000)throw Error("pollinations size");
+  return image;
+}
 async function paint(env,prompt){
+  if(env.POLLINATIONS_API_KEY)try{return await pollinate(env,prompt)}catch(e){console.error("Qevora painter failed",String(e?.message).slice(0,60));if(!env.AI)throw e}
   if(await limit(env,"image-best",86400,8))try{
     const form=new FormData();form.append("prompt",prompt);form.append("width","768");form.append("height","768");
     const packed=new Response(form);
@@ -954,19 +964,26 @@ async function keepPicture(env,uid,chatId,prompt){
   await run(env,"INSERT INTO images VALUES(?,?,?,?,?)",id,uid,chatId,image,now());
   return "!["+prompt.replace(/[\[\]()\n"]+/g," ").slice(0,160).trim()+"](/media/"+id+")";
 }
+const PICTURES_PER_DAY={free:2,plus:5,team:15};
+// Each plan has its own number of pictures a day; admins have no limit. Returns why not, or nothing.
+async function pictureLimit(env,uid){
+  const {tier}=await plan(env,uid),most=PICTURES_PER_DAY[tier]??PICTURES_PER_DAY.free;
+  if(!await quota(env,uid,"image:"+uid,86400,most))return "Your plan makes "+most+" pictures a day. Try again tomorrow or ask for a bigger plan on the Plans page.";
+  if(!await quota(env,uid,"image-all",86400,40))return "Today’s shared pictures are used up. Try again tomorrow.";
+}
 const NO_PICTURES="Today’s free pictures are used up. Cloudflare gives new ones within a day. Chat still works.";
 // Nova Loom can ask for a picture itself, for any wording the checks above did not catch.
 const ASKS_PICTURE=/\[\[image:\s*([^\]\n]{3,900})\]\]/i;
 async function pictureFor(env,uid,chatId,prompt){
-  if(!env.AI)return "Images are unavailable.";
-  if(!await quota(env,uid,"image:"+uid,86400,10)||!await quota(env,uid,"image-all",86400,40))return "Today's image allowance is used up.";
+  if(!env.AI&&!env.POLLINATIONS_API_KEY)return "Images are unavailable.";
+  const over=await pictureLimit(env,uid);if(over)return over;
   try{return await keepPicture(env,uid,chatId,prompt)}
   catch(e){console.error("Qevora image failed",String(e?.message).slice(0,60));return SPENT.test(String(e?.message))?NO_PICTURES:"The picture could not be made. Try other words."}
 }
 async function imageChat(env,uid,data,save,chatId){
   const gate=await admit(env,uid,data);if(gate.response)return gate.response;
   if(!env.AI)return err("Images are unavailable",503);
-  if(!await quota(env,uid,"image:"+uid,86400,10)||!await quota(env,uid,"image-all",86400,40))return err("Today's image allowance is used up",429);
+  const over=await pictureLimit(env,uid);if(over)return err(over,429);
   const {readable,writable}=new TransformStream(),writer=writable.getWriter();
   const send=async value=>{try{await writer.write(enc.encode("data: "+JSON.stringify(value)+"\n\n"))}catch{}};
   return {stream:readable,run:async()=>{
