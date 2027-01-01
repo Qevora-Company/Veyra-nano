@@ -51,7 +51,7 @@ export function model(text,building){
  view.set(data.parts);current={model:data,name:data.name.replace(/[^\w-]+/g,"-")+".glb"};download.hidden=!data.parts.length;
 }
 export function videoIn(text){
- const m=text.match(/^[ \t]*```(video|json)[^\n]*\n([\s\S]*?)(^[ \t]*```|(?![\s\S]))/im);
+ const m=fenceVideo(text).match(/^[ \t]*```(video|json)[^\n]*\n([\s\S]*?)(^[ \t]*```|(?![\s\S]))/im);
  return m&&(m[1].toLowerCase()==="video"||/"scenes"[\s\S]*"elements"/.test(m[2]))?{text:m[2],closed:!!m[3]}:null;
 }
 export function picture(src,title){
@@ -62,7 +62,21 @@ export function picture(src,title){
 export const fresh=()=>{view=null;shown?.remove();shown=null};
 export function close(){clearTimeout(timer);timer=0;if(panel)clear();panel?.remove();document.body.classList.remove("canvas-open")}
 // Some answers close the fence on the same line as </html>.
-export const tidy=text=>text.replace(/(<\/(?:html|svg)>)[ \t]*```/gi,"$1\n```");
+export const tidy=text=>fenceVideo(text.replace(/(<\/(?:html|svg)>)[ \t]*```/gi,"$1\n```"));
+// Some models forget the fence and write "video" and then the scenes, which would show as text. Put the fence back.
+export function fenceVideo(text){
+ const m=/(^|\n)[ \t]*(?:\**video\**:?[ \t]*\n\s*)?(?=\{\s*"(?:name|scenes)"\s*:)/i.exec(text);
+ if(!m||(text.slice(0,m.index).match(/```/g)||[]).length%2)return text;
+ const from=text.indexOf("{",m.index);
+ if(!/"scenes"\s*:\s*\[/.test(text.slice(from)))return text;
+ let depth=0,quoted=false,end=text.length;
+ for(let i=from;i<text.length;i++){
+  const c=text[i];
+  if(quoted){if(c==="\\")i++;else if(c==='"')quoted=false}
+  else if(c==='"')quoted=true;else if(c==="{")depth++;else if(c==="}"&&!--depth){end=i+1;break}
+ }
+ return text.slice(0,m.index)+m[1]+"```video\n"+text.slice(from,end)+(depth?"":"\n```")+text.slice(end);
+}
 // The page inside an answer, finished or not.
 export function pageIn(text){
  const m=tidy(text).match(/^[ \t]*```(html|svg)([^\n]*)\n([\s\S]*?)(^[ \t]*```|(?![\s\S]))/im);

@@ -770,3 +770,18 @@ test("Nova Loom paints real pictures for any wording and never falls back to a d
  const out=await ask("and one more for the back page");
  assert.match(out.at(-1).appendix,/free pictures are used up/);assert.ok(ran.slice(made).every(id=>!id.includes("gpt-oss")));
 });
+
+test("a video reply without its fence still plays, and asking politely for a picture draws it",async()=>{
+ const source=readFileSync(new URL("../public/canvas.js",import.meta.url),"utf8");
+ const pick=source.slice(source.indexOf("export function fenceVideo"));
+ const fence=new Function(pick.slice(0,pick.indexOf("\n}\n")+3).replace("export ","")+"return fenceVideo")();
+ const json='{"name":"Coffee","scenes":[{"elements":[{"type":"text","text":"a } b"}]}]}';
+ assert.equal(fence("Approach: six scenes.\n\nvideo\n"+json+"\n\n**Sources**"),"Approach: six scenes.\n\n```video\n"+json+"\n```\n\n**Sources**");
+ assert.equal(fence("```video\n"+json+"\n```"),"```video\n"+json+"\n```");
+ assert.equal(fence('{"name":"not a video"}'),'{"name":"not a video"}');
+ assert.ok(fence(json.slice(0,40)).startsWith("```video\n"));
+ db.exec("DELETE FROM quotas");
+ const cookie=(await signup("Polite")).headers.get("set-cookie").split(";")[0];
+ const out=sse(await(await request("/api/chat","POST",{model:"nova-loom",message:"can i have cool image about ramadan",stream:true},cookie)).text());
+ assert.match(out.find(e=>e.delta).delta,/\[\[choose:Human\|AI\]\]/);
+});

@@ -25,7 +25,7 @@ export function highlight(code,ext,text){
 function snippet(info,text,done){
  const lang=info.split(/\s/)[0].toLowerCase();
  if(lang==="3d"||lang==="json"&&/"parts"[\s\S]*"shape"/.test(text))return modelCard(text,done);
- if(lang==="video"||lang==="json"&&/"scenes"[\s\S]*"elements"/.test(text))return videoCard(text,done);
+ if(lang==="video"||["json","","text","txt"].includes(lang)&&/"scenes"[\s\S]*"elements"/.test(text))return videoCard(text,done);
  if(lang==="mermaid"&&done){const chart=drawFlow(text);if(chart){const figure=el("figure",undefined,"diagram"),scroll=el("div"),copyCode=el("button","Copy diagram code","tiny");copyCode.type="button";copyCode.onclick=()=>copy(text,copyCode);scroll.append(chart);figure.append(scroll,copyCode);return figure}}
  const ext=EXT.get(lang)||(/^[a-z0-9]{1,10}$/.test(lang)?lang:"txt");
  const name=info.match(/[\w-]{1,60}\.[a-z0-9]{1,10}$/i)?.[0]||"snippet."+ext;
