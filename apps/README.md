@@ -1,30 +1,29 @@
 # Veyra apps
 
-The live site (`https://qevora-veyra.boykamel8989.workers.dev/chat`) in its own window, with an opening animation. New site features show up without a new app.
+Veyra for Windows, Mac, Linux and Android. Each app has its own screens and talks to the same server and account as the website.
 
 | Folder | What it is |
-| --- | --- |
-| `shared/` | The opening animation, used by both apps |
-| `desktop/` | Windows, Mac and Linux app (Electron) |
-| `android/` | Android 8 and newer (WebView, Java) |
+|---|---|
+| `ui/` | The screens, the same on every system. `kit/` holds copies of the website's answer parts (code, pictures, 3D, video, diagrams, voice); `node ui/sync.js <site public folder>` updates them. |
+| `core/` | The part written in Qore: it saves chats on the device and searches inside them. `core/make.sh` turns `main.qore` into `veyra-core.c`, which each system's C compiler builds. It never uses the network. |
+| `desktop/` | The window for Windows, Mac and Linux (Electron). |
+| `android/` | The Android app. |
+| `downloads/` | The download address. |
 
-## Build
+What is not Qore: the windows and screens, because Qore cannot draw them yet, and Veyra's answers, which come from the server.
 
-- Desktop: `cd desktop && npm ci && node node_modules/electron/install.js && npm run dist`. Each system builds its own package. `npm start` runs it without packaging.
-- Android: `cd android && ./gradlew assembleDebug`. A release needs `VEYRA_KEYSTORE` and `VEYRA_KEYSTORE_PASSWORD`; the key is not in this repository, and every update must use the same one.
+## Try it
 
-The "Veyra apps" workflow builds every package, installs it on Windows, macOS, Ubuntu and Android emulators, opens it and saves pictures. `Veyra --self-test=DIR` is what it runs on desktop, `android/smoke.py` on Android.
+```
+cd desktop && npm ci && npm start                 # the real server
+node ../ui/mock.js 4199                           # or a stand-in server with made-up chats
+VEYRA_TEST_SITE=http://127.0.0.1:4199 npm start
+```
 
-## Sign-in
+Android: `cd android && NDK=/path/to/ndk ./core.sh && ./gradlew assembleRelease`
 
-Google refuses sign-in inside app windows, so Google and GitHub sign-in open the normal browser:
+Updates on Android must be signed with the same key every time. Give it in `VEYRA_KEYSTORE` and `VEYRA_KEYSTORE_PASSWORD`; it is not in this repository.
 
-1. The app makes a random verifier and opens `/app/signin?challenge=<SHA-256 of it>`.
-2. After sign-in, the page's button opens `veyra://signin?code=<one-time code>`.
-3. The app posts the code and verifier to `/api/app/session`, which sets the normal session cookie.
+## Checks
 
-Another app that catches the code can't use it without the verifier. Email sign-in runs inside the app.
-
-## Not signed yet
-
-The Windows and Mac packages have no paid developer certificate, so both systems warn on first open.
+The "Veyra apps" workflow builds every app, uses every screen against the stand-in server, then installs the real package on Windows, Mac, Linux and three Android versions and opens it.

@@ -7,11 +7,15 @@ android {
         applicationId 'com.qevora.veyra'
         minSdk 26
         targetSdk 36
-        versionCode 1
-        versionName '1.0.0'
+        versionCode 2
+        versionName '2.0.0'
     }
-    // The opening animation is shared with the desktop app.
-    sourceSets.main.assets.srcDirs += '../../shared'
+    // The screens are shared with the desktop app. The Qore part is built by core.sh.
+    sourceSets.main.assets.srcDirs += '../../ui'
+    sourceSets.main.jniLibs.srcDirs = ['../core']
+    androidResources { ignoreAssetsPattern '!sync.js:!mock.js:!.*' }
+    // The Qore part is a program, and Android can only run it once it is unpacked.
+    packaging { jniLibs { useLegacyPackaging true } }
     buildFeatures { buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

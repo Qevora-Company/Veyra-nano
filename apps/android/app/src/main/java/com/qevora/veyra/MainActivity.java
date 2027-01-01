@@ -9,7 +9,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -27,7 +26,6 @@ import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
-import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -35,10 +33,12 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+import androidx.webkit.JavaScriptReplyProxy;
 import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -48,20 +48,25 @@ import java.util.Locale;
 import java.util.Set;
 import org.json.JSONObject;
 
-/** The live Veyra site in its own app, with the opening animation on top. */
+/**
+ * The Veyra app. Its screens come from inside the app, its chats are kept and searched by a small
+ * Qore program, and answers come from the Veyra server.
+ */
 public final class MainActivity extends Activity {
-    private static final int GROUND = Color.rgb(10, 12, 15), LIGHT = Color.rgb(242, 243, 245);
+    private static final int GROUND = Color.rgb(8, 9, 12), LIGHT = Color.rgb(238, 240, 244);
     private static final int PICK = 1, SAVE = 2, MIC = 3;
-    private static final String SPLASH = "https://appassets.androidplatform.net/assets/splash.html";
+    // The app's own files sit at the site's address, so the page may talk to the server directly.
+    private static final String HOME = Rules.SITE + "/native/index.html";
 
     private FrameLayout root, holder;
-    private WebView site, splash;
-    private boolean modern = true, splashLoaded, siteReady, siteFailed, light;
-    private String trouble, waitingCode;
+    private WebView site;
+    private boolean loaded, light;
+    private String waitingCode;
+    private Core core;
+    private JavaScriptReplyProxy page;
     private ValueCallback<Uri[]> picking;
     private PermissionRequest asking;
     private byte[] saving;
-    private final Runnable again = () -> { if (trouble != null && !isDestroyed()) site.loadUrl(Rules.SITE + "/chat"); };
     private TextToSpeech voice;
     private boolean voiceReady;
 
@@ -83,9 +88,9 @@ public final class MainActivity extends Activity {
         checkBrowser();
         site = makeSite();
         holder.addView(site, fill());
-        play();
+        core = new Core(new File(getApplicationInfo().nativeLibraryDir, "libveyracore.so"), new File(getFilesDir(), "chats"), this::tell);
         paint();
-        if (state == null || site.restoreState(state) == null) site.loadUrl(Rules.SITE + "/chat");
+        site.loadUrl(HOME);
         if (state == null) finishSignin(getIntent());
     }
 
@@ -93,67 +98,28 @@ public final class MainActivity extends Activity {
         return new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
     }
 
-    /** The site needs a browser part from late 2022 or newer. Phones normally update it by themselves. */
+    /** The app needs a browser part from early 2023 or newer. Phones normally update it by themselves. */
     private void checkBrowser() {
         PackageInfo part = WebViewCompat.getCurrentWebViewPackage(this);
         if (part == null || part.versionName == null) return;
-        try { modern = Integer.parseInt(part.versionName.split("\\.")[0]) >= 108; } catch (NumberFormatException e) { return; }
-        if (modern) return;
+        try { if (Integer.parseInt(part.versionName.split("\\.")[0]) >= 111) return; } catch (NumberFormatException e) { return; }
         new AlertDialog.Builder(this).setTitle("Update needed").setMessage("Veyra needs a newer version of Android System WebView to look and work right.")
             .setPositiveButton("Update", (d, w) -> browse(Uri.parse("https://play.google.com/store/apps/details?id=" + part.packageName)))
             .setNegativeButton("Not now", null).show();
     }
 
-    /* The opening */
-    @SuppressLint("SetJavaScriptEnabled") private void play() {
-        if (!modern) return;
-        splashLoaded = false;
-        final WebView own = splash = new WebView(this);
-        own.setBackgroundColor(Color.TRANSPARENT);
-        own.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        own.getSettings().setJavaScriptEnabled(true);
-        own.getSettings().setAllowFileAccess(false);
-        own.getSettings().setTextZoom(100);
-        final WebViewAssetLoader files = new WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
-        own.setWebViewClient(new WebViewClient() {
-            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return files.shouldInterceptRequest(r.getUrl()); }
-            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
-            @Override public void onPageFinished(WebView v, String url) { if (own == splash) { splashLoaded = true; tellSplash(); } }
-            @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { if (own == splash) splash = null; drop(own); return true; }
-        });
-        own.setWebChromeClient(new WebChromeClient() {
-            @Override public void onReceivedTitle(WebView v, String title) {
-                if (own != splash) return;
-                if ("done".equals(title)) { splash = null; drop(own); paint(); site.requestFocus(); }
-                else if (title.startsWith("retry")) { trouble = null; site.loadUrl(Rules.SITE + "/chat"); }
-            }
-        });
-        root.addView(own, fill());
-        own.loadUrl(SPLASH);
-    }
-
-    private void drop(WebView view) { root.removeView(view); view.destroy(); }
-
-    private void tellSplash() {
-        if (splash == null || !splashLoaded) return;
-        if (trouble != null) splash.evaluateJavascript("veyraFail(" + JSONObject.quote(trouble) + ")", null);
-        else if (siteReady) splash.evaluateJavascript("veyraReady()", null);
-    }
-
-    /** Matches the bars around the chat to its light or dark theme. The opening is always dark. */
+    /** Matches the bars around the chat to its light or dark theme. */
     private void paint() {
-        boolean bright = light && splash == null;
         root.setBackgroundColor(light ? LIGHT : GROUND);
         if (Build.VERSION.SDK_INT >= 30) {
             int flags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
             WindowInsetsController bars = getWindow().getInsetsController();
-            if (bars != null) bars.setSystemBarsAppearance(bright ? flags : 0, flags);
+            if (bars != null) bars.setSystemBarsAppearance(light ? flags : 0, flags);
             if (Build.VERSION.SDK_INT < 35) { getWindow().setStatusBarColor(Color.TRANSPARENT); getWindow().setNavigationBarColor(Color.TRANSPARENT); }
         }
     }
 
-    /* The site */
+    /* The page */
     @SuppressLint("SetJavaScriptEnabled") private WebView makeSite() {
         final WebView view = new WebView(this);
         view.setBackgroundColor(Color.TRANSPARENT);
@@ -168,28 +134,18 @@ public final class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false);
         Set<String> ours = Collections.singleton(Rules.SITE);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addWebMessageListener(view, "veyraApp", ours, (v, message, origin, mainFrame, reply) -> { if (mainFrame) hear(message.getData()); });
-            WebViewCompat.addDocumentStartJavaScript(view, read("bridge.js"), ours);
+            WebViewCompat.addWebMessageListener(view, "veyraApp", ours, (v, message, origin, mainFrame, reply) -> { if (mainFrame) { page = reply; hear(message.getData()); } });
+            WebViewCompat.addDocumentStartJavaScript(view, "window.veyraVersion='" + BuildConfig.VERSION_NAME + "';" + read("bridge.js"), ours);
         }
+        final WebViewAssetLoader files = new WebViewAssetLoader.Builder().setDomain(Uri.parse(Rules.SITE).getHost())
+            .addPathHandler("/native/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
         view.setWebViewClient(new WebViewClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return files.shouldInterceptRequest(r.getUrl()); }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return r.isForMainFrame() && !follow(r.getUrl()); }
-            @Override public void onPageStarted(WebView v, String url, Bitmap icon) { siteFailed = false; siteReady = false; }
-            @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-                if (!r.isForMainFrame()) return;
-                siteFailed = true;
-                trouble = "Can’t reach Veyra. Check your internet connection.";
-                if (splash == null) { play(); paint(); } else tellSplash();
-                // Come back by itself once the internet does.
-                root.removeCallbacks(again);
-                root.postDelayed(again, 5000);
-            }
             @Override public void onPageFinished(WebView v, String url) {
-                if (siteFailed) return;
-                trouble = null;
-                siteReady = true;
-                tellSplash();
+                loaded = true;
                 CookieManager.getInstance().flush();
-                if (waitingCode != null && url.startsWith(Rules.SITE + "/")) { String c = waitingCode; waitingCode = null; exchange(c); }
+                if (waitingCode != null) { String c = waitingCode; waitingCode = null; exchange(c); }
             }
             // Android may stop the page's process to free memory. Start again instead of crashing.
             @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { holder.removeView(v); v.destroy(); recreate(); return true; }
@@ -214,14 +170,11 @@ public final class MainActivity extends Activity {
         return view;
     }
 
-    /** Decides where a link goes. Returns true when the app itself may load it. */
+    /** Links in answers open in the browser. The app itself never leaves its own page. */
     private boolean follow(Uri url) {
-        switch (Rules.where(url.toString())) {
-            case APP: return true;
-            case SIGNIN: startSignin(); return false;
-            case BROWSER: browse(url); return false;
-            default: return false;
-        }
+        if (HOME.equals(url.toString())) return true;
+        if (Rules.opensInBrowser(url.toString())) browse(url);
+        return false;
     }
 
     private void browse(Uri url) {
@@ -234,6 +187,8 @@ public final class MainActivity extends Activity {
         try {
             JSONObject m = new JSONObject(text);
             switch (m.getString("type")) {
+                case "core": core.ask(m.getString("line")); break;
+                case "signin": startSignin(); break;
                 case "theme": light = "light".equals(m.getString("value")); paint(); break;
                 case "save": save(m.getString("name"), m.getString("mime"), m.getString("data")); break;
                 case "speak": speak(m.getInt("id"), m.getString("text"), m.optString("lang", "en-US")); break;
@@ -242,6 +197,9 @@ public final class MainActivity extends Activity {
             }
         } catch (Exception e) { toast("That didn’t work. Please try again."); }
     }
+
+    /** Sends one line of JSON to the page. */
+    private void tell(String line) { runOnUiThread(() -> { if (page != null && !isDestroyed()) page.postMessage(line); }); }
 
     private void save(String name, String mime, String data) {
         saving = Base64.decode(data, Base64.DEFAULT);
@@ -294,9 +252,7 @@ public final class MainActivity extends Activity {
         intent.setData(null);
         String code = link.getQueryParameter("code");
         if (!Rules.goodCode(code) || !kept().contains("verifier")) return;
-        String at = site.getUrl();
-        if (siteReady && at != null && at.startsWith(Rules.SITE + "/")) exchange(code);
-        else { waitingCode = code; if (siteReady) site.loadUrl(Rules.SITE + "/chat"); }
+        if (loaded) exchange(code); else waitingCode = code;
     }
 
     private void exchange(String code) {
@@ -304,7 +260,7 @@ public final class MainActivity extends Activity {
         kept().edit().clear().apply();
         String body = "{\"code\":\"" + code + "\",\"verifier\":\"" + verifier + "\"}";
         site.evaluateJavascript("fetch('/api/app/session',{method:'POST',headers:{'content-type':'application/json'},body:" + JSONObject.quote(body)
-            + "}).then(r=>{if(!r.ok)throw 0;location.href='/chat'}).catch(()=>alert('Sign-in did not finish. Please try again.'))", null);
+            + "}).then(r=>r.ok,()=>false).then(ok=>veyraApp.onmessage({data:JSON.stringify({event:ok?'signed-in':'signin-failed'})}))", null);
     }
 
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); finishSignin(intent); }
@@ -332,16 +288,14 @@ public final class MainActivity extends Activity {
     }
 
     @SuppressLint("GestureBackNavigation") @Override public void onBackPressed() {
-        if (splash == null && site.canGoBack()) site.goBack(); else moveTaskToBack(true);
+        site.evaluateJavascript("window.veyraBack?veyraBack():false", closed -> { if (!"true".equals(closed)) moveTaskToBack(true); });
     }
 
-    @Override protected void onSaveInstanceState(Bundle state) { super.onSaveInstanceState(state); site.saveState(state); }
     @Override protected void onPause() { super.onPause(); CookieManager.getInstance().flush(); }
 
     @Override protected void onDestroy() {
-        root.removeCallbacks(again);
+        core.stop();
         if (voice != null) voice.shutdown();
-        if (splash != null) { WebView own = splash; splash = null; drop(own); }
         if (site.getParent() != null) { holder.removeView(site); site.destroy(); }
         super.onDestroy();
     }

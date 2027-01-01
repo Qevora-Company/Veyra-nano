@@ -1,0 +1,204 @@
+// The part of the Veyra apps that runs on the person's own device, written in Qore.
+//
+// It keeps a copy of the chats, so they open at once and without internet, and it
+// searches inside every message. The app starts it with a folder and talks to it in
+// lines of JSON: one question in, one answer out. It never uses the network.
+
+struct Found { at: int, score: int, place: int }
+
+// Names become file names, so only plain ones are allowed.
+fn plain(name: &text) -> bool {
+    if name.len() == 0 || name.len() > 80 { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let fine = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 95
+        if !fine { return false }
+    }
+    true
+}
+
+// Cutting text in the middle of a letter would break it.
+fn letter_start(content: &text, from: int) -> int {
+    var at = from
+    while at > 0 && at < content.len() && content.byte(at) >= 128 && content.byte(at) < 192 { at -= 1 }
+    at
+}
+
+// The store in memory has four values for each chat: `title <id>`, `updated <id>` and so on.
+fn remember(id: &text, title: &text, updated: &text, content: &text) {
+    db::set("title {id}", title)
+    db::set("updated {id}", updated)
+    db::set("text {id}", content)
+    db::set("low {id}", content.lower())
+}
+
+fn forget(id: &text) {
+    for part in ["title", "updated", "text", "low"] { db::remove("{part} {id}") }
+}
+
+// The chat that the store's key `index` names, or nothing if that key is not a title.
+fn chat_at(index: int) -> text {
+    let key = db::key(index)
+    if key.starts_with("title ") { key.slice(6, key.len()) } else { "" }
+}
+
+fn forget_all() {
+    while db::len() > 0 { db::remove(db::key(db::len() - 1)) }
+}
+
+// A chat's file has its title, its time and its searchable words in the first line, and the chat in the second.
+fn load(folder: &text) {
+    let names = file::list(folder)
+    for i in 0..names.parts("\n") {
+        let name = names.part("\n", i)
+        if !name.ends_with(".chat") { continue }
+        let about = file::read("{folder}/{name}").part("\n", 0)
+        // A file that was cut short by a power failure is left out, and comes back from the account.
+        if !about.is_json() { continue }
+        let id = name.slice(0, name.len() - 5)
+        remember(&id, &about.json_get("title"), &about.json_get("updated"), &about.json_get("text"))
+    }
+}
+
+fn count(content: &text, word: &text) -> int {
+    content.parts(word) - 1
+}
+
+// Chats that have every word. A word in the title counts most, then the whole phrase.
+fn search(question: &text, limit: int) -> text {
+    let low = question.lower()
+    let phrase = low.trim()
+    var found: vec[Found] = []
+    if phrase.len() > 0 {
+        for i in 0..db::len() {
+            let id = chat_at(i)
+            if id.is_empty() { continue }
+            let content = db::get("low {id}")
+            let title = db::get("title {id}").lower()
+            var score = 0
+            var place = content.find(phrase)
+            if place >= 0 { score += 40 }
+            if title.contains(phrase) { score += 200 }
+            var all = true
+            for w in 0..phrase.parts(" ") {
+                let word = phrase.part(" ", w)
+                if word.len() == 0 { continue }
+                let here = content.find(word)
+                let named = title.contains(word)
+                if here < 0 && !named {
+                    all = false
+                    break
+                }
+                if place < 0 { place = here }
+                if named { score += 60 }
+                let times = count(&content, &word)
+                score += if times > 20 { 20 } else { times }
+            }
+            if all { found.push(Found { at: i, score: score, place: place }) }
+        }
+    }
+    var out: text = "["
+    var given = 0
+    while given < limit && given < found.len() {
+        var best = -1
+        for i in 0..found.len() {
+            if found[i].score < 0 { continue }
+            if best < 0 || found[i].score > found[best].score { best = i }
+        }
+        let hit = clone(found[best])
+        found[best].score = -1
+        let id = chat_at(hit.at)
+        let content = db::get("text {id}")
+        var snippet = content.slice(0, 0)
+        if hit.place >= 0 {
+            let start = letter_start(&content, if hit.place > 40 { hit.place - 40 } else { 0 })
+            let far = hit.place + 120
+            let end = letter_start(&content, if far < content.len() { far } else { content.len() })
+            snippet = content.slice(start, end)
+        }
+        if given > 0 { out.append(",") }
+        out.append(json { id: id, title: db::get("title {id}"), updated: db::get("updated {id}"), snippet: snippet })
+        given += 1
+    }
+    out.append("]")
+    out
+}
+
+fn list() -> text {
+    var out: text = "["
+    for i in 0..db::len() {
+        let id = chat_at(i)
+        if id.is_empty() { continue }
+        if out.len() > 1 { out.append(",") }
+        out.append(json { id: id, title: db::get("title {id}"), updated: db::get("updated {id}") })
+    }
+    out.append("]")
+    out
+}
+
+fn main() {
+    let home = env::arg(0)
+    var folder: text = ""
+    while !input::ended() {
+        let line = input::line()
+        if !line.is_json() { continue }
+        let n = line.json_int("n", 0)
+        let op = line.json_get("op")
+        let id = line.json_get("id")
+        var value: text = "null"
+        var fine = true
+        if op == "hello" {
+            value = json { engine: "qore", protocol: 1, os: env::os() }
+        } else if op == "open" {
+            // Each account has a folder of its own.
+            if plain(&id) {
+                forget_all()
+                folder = "{home}/{id}"
+                fine = file::make_folder(folder)
+                if fine { load(&folder) }
+                value = "{db::len() / 4}"
+            } else { fine = false }
+        } else if folder.len() == 0 {
+            fine = false
+        } else if op == "list" {
+            value = list()
+        } else if op == "search" {
+            value = search(&line.json_get("query"), line.json_int("limit", 20))
+        } else if op == "wipe" {
+            // Signing out takes this account's chats off the device.
+            let names = file::list(folder)
+            for i in 0..names.parts("\n") {
+                let name = names.part("\n", i)
+                if name.ends_with(".chat") || name.ends_with(".note") { file::remove("{folder}/{name}") }
+            }
+            forget_all()
+        } else if !plain(&id) {
+            fine = false
+        } else if op == "save" {
+            let title = line.json_get("title")
+            let updated = line.json_get("updated")
+            let content = line.json_get("text")
+            let about = json { title: title, updated: updated, text: content }
+            // Written next to the old file first, so a crash cannot leave half a chat.
+            let path: text = "{folder}/{id}.chat"
+            fine = file::write("{path}.new", "{about}\n{line.json_get("chat")}") && file::move("{path}.new", path)
+            if fine { remember(&id, &title, &updated, &content) }
+        } else if op == "chat" {
+            let path: text = "{folder}/{id}.chat"
+            if file::exists(path) {
+                let chat = file::read(path).part("\n", 1)
+                if chat.is_json() { value = chat }
+            }
+        } else if op == "drop" {
+            file::remove("{folder}/{id}.chat")
+            forget(&id)
+        } else if op == "note" {
+            let path: text = "{folder}/{id}.note"
+            if line.json_has("value") { fine = file::write(path, line.json_get("value")) }
+            else if file::exists(path) { value = json { value: file::read(path) } }
+        } else {
+            fine = false
+        }
+        print(json { n: n, ok: fine, value: json::raw(value) })
+    }
+}

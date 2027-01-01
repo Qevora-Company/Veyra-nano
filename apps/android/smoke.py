@@ -3,8 +3,8 @@ import os, re, subprocess, sys, time
 OUT, APP = "smoke", "com.qevora.veyra"
 os.makedirs(OUT, exist_ok=True)
 failed = []
-# The owner can close the site for a while. The app then shows that page, which is also a pass.
-CHAT = "Meet Veyra|Ask Veyra|Veyra is closed"
+# The owner can close the site for a while. The app then says so, which is also a pass.
+CHAT = "Meet Veyra|Veyra is closed"
 
 def adb(*a, raw=False, check=False):
     r = subprocess.run(["adb", *a], capture_output=True, timeout=120)
@@ -57,33 +57,42 @@ film = subprocess.Popen(["adb", "shell", "screenrecord", "--time-limit", "15", "
 time.sleep(1)
 adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity", check=True)
 film.wait(); adb("pull", "/sdcard/opening.mp4", f"{OUT}/opening.mp4")
-if int(re.search(r", (\d+)\.", version).group(1)) < 108:
+if int(re.search(r", (\d+)\.", version).group(1)) < 111:
     step("an outdated Android System WebView is explained", bool(wait("Veyra needs a newer version", 30)))
     shot("update"); sys.exit(1 if failed else 0)
-step("the opening finishes and the live chat shows", bool(wait(CHAT, 60)))
-shot("chat")
+step("the opening finishes and the first screen shows", bool(wait(CHAT, 60)))
+time.sleep(2); shot("home")
 
-wait(CHAT, 30); closed = bool(find("Veyra is closed", screen())); print("the site is", "closed" if closed else "open")
-if step("Sign in button is there", bool(at := wait("Admin sign-in with GitHub" if closed else "^Sign in$", 10))):
-    if not closed: adb("shell", "input", "tap", *map(str, at)); time.sleep(3); shot("signin")
-    if closed or step("Continue with Google is there", bool(at := wait("Continue with Google", 15))):
-        adb("shell", "input", "tap", *map(str, at)); time.sleep(8); shot("browser")
-        step("sign-in leaves for the browser", APP not in front())
-        # A made-up code must come back to the app, reach the server and be refused there.
-        adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "veyra://signin?code=not-a-real-code-000")
-        step("the return link opens the app and a wrong code is refused", bool(wait("Sign-in did not finish", 25)))
-        step("the app is in front again", APP in front()); shot("return")
+def tap(words, seconds=15):
+    at = wait(words, seconds)
+    if at: adb("shell", "input", "tap", *map(str, at))
+    return bool(at)
+
+step("the sidebar opens", tap("Show the sidebar") and bool(wait("Search everything", 10))); time.sleep(1); shot("sidebar")
+step("settings open", tap("Not signed in") and bool(wait("Theme", 10))); time.sleep(1); shot("settings")
+size = list(map(int, re.search(r"(\d+)x(\d+)", adb("shell", "wm", "size")).groups()))
+for _ in range(4): adb("shell", "input", "swipe", str(size[0] // 2), str(size[1] * 8 // 10), str(size[0] // 2), str(size[1] * 4 // 10), "300")
+step("the Qore part runs on the phone", bool(wait("run on Qore", 10))); shot("qore")
+adb("shell", "input", "keyevent", "4"); time.sleep(1)
+step("back closes settings but not the app", not find("Theme", screen()) and APP in front())
+adb("shell", "input", "keyevent", "4"); time.sleep(1)
+
+if step("Sign in button is there", tap("^Sign in$")):
+    step("the sign-in panel shows", bool(wait("Open my browser", 10))); time.sleep(1); shot("signin")
+    tap("Open my browser"); time.sleep(8); shot("browser")
+    step("sign-in leaves for the browser", APP not in front())
+    # A made-up code must come back to the app, reach the server and be refused there.
+    adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "veyra://signin?code=not-a-real-code-000")
+    step("the return link opens the app and a wrong code is refused", bool(wait("Sign-in didn.t finish", 25)))
+    step("the app is in front again", APP in front()); shot("return")
 
 adb("shell", "am", "force-stop", APP)
 adb("shell", "am", "force-stop", "com.android.chrome")  # its welcome screen can pop up over the app
 adb("shell", "svc", "wifi", "disable"); adb("shell", "svc", "data", "disable"); time.sleep(3)
 adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
-offline = wait("Try again", 40); shot("offline")
-step("with no internet it says so and offers Try again", bool(offline))
-adb("shell", "svc", "wifi", "enable"); adb("shell", "svc", "data", "enable"); time.sleep(3)
-if offline:
-    adb("shell", "input", "tap", *map(str, offline))
-    step("Try again recovers", bool(wait(CHAT, 75))); shot("recovered")
+step("with no internet the app still opens and says it is offline", bool(wait("^Offline$", 40))); shot("offline")
+adb("shell", "svc", "wifi", "enable"); adb("shell", "svc", "data", "enable")
+step("it reconnects by itself", bool(wait("^Sign in$", 75))); shot("recovered")
 
 log = adb("logcat", "-d"); open(f"{OUT}/log.txt", "w").write(log)
 step("no crash", not re.search(rf"FATAL EXCEPTION[\s\S]{{0,300}}{APP}", log))

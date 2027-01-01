@@ -1,18 +1,17 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert");
-const {SITE,where,signinUrl,codeFrom}=require("./rules.js");
-test("the site and email check stay in the app",()=>{
- for(const p of ["/chat","/projects","/auth/email","/verify-email?state=x"])assert.equal(where(SITE+p),"app");
- assert.equal(where("https://team.cloudflareaccess.com/cdn-cgi/access/login"),"app");
+const {SITE,where,signinUrl,codeFrom,passes,uiFile}=require("./rules.js");
+test("web links open in the browser and odd schemes open nowhere",()=>{
+ for(const u of ["https://example.com/",SITE+"/auth/google",SITE+"/chat","mailto:a@b.co"])assert.equal(where(u),"browser");
+ for(const u of ["file:///etc/passwd","javascript:alert(1)","smb://host/x","veyra-app://ui/index.html","nonsense"])assert.equal(where(u),"nowhere");
 });
-test("Google and GitHub sign-in go to the browser",()=>{
- assert.equal(where(SITE+"/auth/google"),"signin");assert.equal(where(SITE+"/auth/github"),"signin");
+test("only the needed server addresses pass",()=>{
+ for(const p of ["/api/chat","/api/chats/0a-1","/media/abc","/icon/example.com","/voice/ready/1","/preview"])assert.ok(passes(p),p);
+ for(const p of ["/","/chat","/auth/google","/api/../chat","/api/%2e%2e/x","/previews","/v1/models","/kit/mark.js"])assert.ok(!passes(p),p);
 });
-test("other sites open in the browser and odd schemes open nowhere",()=>{
- assert.equal(where("https://example.com/"),"browser");
- assert.equal(where(SITE+".evil.example/chat"),"browser");
- assert.equal(where("https://cloudflareaccess.com.evil.example/"),"browser");
- for(const u of ["file:///etc/passwd","javascript:alert(1)","smb://host/x","nonsense"])assert.equal(where(u),"nowhere");
+test("only the app's own files are served",()=>{
+ assert.equal(uiFile("/index.html"),"index.html");assert.equal(uiFile("/kit/mark.js"),"kit/mark.js");assert.equal(uiFile("/fonts/veyra-sans.woff2"),"fonts/veyra-sans.woff2");
+ for(const p of ["/../main.js","/kit/../../main.js","/%2e%2e/main.js","/","/kit/","/a/b.js"])assert.equal(uiFile(p),null,p);
 });
 test("the sign-in link carries only a hash of the verifier",()=>{
  // Example from RFC 7636, appendix B.
