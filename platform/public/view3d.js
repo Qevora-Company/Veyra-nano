@@ -1,11 +1,18 @@
 // A small WebGL viewer for the coloured models Veyra writes as a list of shapes, with a .glb export.
-const SHAPES=["box","sphere","cylinder","cone","torus","pyramid","roof","dome","wedge","capsule"];
+const SHAPES=["box","sphere","cylinder","cone","torus","pyramid","roof","dome","wedge","capsule","extrude","lathe"];
+const TEXTURES={wood:1,brick:2,stone:3,fabric:4};
 const num=(v,d,max=100)=>Number.isFinite(+v)?Math.max(-max,Math.min(max,+v)):d;
 const triple=(v,d)=>Array.isArray(v)?[0,1,2].map(i=>num(v[i],d)):[d,d,d];
 function part(p){
  if(!p||!SHAPES.includes(p.shape))return null;
  const color=/^#[0-9a-f]{6}$/i.test(p.color)?p.color:"#c3cad4";
- return {shape:p.shape,size:triple(p.size,1).map(v=>Math.max(.01,Math.abs(v))),position:triple(p.position,0),rotation:Array.isArray(p.rotation)?[0,1,2].map(i=>num(p.rotation[i],0,360)):[0,0,0],color,material:["metal","glass","glow"].includes(p.material)?p.material:""};
+ // The outline of an extrude or lathe, inside the part's own box.
+ let profile;
+ if(p.shape==="extrude"||p.shape==="lathe"){
+  profile=(Array.isArray(p.profile)?p.profile:[]).slice(0,40).filter(Array.isArray).map(q=>[num(q[0],0,.5),num(q[1],0,.5)]);
+  if(profile.length<(p.shape==="lathe"?2:3))return null;
+ }
+ return {shape:p.shape,...(profile?{profile}:{}),size:triple(p.size,1).map(v=>Math.max(.01,Math.abs(v))),position:triple(p.position,0),rotation:Array.isArray(p.rotation)?[0,1,2].map(i=>num(p.rotation[i],0,360)):[0,0,0],color,material:["metal","glass","glow","wood","brick","stone","fabric","matte"].includes(p.material)?p.material:""};
 }
 // Short forms for detail: a row of copies, a circle of copies and a mirrored pair.
 function expand(source,made){
@@ -87,7 +94,70 @@ function mesh(shape){
  }
  return [new Float32Array(P),new Float32Array(N)];
 }
-const MESHES={};const meshOf=s=>MESHES[s]||=mesh(s);
+// Boxes get rounded edges, which catch the light the way real objects do. Normals are stored scaled by the size,
+// because the normal matrix divides by it again.
+function roundedBox(size){
+ const P=[],N=[],radius=Math.min(.12,Math.min(...size)*.16),r=size.map(v=>radius/v),steps=3;
+ // Grid lines bunch up at both edges of a face, where the surface bends.
+ const lines=k=>{const a=[];for(let i=0;i<=steps;i++)a.push(-.5+r[k]*(i/steps));for(let i=0;i<=steps;i++)a.push(.5-r[k]+r[k]*(i/steps));return a};
+ const point=q=>{
+  const core=q.map((v,k)=>Math.max(-.5+r[k],Math.min(.5-r[k],v))),d=norm(q.map((v,k)=>(v-core[k])*size[k]));
+  return [core.map((v,k)=>v+d[k]*r[k]),d.map((v,k)=>v*size[k])];
+ };
+ for(let axis=0;axis<3;axis++)for(const side of [-1,1]){
+  const [u,w]=[(axis+1)%3,(axis+2)%3],us=lines(u),ws=lines(w),at=(i,j)=>{const q=[0,0,0];q[axis]=side*.5;q[u]=us[i];q[w]=ws[j];return point(q)};
+  for(let i=0;i<us.length-1;i++)for(let j=0;j<ws.length-1;j++){
+   const a=at(i,j),b=at(i+1,j),c=at(i+1,j+1),d=at(i,j+1);
+   for(const v of side>0?[a,b,c,a,c,d]:[a,c,b,a,d,c]){P.push(...v[0]);N.push(...v[1])}
+  }
+ }
+ return [new Float32Array(P),new Float32Array(N)];
+}
+// Neighbouring faces that meet gently share a normal; sharp corners stay sharp.
+const soften=(normals,i,other)=>{const a=normals[i],b=normals[other];return b&&a[0]*b[0]+a[1]*b[1]>.7?norm([a[0]+b[0],a[1]+b[1]]):a};
+// A side outline ([front-back, up]) pushed across the width: car bodies, roofs, wings, tools.
+function extrude(profile){
+ const P=[],N=[],n=profile.length,area=profile.reduce((sum,[x,y],i)=>sum+x*profile[(i+1)%n][1]-profile[(i+1)%n][0]*y,0),flip=area<0?-1:1;
+ const put=(x,[z,y],normal)=>{P.push(x,y,z);N.push(...normal)};
+ const normals=profile.map(([z,y],i)=>{const [z2,y2]=profile[(i+1)%n];return norm([(y2-y)*flip,-(z2-z)*flip])});
+ profile.forEach((a,i)=>{
+  const b=profile[(i+1)%n],na=soften(normals,i,(i+n-1)%n),nb=soften(normals,i,(i+1)%n),va=[0,na[1],na[0]],vb=[0,nb[1],nb[0]];
+  put(-.5,a,va);put(.5,a,va);put(.5,b,vb);put(-.5,a,va);put(.5,b,vb);put(-.5,b,vb);
+ });
+ // The two flat ends, cut into triangles one ear at a time.
+ const left=profile.map((_,i)=>i),cross=(a,b,c)=>((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))*flip;
+ for(let guard=0;left.length>2&&guard<2000;guard++){
+  const k=guard%left.length,[a,b,c]=[left[(k+left.length-1)%left.length],left[k],left[(k+1)%left.length]].map(i=>profile[i]);
+  if(cross(a,b,c)<=0||left.some(i=>{const p=profile[i];return p!==a&&p!==b&&p!==c&&cross(a,b,p)>=0&&cross(b,c,p)>=0&&cross(c,a,p)>=0}))continue;
+  for(const x of [-.5,.5])for(const q of [a,b,c])put(x,q,[x*2,0,0]);
+  left.splice(k,1);
+ }
+ return [new Float32Array(P),new Float32Array(N)];
+}
+// An outline ([radius, up]) turned around the upright axis: bottles, vases, bulbs, columns, tree trunks.
+function lathe(profile){
+ const P=[],N=[],around=36;
+ const line=profile.map(([r,y])=>[Math.abs(r),y]),normals=line.slice(1).map(([r,y],i)=>norm([y-line[i][1],-(r-line[i][0])]));
+ normals.forEach((_,i)=>{
+  const ends=[[line[i],soften(normals,i,i-1)],[line[i+1],soften(normals,i,i+1)]];
+  for(let k=0;k<around;k++){
+   const at=([[r,y],[nr,ny]],j)=>{const a=j/around*2*Math.PI;return [[r*Math.cos(a),y,-r*Math.sin(a)],[nr*Math.cos(a),ny,-nr*Math.sin(a)]]};
+   const a=at(ends[0],k),b=at(ends[0],k+1),c=at(ends[1],k+1),d=at(ends[1],k);
+   for(const v of [a,b,c,a,c,d]){P.push(...v[0]);N.push(...v[1])}
+  }
+ });
+ return [new Float32Array(P),new Float32Array(N)];
+}
+const MESHES=new Map();
+const keyOf=p=>p.shape==="box"?"box "+p.size.join(" "):p.profile?p.shape+" "+p.profile.join(" "):p.shape;
+function meshOf(p){
+ const key=keyOf(p);
+ if(!MESHES.has(key)){
+  if(MESHES.size>2000)MESHES.clear();
+  MESHES.set(key,p.shape==="box"?roundedBox(p.size):p.shape==="extrude"?extrude(p.profile):p.shape==="lathe"?lathe(p.profile):mesh(p.shape));
+ }
+ return MESHES.get(key);
+}
 // Column-major 4x4 matrices.
 const mul=(a,b)=>{const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)o[c*4+r]+=a[k*4+r]*b[c*4+k];return o};
 function rotate([x,y,z]){
@@ -107,25 +177,64 @@ function bounds(parts){
  if(!parts.length)return {centre:[0,0,0],radius:3,floor:0};
  return {centre:min.map((v,i)=>(v+max[i])/2),radius:Math.max(.5,Math.hypot(...max.map((v,i)=>v-min[i]))/2),floor:min[1]};
 }
-const VS=`attribute vec3 p,n;uniform mat4 vp,m;uniform mat3 nm;varying vec3 N,W;void main(){vec4 w=m*vec4(p,1.);W=w.xyz;N=nm*n;gl_Position=vp*w;}`;
-const FS=`precision mediump float;varying vec3 N,W;uniform vec3 color,eye;uniform float flatness,alpha,shine,glow;void main(){vec3 n=normalize(N),v=normalize(eye-W);if(dot(n,v)<0.)n=-n;
-vec3 l=normalize(v*.7+vec3(.3,.8,.2));float sun=max(dot(n,l),0.),sky=.5+.5*n.y,rim=pow(1.-max(dot(n,v),0.),3.);vec3 h=normalize(l+v);
-vec3 c=color*(.28+.3*sky+.62*sun)*(1.-shine*.35)+vec3(.35+shine*.5)*pow(max(dot(n,h),0.),48.+shine*80.)+color*shine*pow(sky,3.)*.5+vec3(.9,.12,.2)*rim*.35;
-gl_FragColor=vec4(mix(mix(c,color*1.25,glow),color,flatness),alpha);}`;
+const VS=`attribute vec3 p,n;uniform mat4 vp,m,lvp;uniform mat3 nm;varying vec3 N,W;varying vec4 L;void main(){vec4 w=m*vec4(p,1.);W=w.xyz;N=nm*n;L=lvp*w;gl_Position=vp*w;}`;
+// The view from the sun, written as distance, so the main pass knows what is in shadow.
+const DEPTH=`precision highp float;void main(){vec4 d=fract(gl_FragCoord.z*vec4(1.,255.,65025.,16581375.));gl_FragColor=d-d.yzww*vec4(1./255.,1./255.,1./255.,0.);}`;
+const FS=`precision highp float;varying vec3 N,W;varying vec4 L;uniform vec3 color,eye,sun;uniform float alpha,shine,glow,pattern,stage,ground,height,grain;uniform sampler2D shadows;
+float hash(vec3 q){return fract(sin(dot(q,vec3(12.9898,78.233,37.719)))*43758.5453);}
+float noise(vec3 q){vec3 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);
+return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
+// A studio around the model: dark floor, bright horizon, cool sky and one soft lamp, for reflections.
+vec3 room(vec3 r){vec3 c=r.y<0.?mix(vec3(.28),vec3(.05,.05,.06),min(-r.y*2.,1.)):mix(vec3(.75,.74,.72),vec3(.16,.22,.34),sqrt(r.y));return c+vec3(1.4)*pow(max(dot(r,sun),0.),24.);}
+float lit(float slope){vec3 q=L.xyz/L.w*.5+.5;if(q.x<0.||q.x>1.||q.y<0.||q.y>1.||q.z>1.)return 1.;float bias=.0016+.004*(1.-slope),sum=0.;
+for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){float d=dot(texture2D(shadows,q.xy+vec2(x,y)/900.),vec4(1.,1./255.,1./65025.,1./16581375.));sum+=q.z-bias>d?0.:1.;}return sum/9.;}
+void main(){vec3 n=normalize(N),v=normalize(eye-W);if(dot(n,v)<-.2)n=-n;
+vec3 base=pow(color,vec3(2.2)),q=W*grain;
+if(pattern>0.5&&pattern<1.5){float g=noise(q*vec3(1.5,14.,1.5))*.6+noise(q*40.)*.4;base*=.7+.55*g;}
+else if(pattern<2.5&&pattern>1.5){vec2 b=vec2(abs(n.x)>.5?q.z:q.x,abs(n.y)>.5?q.z:q.y)*vec2(3.2,7.);b.x+=mod(floor(b.y),2.)*.5;vec2 f=fract(b);float joint=step(.06,f.x)*step(.12,f.y);base=mix(vec3(.42,.4,.37),base*(.8+.4*hash(vec3(floor(b),1.))),joint);}
+else if(pattern>2.5&&pattern<3.5)base*=.72+.4*noise(q*7.)+.2*noise(q*31.);
+else if(pattern>3.5)base*=.85+.3*noise(q*70.);
+float direct=max(dot(n,sun),0.),shade=lit(direct),face=max(dot(n,v),0.),fresnel=.04+.96*pow(1.-face,5.);
+vec3 sky=mix(vec3(.17,.14,.12),vec3(.52,.6,.75),.5+.5*n.y),fill=vec3(.2,.24,.34)*max(dot(n,normalize(vec3(-.6,.3,-.5))),0.);
+// Surfaces close to the floor get less of the sky, which grounds the model.
+float open=mix(.55,1.,clamp((W.y-ground)/(height*.3+.001),0.,1.));
+float rough=pattern>0.?.15:1.;vec3 h=normalize(sun+v),r=reflect(-v,n);
+vec3 c=base*(sky*.75*open+fill+vec3(2.1,1.95,1.75)*direct*shade)+vec3(1.)*pow(max(dot(n,h),0.),mix(40.,220.,shine))*(.25+shine*1.6)*shade*rough;
+c+=room(r)*fresnel*.5*rough;
+c=mix(c,base*room(r)*1.5+room(r)*fresnel*.35+base*direct*shade*.5,shine*.9);
+c=mix(c,base*2.6,glow);
+if(stage>.5){c=base*(.55+1.5*shade);}
+c=clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);
+gl_FragColor=vec4(pow(c,vec3(1./2.2)),alpha<1.?alpha+fresnel*.4:1.);}`;
+const SUN=norm([.48,.78,.4]);
 export function viewer(){
  const canvas=document.createElement("canvas");canvas.className="view3d";canvas.tabIndex=0;canvas.setAttribute("role","img");
  const gl=canvas.getContext("webgl",{antialias:true,alpha:true,preserveDrawingBuffer:true});
  if(!gl)return null;
- const program=gl.createProgram();
- for(const [type,src] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);gl.attachShader(program,s)}
- gl.linkProgram(program);gl.useProgram(program);gl.enable(gl.DEPTH_TEST);
- const at=n=>gl.getAttribLocation(program,n),un=n=>gl.getUniformLocation(program,n),buffers={};
- const bufferOf=shape=>buffers[shape]||=meshOf(shape).map(data=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);return [b,data.length/3]});
+ const build=fragment=>{
+  const made=gl.createProgram();
+  for(const [type,src] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,fragment]]){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);gl.attachShader(made,s)}
+  gl.bindAttribLocation(made,0,"p");gl.bindAttribLocation(made,1,"n");gl.linkProgram(made);return made;
+ };
+ const program=build(FS),depth=build(DEPTH);gl.enable(gl.DEPTH_TEST);
+ let current=program;const un=n=>gl.getUniformLocation(current,n),buffers=new Map();
+ const bufferOf=part=>{
+  const key=keyOf(part);
+  if(!buffers.has(key))buffers.set(key,meshOf(part).map(data=>{const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);return [b,data.length/3]}));
+  return buffers.get(key);
+ };
+ // The shadow picture.
+ const SIZE=1024,shadows=gl.createTexture(),sunFrame=gl.createFramebuffer(),behind=gl.createRenderbuffer();
+ gl.bindTexture(gl.TEXTURE_2D,shadows);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,SIZE,SIZE,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+ for(const [name,value] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,name,value);
+ gl.bindRenderbuffer(gl.RENDERBUFFER,behind);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,SIZE,SIZE);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,sunFrame);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,shadows,0);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,behind);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);
  let parts=[],born=[],yaw=.7,pitch=.38,zoom=1,view=bounds([]),spin=!matchMedia("(prefers-reduced-motion:reduce)").matches,frame=0,last=0;
- function draw(part,model,normal,flatness=0){
-  const [[p,count],[n]]=bufferOf(part.shape);
-  for(const [name,b] of [["p",p],["n",n]]){gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(at(name));gl.vertexAttribPointer(at(name),3,gl.FLOAT,false,0,0)}
-  gl.uniformMatrix4fv(un("m"),false,model);gl.uniformMatrix3fv(un("nm"),false,normal);gl.uniform3fv(un("color"),rgb(part.color));gl.uniform1f(un("flatness"),flatness);gl.uniform1f(un("alpha"),part.material==="glass"?.38:1);gl.uniform1f(un("shine"),part.material==="metal"||part.material==="glass"?1:0);gl.uniform1f(un("glow"),part.material==="glow"?1:0);gl.drawArrays(gl.TRIANGLES,0,count);
+ function draw(part,model,normal,stage=0){
+  const [[p,count],[n]]=bufferOf(part);
+  [p,n].forEach((b,i)=>{gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,0,0)});
+  gl.uniformMatrix4fv(un("m"),false,model);gl.uniformMatrix3fv(un("nm"),false,normal);gl.uniform3fv(un("color"),rgb(part.color));gl.uniform1f(un("stage"),stage);gl.uniform1f(un("alpha"),part.material==="glass"?.34:1);gl.uniform1f(un("shine"),part.material==="metal"?1:part.material==="glass"?.8:0);gl.uniform1f(un("glow"),part.material==="glow"?1:0);gl.uniform1f(un("pattern"),TEXTURES[part.material]||(part.material==="matte"?5:0));gl.drawArrays(gl.TRIANGLES,0,count);
  }
  function render(now){
   frame=0;
@@ -141,26 +250,28 @@ export function viewer(){
   const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
   const look=new Float32Array([right[0],up[0],back[0],0,right[1],up[1],back[1],0,right[2],up[2],back[2],0,-dot(right,eye),-dot(up,eye),-dot(back,eye),1]);
   const proj=new Float32Array([f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,2*far*near/(near-far),0]);
-  gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-  gl.uniformMatrix4fv(un("vp"),false,mul(proj,look));gl.uniform3fv(un("eye"),eye);
-  // A round stage under the model.
-  const d=view.radius*2.4;
-  const stage={shape:"cylinder",size:[d,view.radius*.02,d],position:[view.centre[0],view.floor-view.radius*.03,view.centre[2]],rotation:[0,0,0],color:"#1c2029"};
-  draw(stage,...place(stage),.85);
-  // Soft shadows: each part pressed flat onto the floor, away from a light up and to the side.
-  const floor=view.floor-view.radius*.012;
-  for(const p of parts){
-   if(p.material==="glass"||p.position[1]-p.size[1]/2-view.floor<.02&&p.size[1]<.3)continue;
-   const [model,normal]=place(p),flat=new Float32Array(model);
-   for(let c=0;c<4;c++){const height=model[c*4+1]-(c===3?floor:0);flat[c*4]-=.35*height;flat[c*4+2]-=.22*height;flat[c*4+1]=c===3?floor:0}
-   draw({...p,color:"#0c0e13",material:""},flat,normal,1);
-  }
-  let moving=false;const clear=[];
+  let moving=false;const placed=[];
   parts.forEach((p,i)=>{
    const age=Math.min(1,Math.max(0,(now-born[i])/520));if(age<1)moving=true;if(!age)return;
-   const k=age-1,ease=1+2.7*k*k*k+1.7*k*k,placed=place(p,(1-age)**2*view.radius*1.2,Math.max(.01,ease));
-   if(p.material==="glass")clear.push([p,placed]);else draw(p,...placed);
+   const k=age-1,ease=1+2.7*k*k*k+1.7*k*k;placed.push([p,place(p,(1-age)**2*view.radius*1.2,Math.max(.01,ease))]);
   });
+  // First from the sun, for the shadows.
+  const span=view.radius*1.9,side=norm([SUN[2],0,-SUN[0]]),over=[SUN[1]*side[2]-SUN[2]*side[1],SUN[2]*side[0]-SUN[0]*side[2],SUN[0]*side[1]-SUN[1]*side[0]];
+  const from=view.centre.map((v,i)=>v+SUN[i]*span*2),sunView=new Float32Array([side[0],over[0],SUN[0],0,side[1],over[1],SUN[1],0,side[2],over[2],SUN[2],0,-dot(side,from),-dot(over,from),-dot(SUN,from),1]);
+  const flat=new Float32Array([1/span,0,0,0,0,1/span,0,0,0,0,-2/(span*4),0,0,0,-1,1]),light=mul(flat,sunView);
+  current=depth;gl.useProgram(depth);gl.bindFramebuffer(gl.FRAMEBUFFER,sunFrame);gl.viewport(0,0,SIZE,SIZE);gl.clearColor(1,1,1,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix4fv(un("vp"),false,light);gl.uniformMatrix4fv(un("lvp"),false,light);
+  for(const [p,at] of placed)if(p.material!=="glass"&&p.material!=="glow")draw(p,...at);
+  current=program;gl.useProgram(program);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix4fv(un("vp"),false,mul(proj,look));gl.uniformMatrix4fv(un("lvp"),false,light);gl.uniform3fv(un("eye"),eye);gl.uniform3fv(un("sun"),SUN);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,shadows);gl.uniform1i(un("shadows"),0);
+  gl.uniform1f(un("ground"),view.floor);gl.uniform1f(un("height"),view.radius);gl.uniform1f(un("grain"),4/view.radius);
+  // A round stage under the model.
+  const d=view.radius*2.6;
+  const stage={shape:"cylinder",size:[d,view.radius*.02,d],position:[view.centre[0],view.floor-view.radius*.012,view.centre[2]],rotation:[0,0,0],color:"#23262e"};
+  draw(stage,...place(stage),1);
+  const clear=[];
+  for(const [p,at] of placed)if(p.material==="glass")clear.push([p,at]);else draw(p,...at);
   // Glass last, so what is behind it shows through.
   if(clear.length){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);for(const [p,placed] of clear)draw(p,...placed);gl.depthMask(true);gl.disable(gl.BLEND)}
   if(spin||moving||Math.abs(target.radius-view.radius)>.001)frame=requestAnimationFrame(render);
@@ -195,7 +306,7 @@ export function glb(model){
  for(const color of colors){
   const P=[],N=[];
   for(const p of model.parts.filter(x=>x.color===color)){
-   const [sp,sn]=meshOf(p.shape),[m,n]=place(p);
+   const [sp,sn]=meshOf(p),[m,n]=place(p);
    for(let i=0;i<sp.length;i+=3){
     const [x,y,z]=[sp[i],sp[i+1],sp[i+2]];
     for(let r=0;r<3;r++)P.push(m[r]*x+m[4+r]*y+m[8+r]*z+m[12+r]);
