@@ -100,6 +100,7 @@ function blocks(parent,text){
   const line=lines[i];
   if(!line.trim()){i++;continue}
   let m;
+  if(/^\s*\[\[image:/i.test(line)){i++;continue}
   if(m=line.match(/^\s*\[\[choose:([^\]\n]{1,200})\]\]\s*$/)){parent.append(choices(m[1]));i++;continue}
   if(m=line.match(/^\s*!\[([^\]\n]*)\]\((\/media\/[a-f0-9-]{36})\)\s*$/)){parent.append(picture(m[1],m[2]));i++;continue}
   if(m=line.match(/^\s*(#{1,6}) +(.*)/)){const h=el(m[1].length<3?"h3":"h4");h.dir="auto";inline(h,m[2]);parent.append(h);i++;continue}

@@ -639,10 +639,9 @@ test("with the allowance spent, a full backup model is skipped, hearing still wo
  db.exec("DELETE FROM quotas");
  const cookie=(await signup("Spare")).headers.get("set-cookie").split(";")[0];
  env.AI={run:async()=>{throw Error("4006: you have used up your daily free allocation")}};env.GROQ_API_KEY="k";
- const tried=[];let full=1,drawing='<svg viewBox="0 0 10 10" width="5"><rect width="10" height="10"/></svg>';
+ const tried=[];let full=1;
  t.mock.method(globalThis,"fetch",async(url,init)=>{
   if(url.endsWith("/audio/transcriptions")){assert.equal(init.body.get("model"),"whisper-large-v3-turbo");return Response.json({text:"heard you"})}
-  if(JSON.parse(init.body).messages[0].content.startsWith("You are an illustrator"))return Response.json({choices:[{message:{content:drawing}}]});
   tried.push(JSON.parse(init.body).model);
   return tried.length<=full?new Response("slow down",{status:429}):Response.json({choices:[{message:{content:"a red fox"}}]});
  });
@@ -650,11 +649,8 @@ test("with the allowance spent, a full backup model is skipped, hearing still wo
  const ask=()=>request("/api/playground","POST",{model:"veyra-kestrel",messages:[{role:"user",content:"hello"}]},cookie);
  assert.equal((await ask()).status,200);assert.deepEqual(tried,["openai/gpt-oss-120b","qwen/qwen3.8-27b"]);
  tried.length=0;full=9;const busy=await ask();assert.equal(busy.status,429);assert.match((await busy.json()).error.message,/busy/);assert.equal(tried.length,3);
- full=0;const paint=async()=>sse(await(await request("/api/chat","POST",{model:"veyra-kestrel",message:"draw me a picture of a fox",stream:true},cookie)).text());
- const src=(await paint()).find(e=>e.delta).delta.match(/\((\/media\/[a-f0-9-]+)\)/)[1];
- const file=await request(src,"GET",undefined,cookie);assert.equal(file.headers.get("content-type"),"image/svg+xml");assert.match(file.headers.get("content-security-policy"),/sandbox/);
- assert.match(await file.text(),/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" width="1024" height="1024" viewBox/);
- drawing='<svg><script>alert(1)</script></svg>';assert.ok((await paint()).find(e=>e.error));
+ full=0;const out=sse(await(await request("/api/chat","POST",{model:"veyra-kestrel",message:"draw me a picture of a fox",stream:true},cookie)).text());
+ assert.match(out.find(e=>e.error).error,/free pictures are used up/);assert.ok(!out.some(e=>e.delta));
  const heard=await worker.fetch(new Request("https://q.example/api/transcribe?lang=en",{method:"POST",headers:{"content-type":"audio/webm",origin:"https://q.example",cookie},body:new Uint8Array(2000)}),env);
  assert.equal((await heard.json()).text,"heard you");
 });
@@ -737,8 +733,8 @@ test("Nova Loom writes videos, and goes to Groq first with Cloudflare behind it"
  t.after(()=>{delete env.AI;delete env.GROQ_API_KEY});
  const ask=(model,content)=>request("/api/playground","POST",{model,messages:[{role:"user",content}]},cookie);
  await ask("nova-loom","Make a video about Cairo");assert.equal(cloud.length,0);assert.match(groq[0].messages[0].content,/tagged video/);assert.ok(groq[0].max_completion_tokens>3500);
- await ask("veyra-kestrel","hello");assert.equal(cloud.length,1);assert.equal(groq.length,1);
- down=true;assert.equal((await ask("nova-loom","hello")).status,200);assert.equal(cloud.length,2);
+ await ask("veyra-kestrel","hello");assert.equal(cloud.length,0);assert.equal(groq.length,2);
+ down=true;assert.equal((await ask("nova-loom","hello")).status,200);assert.equal(cloud.length,1);
 });
 
 test("pages still load when the database is unavailable",async()=>{
@@ -752,4 +748,25 @@ test("the home page is at /, and links that carry a query still reach the chat",
  for(const html of [await page("/chat"),await page("/?connected"),await page("/?security=1"),await page("/","Mozilla/5.0 VeyraApp/1.0.0")])assert.match(html,/class="chat-page"/);
  const manifest=await request("/veyra.webmanifest");assert.equal(manifest.headers.get("content-type"),"application/manifest+json");
  for(const icon of (await manifest.json()).icons)assert.equal((await request(icon.src)).status,200);
+});
+
+test("Nova Loom paints real pictures for any wording and never falls back to a drawing",async t=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=(await signup("Painter")).headers.get("set-cookie").split(";")[0];
+ const ran=[];let reply="a cat",spent=false;
+ env.AI={run:async(id,input)=>{ran.push(id);if(spent&&id.includes("flux"))throw Error("4006: you have used up your daily free allocation");
+  if(id.includes("klein")){assert.ok(input.multipart.contentType.startsWith("multipart/form-data"));return {image:"iVBORabc"}}
+  if(id.includes("schnell"))return {image:btoa("x")};
+  return input.stream?{response:reply}:{choices:[{message:{content:reply}}]}}};
+ t.after(()=>delete env.AI);
+ const ask=async(message,chat_id)=>sse(await(await request("/api/chat","POST",{model:"nova-loom",message,chat_id,stream:true},cookie)).text());
+ for(const wording of ["make me two images of a lion","عايز صور لمنتج القهوة"])assert.match((await ask(wording)).find(e=>e.delta).delta,/\[\[choose:Human\|AI\]\]/);
+ reply="Here it comes.\n[[image: a lion at dawn, photograph]]";
+ const events=await ask("I was thinking a lion would look nice on our cover");
+ assert.ok(ran.at(-1).includes("klein"));assert.match(events.at(-1).appendix,/!\[a lion at dawn, photograph\]\(\/media\//);
+ const chat=await(await request("/api/chats/"+events[0].chat_id,"GET",undefined,cookie)).json();
+ assert.doesNotMatch(chat.messages.at(-1).content,/\[\[image/);assert.match(chat.messages.at(-1).content,/\/media\//);
+ spent=true;const made=ran.length;
+ const out=await ask("and one more for the back page");
+ assert.match(out.at(-1).appendix,/free pictures are used up/);assert.ok(ran.slice(made).every(id=>!id.includes("gpt-oss")));
 });
