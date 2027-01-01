@@ -829,3 +829,17 @@ test("when the spare painter fails too, the message says so",async t=>{
  const out=sse(await(await request("/api/chat","POST",{model:"veyra-kestrel",message:"draw me a picture of a fox",stream:true},cookie)).text());
  assert.match(out.find(e=>e.error).error,/Pollinations backup failed too \(402 INSUFFICIENT_BALANCE\)/);
 });
+
+test("the built-in browser shows only public pages, keeps them, and gives back a failed try",async t=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=(await signup("Looker")).headers.get("set-cookie").split(";")[0];let opened=[],fail=false;
+ env.BROWSER={quickAction:async(kind,options)=>{opened.push([kind,options.url]);if(fail)throw Error("429 Rate limit");return new Response(new Uint8Array([255,216,255,224]))}};t.after(()=>delete env.BROWSER);
+ const look=q=>request("/api/look?"+q,"GET",undefined,cookie);
+ for(const bad of ["url=http://127.0.0.1/","url=localhost","url=http://router.local/","url=https://user@example.com","url=file:///etc/passwd",""])assert.equal((await look(bad)).status,400,bad);
+ assert.equal(opened.length,0);
+ const first=await(await look("url=mozilla.org/firefox")).json();assert.match(first.image,/^data:image\/jpeg;base64,\/9j/);
+ assert.equal((await look("url=https://mozilla.org/firefox")).status,200);assert.deepEqual(opened,[["screenshot","https://mozilla.org/firefox"]]);
+ fail=true;assert.equal((await look("url=example.com")).status,429);
+ assert.equal(db.prepare("SELECT count FROM quotas WHERE user_id LIKE 'browse:%'").get().count,1);
+ assert.equal((await request("/api/look?url=mozilla.org")).status,401);
+});

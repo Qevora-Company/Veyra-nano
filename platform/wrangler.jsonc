@@ -7,6 +7,8 @@
   "workers_dev": true,
   "keep_vars": true,
   "ai": { "binding": "AI" },
+  // A real browser, so videos can show the real page of a website. Free for 10 minutes a day.
+  "browser": { "binding": "BROWSER" },
   "d1_databases": [
     { "binding": "DB", "database_name": "qevora-veyra-platform", "database_id": "86f406e5-f898-4b9a-b406-db3fa7fcb354" }
   ]
