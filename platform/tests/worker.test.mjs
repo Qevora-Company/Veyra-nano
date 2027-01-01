@@ -824,8 +824,8 @@ test("when the spare painter fails too, the message says so",async t=>{
  db.exec("DELETE FROM quotas");
  const cookie=(await signup("Nospare")).headers.get("set-cookie").split(";")[0];
  env.AI={run:async id=>{if(id.includes("flux"))throw Error("4006: you have used up your daily free allocation");return {choices:[{message:{content:"a fox"}}]}}};env.POLLINATIONS_API_KEY="sk_test";
- t.mock.method(globalThis,"fetch",async()=>new Response("no",{status:402}));
+ t.mock.method(globalThis,"fetch",async()=>Response.json({error:{code:"INSUFFICIENT_BALANCE"}},{status:402}));
  t.after(()=>{delete env.AI;delete env.POLLINATIONS_API_KEY});
  const out=sse(await(await request("/api/chat","POST",{model:"veyra-kestrel",message:"draw me a picture of a fox",stream:true},cookie)).text());
- assert.match(out.find(e=>e.error).error,/Pollinations backup failed too \(402\)/);
+ assert.match(out.find(e=>e.error).error,/Pollinations backup failed too \(402 INSUFFICIENT_BALANCE\)/);
 });

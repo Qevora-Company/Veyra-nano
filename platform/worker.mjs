@@ -955,7 +955,11 @@ const PAINTER="You write prompts for an image generator. Read the conversation a
 // A Pollinations key is the spare: it paints when Cloudflare cannot.
 async function pollinate(env,prompt){
   const r=await fetch("https://gen.pollinations.ai/image/"+encodeURIComponent(prompt.slice(0,900))+"?"+new URLSearchParams({model:"black-forest-labs/flux.1-schnell",width:"768",height:"768",seed:String(crypto.getRandomValues(new Uint32Array(1))[0]%1e9)}),{headers:{authorization:"Bearer "+env.POLLINATIONS_API_KEY},signal:AbortSignal.timeout(60000)});
-  if(!r.ok||!/^image\/(jpeg|png)/.test(r.headers.get("content-type")||""))throw Error("pollinations "+r.status);
+  if(!r.ok||!/^image\/(jpeg|png)/.test(r.headers.get("content-type")||"")){
+    // Pollinations names what is wrong, for example an empty balance or a spent key budget.
+    const why=(await r.json().catch(()=>null))?.error?.code;
+    throw Error("pollinations "+r.status+(/^[A-Z_]{3,40}$/.test(why)?" "+why:""));
+  }
   const bytes=new Uint8Array(await r.arrayBuffer());let binary="";for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
   const image=btoa(binary);
   if(image.length>1800000)throw Error("pollinations size");
@@ -966,7 +970,7 @@ async function paint(env,prompt){
   catch(e){
     if(!env.POLLINATIONS_API_KEY)throw e;
     // If the spare fails too, Cloudflare's reason is the one to report.
-    try{return await pollinate(env,prompt)}catch(spare){console.error("Qevora spare painter failed",String(spare?.message).slice(0,60));throw Error(String(e?.message)+" · spare "+String(spare?.message).slice(0,40))}
+    try{return await pollinate(env,prompt)}catch(spare){console.error("Qevora spare painter failed",String(spare?.message).slice(0,60));throw Error(String(e?.message)+" · spare "+String(spare?.message).slice(0,80))}
   }
 }
 async function cloudPaint(env,prompt){
@@ -996,7 +1000,7 @@ const pictureBack=async(env,uid)=>{await unlimit(env,"image:"+uid,86400);await u
 const NO_PICTURES="Today’s free pictures are used up. Cloudflare gives new ones within a day. Chat still works.";
 // Nova Loom can ask for a picture itself, for any wording the checks above did not catch.
 // Says when the spare painter was tried too, so a bad key or an empty balance can be told apart from a slow day.
-const noPictures=e=>NO_PICTURES+(/ · spare /.test(e?.message)?" The Pollinations backup failed too ("+(String(e.message).split(" · spare ")[1].match(/pollinations (\d{3}|size)/)?.[1]||"no answer")+").":"");
+const noPictures=e=>NO_PICTURES+(/ · spare /.test(e?.message)?" The Pollinations backup failed too ("+(String(e.message).split(" · spare ")[1].match(/pollinations (\d{3}(?: [A-Z_]+)?|size)/)?.[1]||"no answer")+").":"");
 const ASKS_PICTURE=/\[\[image:\s*([^\]\n]{3,900})\]\]/i;
 async function pictureFor(env,uid,chatId,prompt){
   if(!env.AI&&!env.POLLINATIONS_API_KEY)return "Images are unavailable.";
