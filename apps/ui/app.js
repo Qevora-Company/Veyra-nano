@@ -155,8 +155,8 @@ function readAloud(content){
  if(call.active)call.stop();sound.hush();window.speechSynthesis?.cancel();
  const text=content.replace(/```[\s\S]*?```/g," ").replace(/\[\[[^\]]*\]\]|[*_#`|>]/g,""),language=$("language").value;
  const own=()=>{if(!window.speechSynthesis)return toast("This device has no reading voice.");const u=new SpeechSynthesisUtterance(text),v=bestVoice(language);if(v)u.voice=v;u.lang=v?.lang||language;speechSynthesis.speak(u)};
- if(language==="ar-EG"||/[\u0600-\u06ff]/.test(text)||text.length>300)return own();
- sound.unlock();sound.say(text).then(ok=>{if(!ok)own()});
+ sound.unlock();if(text.length>600)return own();
+ (async()=>{for(const piece of sound.pieces(text))if(!await sound.say(piece))return own()})();
 }
 function tools(bubble,content){
  const bar=el("div",undefined,"bubble-tools"),item=()=>bubble.closest(".message");

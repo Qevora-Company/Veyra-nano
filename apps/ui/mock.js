@@ -24,6 +24,8 @@ const server=http.createServer(async(req,res)=>{
  if(p==="/api/logout"){signedIn=false;return send({ok:true})}
  if(p==="/api/plan")return send({tier:"plus",day:40,used,short:20,shortUsed:used,shortEnd:now()+9000,weekly:150,weekUsed:31,weekEnd:now()+300000,requested:null,remaining:null});
  if(p==="/api/profile")return send({name:"Nour Hassan",language:"en-US",model:"veyra-kestrel",connections:[]});
+ // A plain two-color picture stands in for a real page or photo.
+ if(p==="/api/look")return send({image:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGO4WR6ulX+bAYiBLAArKgY34AnR1QAAAABJRU5ErkJggg==",credit:"Photo: Test"})
  if(p==="/api/library"){if(req.method==="PUT")library=body.items;return send({items:library})}
  if(p==="/api/projects"){if(req.method==="POST")projects.push({id:crypto.randomUUID(),...body});return send({projects})}
  if(p==="/api/chats")return send({chats:[...chats.values()].map(c=>({...c.chat,pinned:c.pinned,project_id:c.project_id})).sort((a,b)=>b.pinned-a.pinned||b.updated-a.updated)});
@@ -40,7 +42,7 @@ const server=http.createServer(async(req,res)=>{
   res.writeHead(200,{"content-type":"text/event-stream"});const event=v=>res.write("data: "+JSON.stringify(v)+"\n\n"),wait=ms=>new Promise(r=>setTimeout(r,ms));let gone=false;res.on("close",()=>gone=true);
   event({chat_id:id});await wait(200);if(body.search)event({sources:[{title:"Timers on the web",url:"https://developer.mozilla.org/x"}],searched:true});
   if(body.mode==="thinking")for(const t of ["The person wants a timer. ","Counting ticks drifts, ","so I should use the clock."]){event({thinking:t});await wait(150)}
-  const text=/website/.test(body.message)?"Here it is.\n\n```html index.html\n<!doctype html><title>Blue Nile Coffee</title><style>body{margin:0;font:18px sans-serif;background:#10243a;color:#fff;display:grid;place-items:center;height:100vh}</style>\n<h1>Blue Nile Coffee</h1>\n```\n":/picture/.test(body.message)?"Which style would you like?\n\n[[choose:Human-made|AI style]]\n":ANSWER;
+  const text=/film/.test(body.message)?"```video\n"+JSON.stringify({name:"A trip",background:"#101418",scenes:[{seconds:4,elements:[{type:"photo",query:"pyramids",x:330,y:360,w:500,h:420},{type:"browser",url:"https://example.com",x:930,y:360,w:620,h:460,scroll:true}]}]})+"\n```\n":/website/.test(body.message)?"Here it is.\n\n```html index.html\n<!doctype html><title>Blue Nile Coffee</title><style>body{margin:0;font:18px sans-serif;background:#10243a;color:#fff;display:grid;place-items:center;height:100vh}</style>\n<h1>Blue Nile Coffee</h1>\n```\n":/picture/.test(body.message)?"Which style would you like?\n\n[[choose:Human-made|AI style]]\n":ANSWER;
   let said="";for(let i=0;i<text.length&&!gone;i+=23){const d=text.slice(i,i+23);said+=d;event({delta:d});await wait(Number(process.env.PACE||18))}
   c.messages.push({role:"user",content:body.message},{role:"assistant",content:said});c.chat.updated=now();
   if(!gone){event({done:true,finish_reason:"stop",usage:{total_tokens:812}});res.end()}return;

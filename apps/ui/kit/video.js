@@ -3,7 +3,7 @@ const W=1280,H=720;
 const num=(v,d,min=-4000,max=4000)=>Number.isFinite(+v)?Math.max(min,Math.min(max,+v)):d;
 const color=(v,d)=>/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)?v:d;
 const str=(v,max=160)=>typeof v==="string"||typeof v==="number"?String(v).slice(0,max):"";
-const TYPES=["text","rect","circle","ring","line","bar","counter","star","polygon","donut","burst","card","bubble","code","cursor"];
+const TYPES=["text","rect","circle","ring","line","bar","counter","star","polygon","donut","burst","card","bubble","code","cursor","browser","photo"];
 // An answer cut off midway still plays: keep every finished scene and close the brackets.
 function parse(text){
  try{return JSON.parse(text)}catch{}
@@ -33,6 +33,80 @@ const back=t=>1+2.7*(t-1)**3+1.7*(t-1)**2;
 const spring=t=>t>=1?1:1-Math.exp(-6*t)*Math.cos(8*t);
 const light=c=>{const x=c.length===4?[...c.slice(1)].map(d=>d+d):c.slice(1,7).match(/../g);return x.reduce((n,d,i)=>n+parseInt(d,16)*[.3,.59,.11][i],0)>150};
 const SANS="'Veyra',system-ui,sans-serif",SERIF="Georgia,'Times New Roman',serif",MONO="ui-monospace,Menlo,Consolas,monospace";
+// Real screenshots and photos, fetched through Veyra. The free browser takes one page every ten seconds,
+// so pages are asked for one at a time and a busy answer is tried again.
+const assets=new Map();let pages=Promise.resolve();
+const assetKey=e=>e.type==="browser"?(str(e.url,600)?"url="+encodeURIComponent(str(e.url,600)):""):e.type==="photo"?(str(e.query,80)?"photo="+encodeURIComponent(str(e.query,80)):""):"";
+async function fetchAsset(key,asset){
+ for(let tries=0;tries<6;tries++){
+  try{
+   const response=await fetch("/api/look?"+key),data=await response.json();
+   if(response.status===429&&/busy/i.test(data.error?.message)){await new Promise(r=>setTimeout(r,11000));continue}
+   if(!response.ok){asset.why=data.error?.message;break}
+   const img=new Image();img.src=data.image;await img.decode();Object.assign(asset,{img,credit:data.credit});return;
+  }catch{break}
+ }
+ asset.failed=true;
+}
+export function loadAssets(video,changed){
+ return Promise.all(video.scenes.flatMap(s=>s.elements).map(e=>{
+  const key=assetKey(e);if(!key)return;
+  let asset=assets.get(key);
+  if(!asset){
+   assets.set(key,asset={});
+   if(e.type==="browser")asset.done=pages=pages.then(()=>fetchAsset(key,asset));else asset.done=fetchAsset(key,asset);
+  }
+  return asset.done.then(()=>changed?.());
+ }));
+}
+const ease=t=>t<.5?4*t*t*t:1-(-2*t+2)**3/2;
+// A browser window showing the real page: the address is typed, the page loads, then it scrolls or zooms.
+function browser(g,e,age,length){
+ const w=num(e.w,1000,320,1260),h=num(e.h,600,200,710),bar=58,top=-h/2,left=-w/2,view=h-bar;
+ const address=str(e.url,600).replace(/^https?:\/\//,"").replace(/\/$/,""),host=address.split("/")[0],asset=assets.get(assetKey(e))||{};
+ g.shadowColor="#00000055";g.shadowBlur=50;g.shadowOffsetY=22;g.fillStyle="#ffffff";box(g,left,top,w,h,16);g.fill();g.shadowColor="transparent";
+ g.save();box(g,left,top,w,h,16);g.clip();
+ g.fillStyle="#eceef2";g.fillRect(left,top,w,bar);
+ ["#ff5f57","#febc2e","#28c840"].forEach((c,i)=>{g.fillStyle=c;g.beginPath();g.arc(left+24+i*22,top+bar/2,7,0,7);g.fill()});
+ g.fillStyle="#ffffff";box(g,left+100,top+12,w-130,bar-24,17);g.fill();
+ const typed=address.slice(0,Math.floor(age*Math.max(18,address.length/1.1)));
+ g.fillStyle="#3c4049";g.font="500 19px "+SANS;g.textAlign="left";g.textBaseline="middle";g.fillText(typed,left+120,top+bar/2+1,w-170);
+ const ready=clamp((age-1.25)/.35),loading=clamp((age-1)/.6);
+ if(asset.img&&ready>0){
+  const img=asset.img,full={x:0,y:0,w:img.width};
+  // Scroll down the page over the rest of the element's time.
+  const src=img.width*view/w,run=ease(clamp((age-2)/Math.max(1,length-2.6)));
+  if(e.scroll)full.y=Math.max(0,img.height-src)*run;
+  let x=full.x,y=full.y,span=full.w;
+  if(Array.isArray(e.focus)){
+   const [fx,fy,fw,fh]=[0,1,2,3].map(i=>num(e.focus[i],i<2?0:1,0,1)),to=Math.max(.2,fw,fh*img.height/src*.9)*img.width,k=ease(clamp((age-1.9)/1.2));
+   span=full.w+(Math.min(img.width,to)-full.w)*k;
+   x=full.x+(Math.max(0,Math.min(img.width-span,(fx+fw/2)*img.width-span/2))-full.x)*k;
+   y=full.y+(Math.max(0,Math.min(img.height-span*view/w,(fy+fh/2)*img.height-span*view/w/2))-full.y)*k;
+  }
+  const base=g.globalAlpha;g.globalAlpha=base*ready;
+  g.drawImage(img,x,y,span,Math.min(img.height-y,span*view/w),left,top+bar,w,Math.min(img.height-y,span*view/w)*w/span);
+  g.globalAlpha=base;
+ }else{
+  g.fillStyle="#e6e8ec";for(const [fx,fy,fw,fh] of [[.06,.1,.5,.09],[.06,.25,.7,.04],[.06,.33,.62,.04],[.06,.48,.27,.36],[.37,.48,.27,.36],[.68,.48,.26,.36]]){box(g,left+w*fx,top+bar+view*fy,w*fw,view*fh,10);g.fill()}
+  g.fillStyle="#5b606b";g.textAlign="center";g.font="600 22px "+SANS;
+  if(asset.failed)g.fillText(asset.why||"Couldn’t open "+host,0,top+bar+view*.42,w-40);
+  else if(age>1)g.fillText("Opening "+host+"…",0,top+bar+view*.42,w-40);
+ }
+ if(loading>0&&loading<1){g.fillStyle="#3a7bff";g.fillRect(left,top+bar-3,w*loading,3)}
+ g.restore();
+}
+// A real photograph, slowly moving, with its credit.
+function photo(g,e,age,length){
+ const w=num(e.w,560,80,W*1.2),h=num(e.h,400,80,H*1.2),asset=assets.get(assetKey(e))||{},radius=num(e.radius,18,0,400);
+ g.save();box(g,-w/2,-h/2,w,h,radius);g.fillStyle="#d9d4cb";g.fill();g.clip();
+ if(asset.img){
+  const img=asset.img,grow=1.02+.1*clamp(age/length),scale=Math.max(w/img.width,h/img.height)*grow;
+  g.drawImage(img,-img.width*scale/2,-img.height*scale/2,img.width*scale,img.height*scale);
+  if(asset.credit){g.font="500 13px "+SANS;g.textAlign="right";g.textBaseline="bottom";g.fillStyle="#000000a0";const wide=Math.min(w,g.measureText(asset.credit).width+16);g.fillRect(w/2-wide,h/2-22,wide,22);g.fillStyle="#fff";g.fillText(asset.credit,w/2-8,h/2-4,w-16)}
+ }
+ g.restore();
+}
 // A fixed scatter, so every frame and every replay look the same.
 const seed=n=>{const x=Math.sin(n*91.7)*43758.5;return x-Math.floor(x)};
 // The scene's own accent: its first strongly coloured element, else the brand red.
@@ -117,7 +191,9 @@ function element(g,e,t,length){
    const end=g.measureText(lines.at(-1)).width/2,y0=at_(lines.length-1)+size*.62,u=out(clamp((age-.6)/.6));
    if(u>0){g.strokeStyle=e.underline;g.lineWidth=Math.max(4,size*.09);g.lineCap="round";g.beginPath();for(let s=0;s<=u+.001;s+=.04)g.lineTo(-end+s*end*2,y0+Math.sin(s*Math.PI)*-size*.1+Math.sin(s*9)*2);g.stroke()}
   }
- }else if(e.type==="card"){
+ }else if(e.type==="browser")browser(g,e,age,Math.max(1,length-at));
+ else if(e.type==="photo")photo(g,e,age,Math.max(1,length-at));
+ else if(e.type==="card"){
   const w=num(e.w,380,160,1200),h=num(e.h,220,90,640),paper=color(e.background,"#ffffff"),ink=light(paper)?"#1f1e1d":"#ffffff";
   g.shadowColor="#00000033";g.shadowBlur=40;g.shadowOffsetY=16;g.fillStyle=paper;box(g,-w/2,-h/2,w,h,22);g.fill();g.shadowColor="transparent";
   g.fillStyle=color(e.color,"#d97757");g.beginPath();g.arc(-w/2+38,-h/2+42,10,0,7);g.fill();
@@ -226,8 +302,12 @@ export function player(video){
  let seen=false;new IntersectionObserver(([entry])=>{if(done)return;if(!entry.isIntersecting){if(playing){seen=true;playing=false}}else if(seen){playing=true;seen=false;go()}}).observe(canvas);
  seek.oninput=()=>{playing=false;time=+seek.value;paint()};
  document.fonts?.ready.then(paint);paint();queueMicrotask(go);
+ const loaded=loadAssets(video,paint);
  // Plays once from the start while recording; resolves with the file.
- const record=()=>new Promise((resolve,reject)=>{
+ const record=async()=>{
+  // A recording waits for the real pages and photos.
+  await loaded;
+  return new Promise((resolve,reject)=>{
   if(!window.MediaRecorder||!canvas.captureStream)return reject(Error("This browser cannot save video"));
   const type=["video/mp4;codecs=avc1","video/webm;codecs=vp9","video/webm"].find(t=>MediaRecorder.isTypeSupported(t));
   if(!type)return reject(Error("This browser cannot save video"));
@@ -235,6 +315,7 @@ export function player(video){
   recorder.ondataavailable=e=>chunks.push(e.data);
   recorder.onstop=()=>{done=null;resolve({blob:new Blob(chunks,{type:type.split(";")[0]}),ext:type.startsWith("video/mp4")?"mp4":"webm"})};
   time=0;playing=true;done=()=>setTimeout(()=>recorder.stop(),200);recorder.start();go();
- });
+  });
+ };
  return {root,record};
 }

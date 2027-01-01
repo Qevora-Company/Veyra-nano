@@ -25,6 +25,9 @@ module.exports=async({run,until,shoot,wait,report,ask})=>{
  await run('document.querySelector("[data-page=skills]").click()');check("skills open",await until('document.querySelectorAll("#page .card").length>=6'));await run('document.querySelector("#page .card .pill").click()');check("a skill is added",await until('document.querySelector("#page .card small")?.textContent.startsWith("@")'));
  await run('document.getElementById("account").click()');check("the plan is shown",await until('document.querySelectorAll(".meter").length===3'));await wait(900);await shoot("settings.png");
  await run('[...document.querySelectorAll("#settings .choice button")].find(b=>b.textContent==="Light").click();document.getElementById("settings").close();document.getElementById("new-chat").click()');await wait(900);await shoot("light.png");
+ // Both stand-in pictures are orange in their top left corner.
+ await type("prompt","Make a film of a trip");await run('document.getElementById("composer").requestSubmit()');
+ check("a video shows a real page and a photo",await until('!document.body.classList.contains("busy")&&document.querySelector(".film canvas")&&(c=>[[170,230],[690,260]].every(([x,y])=>{const k=c.width/1280,[r,,b]=c.getContext("2d").getImageData(x*k,y*k,1,1).data;return r-b>60}))(document.querySelector(".film canvas"))'));await shoot("video.png");
  await type("prompt","Write a timer again");await run('document.getElementById("composer").requestSubmit()');await until('document.querySelector(".streaming")');await run('document.getElementById("stop").click()');
  check("an answer can be stopped",await until('!document.body.classList.contains("busy")&&[...document.querySelectorAll("summary")].some(s=>s.textContent.includes("Stopped"))'));
 };
