@@ -954,7 +954,7 @@ async function keepPicture(env,uid,chatId,prompt){
   await run(env,"INSERT INTO images VALUES(?,?,?,?,?)",id,uid,chatId,image,now());
   return "!["+prompt.replace(/[\[\]()\n"]+/g," ").slice(0,160).trim()+"](/media/"+id+")";
 }
-const NO_PICTURES="Today’s free pictures are used up. Cloudflare renews them daily from 00:00 UTC. Chat still works.";
+const NO_PICTURES="Today’s free pictures are used up. Cloudflare gives new ones within a day. Chat still works.";
 // Nova Loom can ask for a picture itself, for any wording the checks above did not catch.
 const ASKS_PICTURE=/\[\[image:\s*([^\]\n]{3,900})\]\]/i;
 async function pictureFor(env,uid,chatId,prompt){
