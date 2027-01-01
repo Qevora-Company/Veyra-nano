@@ -7,7 +7,8 @@ failed = []
 CHAT = "Meet Veyra|Veyra is closed"
 
 def adb(*a, raw=False, check=False):
-    r = subprocess.run(["adb", *a], capture_output=True, timeout=120)
+    try: r = subprocess.run(["adb", *a], capture_output=True, timeout=60)
+    except subprocess.TimeoutExpired: sys.exit(f"The emulator stopped answering: adb {' '.join(a)}")
     if check and r.returncode: sys.exit(r.stderr.decode() or r.stdout.decode())
     return r.stdout if raw else r.stdout.decode(errors="replace")
 

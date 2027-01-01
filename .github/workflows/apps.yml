@@ -108,17 +108,16 @@ jobs:
           for try in 1 2 3; do yes | "$bin/sdkmanager" emulator platform-tools "$image" > /tmp/sdk.txt 2>&1 && break; tail -5 /tmp/sdk.txt; done
           echo no | "$bin/avdmanager" create avd --force -n veyra -k "$image" -d pixel_6
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd veyra -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 3072 > /tmp/emulator.txt 2>&1 &
-          adb="$ANDROID_HOME/platform-tools/adb"
-          emulator=$!
-          for i in $(seq 200); do
-            kill -0 $emulator || { cat /tmp/emulator.txt; exit 1; }
-            [ $((i % 30)) = 0 ] && { tail -8 /tmp/emulator.txt; $adb devices; }
-            [ "$($adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2
-          done
-          tail -5 /tmp/emulator.txt; $adb shell getprop ro.build.version.release; $adb shell input keyevent 82
+          ./emulator.sh
       - name: Install and open on Android
-        run: python3 smoke.py
+        run: |
+          code=0; python3 smoke.py || code=$?
+          # The emulator itself sometimes crashes when its network is switched off. Only then is the check done again.
+          if [ $code != 0 ] && ! pgrep -f qemu-system > /dev/null; then
+            echo "The emulator crashed. Its last words:"; tail -40 /tmp/emulator.txt; cp /tmp/emulator.txt /tmp/emulator-crash.txt
+            adb kill-server || true; ./emulator.sh; code=0; python3 smoke.py || code=$?
+          fi
+          cp /tmp/emulator*.txt smoke/; exit $code
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
