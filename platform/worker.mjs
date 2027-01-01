@@ -1269,7 +1269,7 @@ async function handler(req,env,ctx){
   const otherBuild=p.startsWith("/static/")&&p.split("/")[2]!==BUILD;
   const bytes=Uint8Array.from(atob(asset.data),c=>c.charCodeAt(0));
   const content=Object.hasOwn(DEV_PAGES,p)?developerPage(new TextDecoder().decode(bytes),p):bytes;
-  return new Response(m==="HEAD"?null:content,{headers:{...C,...(path==="/Veyra-Nano-Local.html"?{"content-disposition":"attachment; filename=Veyra-Nano-Local.html"}:{}),"content-type":asset.type,"cache-control":secret||otherBuild?"no-store":path.endsWith(".html")?"no-cache":"public, max-age=3600",...(secret?{"x-robots-tag":"noindex","referrer-policy":"no-referrer"}:{})}});
+  return new Response(m==="HEAD"?null:content,{headers:{...C,...(path==="/Veyra-Nano-Local.html"?{"content-disposition":"attachment; filename=Veyra-Nano-Local.html"}:{}),"content-type":asset.type,"cache-control":secret||otherBuild?"no-store":/\.(html|js|css)$/.test(path)?"no-cache":"public, max-age=3600",...(secret?{"x-robots-tag":"noindex","referrer-policy":"no-referrer"}:{})}});
 }
 // A person following a bad or old link gets a page, not raw data.
 async function readable(req,res){
