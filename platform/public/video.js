@@ -3,7 +3,7 @@ const W=1280,H=720;
 const num=(v,d,min=-4000,max=4000)=>Number.isFinite(+v)?Math.max(min,Math.min(max,+v)):d;
 const color=(v,d)=>/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)?v:d;
 const str=(v,max=160)=>typeof v==="string"||typeof v==="number"?String(v).slice(0,max):"";
-const TYPES=["text","rect","circle","ring","line","bar","counter","star","polygon","donut","burst"];
+const TYPES=["text","rect","circle","ring","line","bar","counter","star","polygon","donut","burst","card","bubble","code","cursor"];
 // An answer cut off midway still plays: keep every finished scene and close the brackets.
 function parse(text){
  try{return JSON.parse(text)}catch{}
@@ -29,6 +29,10 @@ export function readVideo(text){
 const clamp=v=>Math.max(0,Math.min(1,v));
 const out=t=>1-(1-t)**3;
 const back=t=>1+2.7*(t-1)**3+1.7*(t-1)**2;
+// Overshoots a little and settles, like a spring.
+const spring=t=>t>=1?1:1-Math.exp(-6*t)*Math.cos(8*t);
+const light=c=>{const x=c.length===4?[...c.slice(1)].map(d=>d+d):c.slice(1,7).match(/../g);return x.reduce((n,d,i)=>n+parseInt(d,16)*[.3,.59,.11][i],0)>150};
+const SANS="'Veyra',system-ui,sans-serif",SERIF="Georgia,'Times New Roman',serif",MONO="ui-monospace,Menlo,Consolas,monospace";
 // A fixed scatter, so every frame and every replay look the same.
 const seed=n=>{const x=Math.sin(n*91.7)*43758.5;return x-Math.floor(x)};
 // The scene's own accent: its first strongly coloured element, else the brand red.
@@ -42,6 +46,11 @@ function backdrop(g,scene,t){
  g.fillStyle=grad;g.fillRect(0,0,W,H);
  g.save();
  const accent=accentOf(scene);
+ if(scene.effect==="blobs")for(let i=0;i<4;i++){
+  const r=150+seed(i+2)*150,x=W*(i%2?.88:.1)+Math.sin(t*.45+i*2)*60,y=H*(i<2?.14:.88)+Math.cos(t*.35+i)*50;
+  g.beginPath();for(let k=0;k<=40;k++){const a=k/40*Math.PI*2,d=r*(1+.13*Math.sin(a*3+t*.9+i)+.08*Math.sin(a*5-t*.7));g.lineTo(x+Math.cos(a)*d,y+Math.sin(a)*d)}
+  g.fillStyle=(i%2?accent:"#e9b949")+(light(a)?"33":"26");g.fill();
+ }
  if(scene.effect==="aurora")for(let i=0;i<4;i++){
   const x=W*(.15+.7*seed(i+1))+Math.sin(t*.5+i*2)*220,y=H*(.2+.6*seed(i+4))+Math.cos(t*.4+i)*140,glow=g.createRadialGradient(x,y,0,x,y,430);
   glow.addColorStop(0,(i%2?accent:"#3a5bff")+"55");glow.addColorStop(1,"#00000000");g.fillStyle=glow;g.fillRect(0,0,W,H);
@@ -78,8 +87,9 @@ function element(g,e,t,length){
  let x=num(e.x,W/2),y=num(e.y,H/2),scale=1,turn=num(e.rotate,0,-360,360)*Math.PI/180;
  g.save();
  g.globalAlpha=num(e.opacity,1,0,1)*(enter==="none"||enter==="words"?1:clamp(p*1.6))*(e.until===undefined?1:clamp((num(e.until,length)-t)/.4));
- if(enter==="up")y+=(1-k)*90;if(enter==="down")y-=(1-k)*90;if(enter==="left")x+=(1-k)*220;if(enter==="right")x-=(1-k)*220;
- if(enter==="pop")scale=Math.max(.01,back(p));if(enter==="zoom")scale=1.8-.8*k;
+ const rest=1-spring(p);
+ if(enter==="up")y+=rest*90;if(enter==="down")y-=rest*90;if(enter==="left")x+=rest*220;if(enter==="right")x-=rest*220;
+ if(enter==="pop")scale=Math.max(.01,spring(p));if(enter==="zoom")scale=1.8-.8*k;
  const loop=str(e.loop,8);
  if(loop==="float")y+=Math.sin(age*2)*10;if(loop==="pulse")scale*=1+Math.sin(age*4)*.04;if(loop==="spin")turn+=age;if(loop==="drift")x+=age*24;
  g.translate(x,y);g.rotate(turn);g.scale(scale,scale);
@@ -88,7 +98,7 @@ function element(g,e,t,length){
  if(e.glow){g.shadowColor=fill;g.shadowBlur=30}
  if(e.type==="text"||e.type==="counter"){
   const size=num(e.size,64,10,260);
-  g.font=num(e.weight,700,100,900)+" "+size+"px 'Veyra Display',system-ui,sans-serif";g.textAlign="center";g.textBaseline="middle";
+  g.font=num(e.weight,700,100,900)+" "+size+"px "+(e.font==="serif"?SERIF:"'Veyra Display',system-ui,sans-serif");g.textAlign="center";g.textBaseline="middle";
   let words=str(e.text);
   if(e.type==="counter")words=str(e.prefix,12)+Math.round(num(e.to,100,-1e12,1e12)*out(clamp(age/num(e.duration,1.6,.2,8)))).toLocaleString("en-US")+str(e.suffix,12);
   const lines=fitted(g,words,num(e.w,1100,100,W)),wide=Math.max(1,...lines.map(line=>g.measureText(line).width)),step=size*1.18,at_=i=>(i-(lines.length-1)/2)*step;
@@ -102,6 +112,41 @@ function element(g,e,t,length){
    let left=enter==="type"?Math.floor(age*28):Infinity;
    lines.forEach((line,i)=>{const part=line.slice(0,Math.max(0,left));left-=line.length;g.fillText(part,0,at_(i))});
   }
+  if(color(e.underline,"")){
+   // A hand-drawn stroke runs under the last line once the words have arrived.
+   const end=g.measureText(lines.at(-1)).width/2,y0=at_(lines.length-1)+size*.62,u=out(clamp((age-.6)/.6));
+   if(u>0){g.strokeStyle=e.underline;g.lineWidth=Math.max(4,size*.09);g.lineCap="round";g.beginPath();for(let s=0;s<=u+.001;s+=.04)g.lineTo(-end+s*end*2,y0+Math.sin(s*Math.PI)*-size*.1+Math.sin(s*9)*2);g.stroke()}
+  }
+ }else if(e.type==="card"){
+  const w=num(e.w,380,160,1200),h=num(e.h,220,90,640),paper=color(e.background,"#ffffff"),ink=light(paper)?"#1f1e1d":"#ffffff";
+  g.shadowColor="#00000033";g.shadowBlur=40;g.shadowOffsetY=16;g.fillStyle=paper;box(g,-w/2,-h/2,w,h,22);g.fill();g.shadowColor="transparent";
+  g.fillStyle=color(e.color,"#d97757");g.beginPath();g.arc(-w/2+38,-h/2+42,10,0,7);g.fill();
+  g.fillStyle=ink;g.textAlign="left";g.textBaseline="middle";g.font="700 28px "+SANS;g.fillText(str(e.title,60),-w/2+60,-h/2+43,w-84);
+  g.font="400 22px "+SANS;const base=g.globalAlpha;
+  fitted(g,str(e.text,240),w-60).slice(0,Math.floor((h-100)/32)+1).forEach((line,i)=>{g.globalAlpha=base*clamp((age-.3-i*.15)/.3)*.8;g.fillText(line,-w/2+30,-h/2+92+i*32)});
+ }else if(e.type==="bubble"){
+  const mine=e.side==="right",paper=color(e.color,mine?"#d97757":"#ffffff"),said=str(e.text,200),size=num(e.size,32,18,60);
+  g.font="500 "+size+"px "+SANS;g.textAlign="left";g.textBaseline="middle";
+  const lines=fitted(g,said,num(e.w,620,200,1000)),w=Math.max(120,...lines.map(line=>g.measureText(line).width))+48,h=lines.length*size*1.35+30;
+  g.shadowColor="#00000026";g.shadowBlur=24;g.shadowOffsetY=8;g.fillStyle=paper;box(g,-w/2,-h/2,w,h,26);g.fill();g.shadowColor="transparent";
+  g.fillStyle=light(paper)?"#1f1e1d":"#ffffff";
+  // Three dots think for a moment, then the words are typed.
+  if(age<.7)for(let i=0;i<3;i++){g.beginPath();g.arc(-22+i*22,Math.sin(age*9-i)*5,6,0,7);g.fill()}
+  else{let left=Math.floor((age-.7)*36);lines.forEach((line,i)=>{g.fillText(line.slice(0,Math.max(0,left)),-w/2+24,-h/2+15+size*.68+i*size*1.35);left-=line.length})}
+ }else if(e.type==="code"){
+  const lines=str(e.text,700).split("\n").slice(0,14),w=num(e.w,760,240,1200),h=lines.length*32+84;
+  g.shadowColor="#00000040";g.shadowBlur=40;g.shadowOffsetY=16;g.fillStyle="#1f1e1d";box(g,-w/2,-h/2,w,h,18);g.fill();g.shadowColor="transparent";
+  ["#ff5f57","#febc2e","#28c840"].forEach((c,i)=>{g.fillStyle=c;g.beginPath();g.arc(-w/2+28+i*22,-h/2+26,7,0,7);g.fill()});
+  g.fillStyle="#f5f0e8";g.font="400 22px "+MONO;g.textAlign="left";g.textBaseline="middle";
+  let left=Math.floor(age*45),row=0;
+  for(const line of lines){if(left<0)break;const part=line.slice(0,left);g.fillText(part,-w/2+28,-h/2+68+row*32,w-56);if(left<=line.length&&Math.sin(age*10)>0)g.fillRect(-w/2+30+Math.min(g.measureText(part).width,w-60),-h/2+57+row*32,11,22);left-=line.length+1;row++}
+ }else if(e.type==="cursor"){
+  // Glides to its target and clicks.
+  const move=out(clamp(age/num(e.duration,1.1,.2,5))),dx=(num(e.x2,x)-num(e.x,W/2))*move,dy=(num(e.y2,y)-num(e.y,H/2))*move,click=clamp((age-num(e.duration,1.1,.2,5))/.5);
+  g.translate(dx,dy);
+  if(click>0&&click<1){const base=g.globalAlpha;g.globalAlpha=base*(1-click);g.lineWidth=5;g.strokeStyle=color(e.color,"#d97757");g.beginPath();g.arc(0,0,12+click*50,0,7);g.stroke();g.globalAlpha=base}
+  g.beginPath();[[0,0],[0,38],[10,29],[17,45],[25,41],[18,26],[31,26]].forEach(([a,b],i)=>i?g.lineTo(a,b):g.moveTo(a,b));g.closePath();
+  g.fillStyle="#ffffff";g.strokeStyle="#1f1e1d";g.lineWidth=3;g.fill();g.stroke();
  }else if(e.type==="rect"){
   let w=num(e.w,200,1,W*2),h=num(e.h,120,1,H*2);
   if(enter==="wipe")w=Math.max(1,w*k);
@@ -146,7 +191,7 @@ export function frameAt(g,video,time){
  if(scene.camera!=="still"){const zoom=scene.camera==="pan"?1.06:1+.07*q;g.translate(W/2+(scene.camera==="pan"?(q-.5)*-50:0),H/2);g.scale(zoom,zoom);g.translate(-W/2,-H/2)}
  for(const e of scene.elements)element(g,e,t,scene.seconds);
  g.restore();
- const shade=g.createRadialGradient(W/2,H/2,H*.45,W/2,H/2,W*.68);shade.addColorStop(0,"#00000000");shade.addColorStop(1,"#00000066");g.fillStyle=shade;g.fillRect(0,0,W,H);
+ const shade=g.createRadialGradient(W/2,H/2,H*.45,W/2,H/2,W*.68);shade.addColorStop(0,"#00000000");shade.addColorStop(1,light(scene.background[0])?"#00000012":"#00000066");g.fillStyle=shade;g.fillRect(0,0,W,H);
  // Between scenes a slanted band in the accent colour sweeps across, or a short fade.
  const cover=Math.max(i?1-t/.45:0,i<video.scenes.length-1?1-(scene.seconds-t)/.45:0);
  if(cover>0){
