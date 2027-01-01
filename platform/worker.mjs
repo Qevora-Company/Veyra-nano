@@ -966,7 +966,7 @@ async function paint(env,prompt){
   catch(e){
     if(!env.POLLINATIONS_API_KEY)throw e;
     // If the spare fails too, Cloudflare's reason is the one to report.
-    try{return await pollinate(env,prompt)}catch(spare){console.error("Qevora spare painter failed",String(spare?.message).slice(0,60));throw e}
+    try{return await pollinate(env,prompt)}catch(spare){console.error("Qevora spare painter failed",String(spare?.message).slice(0,60));throw Error(String(e?.message)+" · spare "+String(spare?.message).slice(0,40))}
   }
 }
 async function cloudPaint(env,prompt){
@@ -995,12 +995,14 @@ async function pictureLimit(env,uid){
 const pictureBack=async(env,uid)=>{await unlimit(env,"image:"+uid,86400);await unlimit(env,"image-all",86400)};
 const NO_PICTURES="Today’s free pictures are used up. Cloudflare gives new ones within a day. Chat still works.";
 // Nova Loom can ask for a picture itself, for any wording the checks above did not catch.
+// Says when the spare painter was tried too, so a bad key or an empty balance can be told apart from a slow day.
+const noPictures=e=>NO_PICTURES+(/ · spare /.test(e?.message)?" The Pollinations backup failed too ("+(String(e.message).split(" · spare ")[1].match(/pollinations (\d{3}|size)/)?.[1]||"no answer")+").":"");
 const ASKS_PICTURE=/\[\[image:\s*([^\]\n]{3,900})\]\]/i;
 async function pictureFor(env,uid,chatId,prompt){
   if(!env.AI&&!env.POLLINATIONS_API_KEY)return "Images are unavailable.";
   const over=await pictureLimit(env,uid);if(over)return over;
   try{return await keepPicture(env,uid,chatId,prompt)}
-  catch(e){await pictureBack(env,uid);console.error("Qevora image failed",String(e?.message).slice(0,60));return SPENT.test(String(e?.message))?NO_PICTURES:"The picture could not be made. Try other words."}
+  catch(e){await pictureBack(env,uid);console.error("Qevora image failed",String(e?.message).slice(0,60));return SPENT.test(String(e?.message))?noPictures(e):"The picture could not be made. Try other words."}
 }
 async function imageChat(env,uid,data,save,chatId){
   const gate=await admit(env,uid,data);if(gate.response)return gate.response;
@@ -1024,7 +1026,7 @@ async function imageChat(env,uid,data,save,chatId){
       await recordUsage(env,uid,data.model,tokenCount(plan.usage));
       await send({delta:answer});const saved=await save(answer);
       await send({done:true,chat_id:saved,finish_reason:"stop"});
-    }catch(e){console.error("Qevora image failed",String(e?.message).slice(0,60));await send({error:SPENT.test(String(e?.message))?NO_PICTURES:"The picture could not be made. It may have been refused; try other words."})}
+    }catch(e){console.error("Qevora image failed",String(e?.message).slice(0,60));await send({error:SPENT.test(String(e?.message))?noPictures(e):"The picture could not be made. It may have been refused; try other words."})}
     finally{if(!made)await pictureBack(env,uid);await writer.close().catch(()=>{})}
   }};
 }

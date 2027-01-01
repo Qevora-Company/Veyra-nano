@@ -819,3 +819,13 @@ test("a picture or 3D model that fails does not use up the day's number, and a l
  let last;for(let i=0;i<4;i++){db.exec("DELETE FROM quotas WHERE bucket LIKE 'w60-%'");last=await ask("hello")}
  assert.equal(last.status,429);assert.match((await last.json()).error.message,/10 messages in 5 hours are used\. It resets in \d+ (minutes|hours)/);
 });
+
+test("when the spare painter fails too, the message says so",async t=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=(await signup("Nospare")).headers.get("set-cookie").split(";")[0];
+ env.AI={run:async id=>{if(id.includes("flux"))throw Error("4006: you have used up your daily free allocation");return {choices:[{message:{content:"a fox"}}]}}};env.POLLINATIONS_API_KEY="sk_test";
+ t.mock.method(globalThis,"fetch",async()=>new Response("no",{status:402}));
+ t.after(()=>{delete env.AI;delete env.POLLINATIONS_API_KEY});
+ const out=sse(await(await request("/api/chat","POST",{model:"veyra-kestrel",message:"draw me a picture of a fox",stream:true},cookie)).text());
+ assert.match(out.find(e=>e.error).error,/Pollinations backup failed too \(402\)/);
+});
