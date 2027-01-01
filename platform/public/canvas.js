@@ -25,14 +25,19 @@ function setFrame(node){clear();frame=node;frame.setAttribute("sandbox","allow-s
 const push=()=>{timer=0;sent=Date.now();if(ready&&frame?.contentWindow)frame.contentWindow.postMessage(pending,"*")};
 addEventListener("message",e=>{if(e.data==="veyra-preview-ready"&&e.source===frame?.contentWindow){ready=true;push()}});
 export const reset=()=>{dismissed=false;fresh()};
+// The site's own name, from its title or first heading, is what the previewer shows.
+export function pageTitle(html){
+ const raw=html.match(/<title[^>]*>([^<]{1,90})<\/title>/i)?.[1]||html.match(/<h1[^>]*>([\s\S]{1,120}?)<\/h1>/i)?.[1]?.replace(/<[^>]*>/g," ");
+ return raw?new DOMParser().parseFromString(raw,"text/html").body.textContent.replace(/\s+/g," ").trim():"";
+}
 export function live(html,name){
  if(dismissed)return;
- open(name);state.textContent="Building · "+html.split("\n").length+" lines";panel.classList.add("building");pending=html;
+ open(pageTitle(html)||name);state.textContent="Building · "+html.split("\n").length+" lines";panel.classList.add("building");pending=html;
  if(!frame?.dataset.live){ready=false;const f=el("iframe");f.dataset.live="1";f.src="/preview";setFrame(f)}
  else if(!timer)timer=setTimeout(push,Math.max(0,500-(Date.now()-sent)));
 }
 export function show(html,name){
- open(name);state.textContent="Live preview";panel.classList.remove("building");clearTimeout(timer);timer=0;
+ open(pageTitle(html)||name);state.textContent="Live preview";panel.classList.remove("building");clearTimeout(timer);timer=0;
  const f=el("iframe"),form=el("form"),field=el("input");f.name="preview-"+crypto.randomUUID();
  form.method="post";form.action="/preview";form.target=f.name;form.hidden=true;field.type="hidden";field.name="html";field.value=html;form.append(field);
  setFrame(f);panel.append(form);form.submit();form.remove();

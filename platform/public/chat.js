@@ -1,7 +1,7 @@
 import {initWorkspace,workspacePage,expandPluginMessage,offerPluginImport,hasPluginMention,mentioned} from "/workspace.js";
 import {voice,bestVoice} from "/voice.js";
 import * as sound from "/speech.js";
-import {save,format,sourceCards} from "/markdown.js";
+import {save,format,sourceCards,tasksIn} from "/markdown.js";
 import * as canvas from "/canvas.js";
 import {find} from "/library.js";
 import {mark} from "/mark.js";
@@ -134,6 +134,32 @@ async function startThread(item){
   await loadHistory();await openChat(made.chat_id);warn("");prompt.focus();
  }catch(e){warn(e.message)}
 }
+// Tasks: Veyra plans first, then each step is sent on its own, one after another.
+let job=null;
+function drawJob(){
+ let box=$("task-run");
+ if(!job){box?.remove();return}
+ if(!box){box=el("div",undefined,"task-run");box.id="task-run";$("composer").before(box)}
+ const head=el("div"),list=el("ol");
+ head.append(el("strong","Tasks · "+Math.min(job.at+1,job.items.length)+" of "+job.items.length),button("Stop",()=>{job=null;drawJob();controller?.abort()},"tiny"));
+ job.items.forEach((item,i)=>list.append(el("li",item,i<job.at?"done":i===job.at?"now":"")));
+ box.replaceChildren(head,list);
+}
+function nextTask(){
+ // Typing something or opening another chat ends the run.
+ if(!job)return;
+ if(job.chat!==chatId||prompt.value.trim()){job=null;drawJob();return}
+ if(busy){setTimeout(nextTask,400);return}
+ prompt.value="Task "+(job.at+1)+" of "+job.items.length+": "+job.items[job.at]+"\nDo only this task, completely.";$("composer").requestSubmit();
+}
+function afterReply(answer,failed){
+ if(job){
+  if(failed||job.chat!==chatId||++job.at>=job.items.length)job=null;
+ }else if(!failed){
+  const items=tasksIn(answer);if(items.length>1)job={items,at:0,chat:chatId};
+ }
+ drawJob();if(job)setTimeout(nextTask,600);
+}
 document.addEventListener("veyra-choose",e=>{if(busy||prompt.value.trim())return;prompt.value=e.detail;$("composer").requestSubmit()});
 function showMessage(role,content){
  $("welcome").hidden=true;const item=el("div",undefined,"message "+role);
@@ -236,6 +262,7 @@ async function cloud(message,shown,used,query){
  }
  if(bubble.stick)toBottom();
  setBusy(false);meters().catch(()=>{});
+ afterReply(answer,Boolean(failure)||!answer||spoken_);
  // A stopped reply is saved by the server a moment after the connection closes.
  setTimeout(()=>loadHistory().catch(()=>warn("Could not refresh history.")),failure?900:0);
 }

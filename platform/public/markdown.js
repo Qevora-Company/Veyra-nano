@@ -31,7 +31,7 @@ function snippet(info,text,done){
  const name=info.match(/[\w-]{1,60}\.[a-z0-9]{1,10}$/i)?.[0]||"snippet."+ext;
  const box=el("section",undefined,"snippet"),bar=el("div"),pre=el("pre"),code=el("code");
  const button=(label,fn)=>{const b=el("button",label,"tiny");b.type="button";b.onclick=()=>fn(b);return b};
- bar.append(el("strong",name),button("Wrap",b=>b.textContent=pre.classList.toggle("wrapped")?"Unwrap":"Wrap"),button("Copy",b=>copy(text,b)),button("Download",()=>save(name,text)));
+ bar.append(el("strong",ext==="html"&&canvas.pageTitle(text)||name),button("Wrap",b=>b.textContent=pre.classList.toggle("wrapped")?"Unwrap":"Wrap"),button("Copy",b=>copy(text,b)),button("Download",()=>save(name,text)));
  // The page runs its own scripts in an isolated origin: no cookies, no network, no access to Veyra.
  if(done&&["html","svg"].includes(ext))bar.append(button("Preview",()=>canvas.show(text,name)));
  if(done&&ext==="js"&&!/^\s*(import|export)\s|require\(/m.test(text))bar.append(button("Run",()=>canvas.show(runner(text),name)));
@@ -94,6 +94,11 @@ function inline(node,text){
  node.append(text.slice(at));
 }
 const row=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(c=>c.trim());
+// The steps of a plan Veyra wrote, if it wrote one.
+export function tasksIn(text){
+ const m=text.match(/^\s*\[\[tasks:([^\]\n]{1,900})\]\]\s*$/m);
+ return m?m[1].split("|").map(t=>t.trim()).filter(Boolean).slice(0,6):[];
+}
 function blocks(parent,text){
  const lines=text.split("\n");
  for(let i=0;i<lines.length;){
@@ -101,6 +106,7 @@ function blocks(parent,text){
   if(!line.trim()){i++;continue}
   let m;
   if(/^\s*\[\[image:/i.test(line)){i++;continue}
+  if(m=line.match(/^\s*\[\[tasks:([^\]\n]{1,900})\]\]\s*$/)){const list=el("ol",undefined,"task-plan");for(const t of tasksIn(line))list.append(el("li",t));parent.append(list);i++;continue}
   if(m=line.match(/^\s*\[\[choose:([^\]\n]{1,200})\]\]\s*$/)){parent.append(choices(m[1]));i++;continue}
   if(m=line.match(/^\s*!\[([^\]\n]*)\]\((\/media\/[a-f0-9-]{36})\)\s*$/)){parent.append(picture(m[1],m[2]));i++;continue}
   if(m=line.match(/^\s*(#{1,6}) +(.*)/)){const h=el(m[1].length<3?"h3":"h4");h.dir="auto";inline(h,m[2]);parent.append(h);i++;continue}
