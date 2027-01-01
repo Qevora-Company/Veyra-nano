@@ -296,16 +296,18 @@ export function viewer(){
 }
 // Binary glTF with one coloured material per colour, readable by Blender, Unity, Godot and phone viewers.
 export function glb(model){
- const colors=[...new Set(model.parts.map(p=>p.color))],views=[],accessors=[],chunks=[],primitives=[];let size=0;
+ // One glTF material for each colour and finish.
+ const finish=p=>p.color+" "+(["metal","glass","glow"].includes(p.material)?p.material:""),looks=[...new Set(model.parts.map(finish))],views=[],accessors=[],chunks=[],primitives=[];let size=0;
  const add=(data,bounded)=>{
   views.push({buffer:0,byteOffset:size,byteLength:data.byteLength,target:34962});chunks.push(data);size+=data.byteLength;
   const a={bufferView:views.length-1,componentType:5126,count:data.length/3,type:"VEC3"};
   if(bounded){a.min=[1e9,1e9,1e9];a.max=[-1e9,-1e9,-1e9];for(let i=0;i<data.length;i++){a.min[i%3]=Math.min(a.min[i%3],data[i]);a.max[i%3]=Math.max(a.max[i%3],data[i])}}
   accessors.push(a);return accessors.length-1;
  };
- for(const color of colors){
+ for(const look of looks){
+  const [color,kind]=look.split(" ");
   const P=[],N=[];
-  for(const p of model.parts.filter(x=>x.color===color)){
+  for(const p of model.parts.filter(x=>finish(x)===look)){
    const [sp,sn]=meshOf(p),[m,n]=place(p);
    for(let i=0;i<sp.length;i+=3){
     const [x,y,z]=[sp[i],sp[i+1],sp[i+2]];
@@ -314,10 +316,10 @@ export function glb(model){
    }
   }
   const linear=rgb(color).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
-  primitives.push({attributes:{POSITION:add(new Float32Array(P),true),NORMAL:add(new Float32Array(N))},material:primitives.length,color:linear});
+  primitives.push({attributes:{POSITION:add(new Float32Array(P),true),NORMAL:add(new Float32Array(N))},material:primitives.length,color:linear,kind});
  }
- const json={asset:{version:"2.0",generator:"Veyra"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:model.name}],materials:primitives.map(p=>({pbrMetallicRoughness:{baseColorFactor:[...p.color,1],metallicFactor:.1,roughnessFactor:.6},doubleSided:true})),
-  meshes:[{primitives:primitives.map(({color,...p})=>p)}],accessors,bufferViews:views,buffers:[{byteLength:size}]};
+ const json={asset:{version:"2.0",generator:"Veyra"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:model.name}],materials:primitives.map(({color,kind})=>({pbrMetallicRoughness:{baseColorFactor:[...color,kind==="glass"?.35:1],metallicFactor:kind==="metal"?1:0,roughnessFactor:kind==="metal"?.3:kind==="glass"?.05:.75},...(kind==="glass"?{alphaMode:"BLEND"}:{}),...(kind==="glow"?{emissiveFactor:color}:{}),doubleSided:true})),
+  meshes:[{primitives:primitives.map(({color,kind,...p})=>p)}],accessors,bufferViews:views,buffers:[{byteLength:size}]};
  let text=new TextEncoder().encode(JSON.stringify(json));const pad=(4-text.length%4)%4;
  text=new Uint8Array([...text,...Array(pad).fill(32)]);
  const out=new Uint8Array(12+8+text.length+8+size),view=new DataView(out.buffer);

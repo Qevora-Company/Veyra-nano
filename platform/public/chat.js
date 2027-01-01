@@ -143,7 +143,7 @@ function drawJob(){
  const head=el("div"),list=el("ol");
  head.append(el("strong","Tasks · "+Math.min(job.at+1,job.items.length)+" of "+job.items.length),button("Stop",()=>{job=null;drawJob();controller?.abort()},"tiny"));
  job.items.forEach((item,i)=>list.append(el("li",item,i<job.at?"done":i===job.at?"now":"")));
- box.replaceChildren(head,list);
+ box.replaceChildren(head,list,el("small","Each task uses one message from your plan."));
 }
 function nextTask(){
  // Typing something or opening another chat ends the run.

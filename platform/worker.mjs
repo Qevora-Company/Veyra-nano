@@ -202,7 +202,7 @@ const wantsVideo=data=>{
 const VIDEO_PROMPT=` When asked for a video or animation, make it yourself as one fenced block tagged video (the \`\`\` lines are required, or it cannot play) holding only JSON: {"name":"short name","scenes":[{"seconds":3.5,"background":["#0b0c10","#3a0710"],"effect":"particles","elements":[{"type":"text","text":"Big title","x":640,"y":300,"size":110,"color":"#ffffff","weight":800,"enter":"up","at":0.2}]}]}. The frame is 1280 wide and 720 high; x,y is the CENTRE of an element (a line starts at x,y and ends at x2,y2). Elements are drawn in order, later on top. Types: star and polygon (r,sides), donut (value 0-100, r), burst (confetti from a point, r), text (w wraps it), rect (w,h,radius), circle (r), ring (r,width), line (x2,y2,width), bar (items [["label",number]],w,h), counter (to, prefix, suffix). Fields: at (start second), duration, enter (words = one word at a time, fade, up, down, left, right, pop, zoom, type, wipe for rect, draw for ring and line), loop (float, pulse, spin, drift), until, opacity, rotate, glow true; text also takes "gradient":["#ff5a36","#ffc53d"] or "highlight":"#e4182b". Each scene: effect (blobs, aurora, particles, stars, waves, bokeh, grid, rings), camera (zoom, pan, still), transition (wipe, fade). More types: card (a UI panel: title, text, w, h, background), bubble (a chat message that types itself: text, side left or right), code (an editor that types its text, \\n between lines), cursor (moves from x,y to x2,y2 and clicks). Text also takes "font":"serif" and "underline":"#d97757". Unless another style is asked for, direct it as warm editorial motion design: background "#f5f0e8", ink "#1f1e1d", accent "#d97757", serif headlines, effect blobs, camera zoom; 6 to 8 scenes that tell a story, one idea each; show the idea working with cards, bubbles, code and a cursor, not only words; start elements 0.3 seconds apart; keep everything 80px inside the frame and never overlapping.
 Direct it like a top motion designer: 5 to 7 scenes of 2.5 to 4 seconds, each with one idea, 4 to 8 elements (shapes behind, large gradient or highlighted text in front, something that keeps moving), a different effect per scene, a burst at the big moment; stagger "at" times so things arrive one after another; one accent colour throughout; keep everything at least 60 from the edges and never let texts overlap; open with a strong title and end with a clear closing card. There is no sound or footage, so never claim either. After the block add one short line.`;
 // Workers AI refuses everything once the free daily allowance is spent; say so instead of asking people to retry.
-const aiDown=e=>/backup busy/.test(String(e?.message))?err("Veyra is very busy right now. Try again in a minute.",429):/daily free allocation|4006/.test(String(e?.message))?err("Veyra has used today’s free AI allowance. It resets at 00:00 UTC.",429):err("Cloud inference unavailable. Please retry shortly.",502);
+const aiDown=e=>/backup busy/.test(String(e?.message))?err("Veyra is very busy right now. Try again in a minute.",429):/daily free allocation|4006/.test(String(e?.message))?err("Veyra has used today’s free AI allowance. It comes back within a day.",429):err("Cloud inference unavailable. Please retry shortly.",502);
 // When the free Workers AI allowance is spent, text is answered by Groq's free tier if GROQ_API_KEY is set.
 const SPENT=/daily free allocation|\b4006\b/;
 // Text goes to Groq first, which leaves Cloudflare's allowance for pictures and voice; each covers for the other.
@@ -272,12 +272,12 @@ async function admit(env,uid,data){
   if(!onPlan(MODELS.find(x=>x.id===data.model),tier))return {response:err(shortName(data.model)+" is part of the Plus and Team plans. Request access on the Plans page.",403)};
   const viaOrigin=isUncensored(data.model)||originReady(env);
   if(!viaOrigin&&data.messages.reduce((n,m)=>n+m.content.length,0)>contextLimit(env,data.model))return {response:err("Start a new conversation or shorten the prompt")};
-  if(!await throttle(env,uid))return {response:err("Request limit reached",429)};
+  if(!await throttle(env,uid))return {response:err(await limitMessage(env,uid),429)};
   // 3D uses the costliest model, so each plan has its own daily number.
   const models=MODELS_PER_DAY[tier]??MODELS_PER_DAY.free;
   if(!admin&&!viaOrigin&&wantsModel(data)&&!await limit(env,"model:"+uid,86400,models))return {response:err("Your plan makes "+models+" 3D models a day. Try again tomorrow or ask for a bigger plan on the Plans page.",429)};
   if(!admin&&!viaOrigin&&!await limit(env,"cloud-budget",86400,200))return {response:err("Shared preview quota reached for today",429)};
-  return {viaOrigin};
+  return {viaOrigin,refund:!admin&&!viaOrigin&&wantsModel(data)?()=>unlimit(env,"model:"+uid,86400):async()=>{}};
 }
 // Qwen3 reasons at length by default and sends no answer text meanwhile, so it reasons only in Thinking mode.
 const aiInput=(data,stream,tail=[])=>({...(wantsModel(data)?{temperature:.6}:{}),chat_template_kwargs:{enable_thinking:data.mode==="thinking"},messages:[{role:"system",content:systemPrompt(data)},...data.messages,...tail],max_tokens:data.max_tokens||(wantsModel(data)||wantsVideo(data)?8000:wantsSite(data)||data.mode==="thinking"?32000:16000),stream});
@@ -319,7 +319,7 @@ async function streamChat(env,ctx,uid,data,save,chatId,web){
   const gate=await admit(env,uid,data);if(gate.response)return gate.response;
   let upstream=null,whole=null;
   if(!gate.viaOrigin&&!identityAnswer(data)){
-    try{upstream=await runText(env,modelFor(data),forGroq(data,aiInput(data,true)),groqFirst(data))}catch(e){return aiDown(e)}
+    try{upstream=await runText(env,modelFor(data),forGroq(data,aiInput(data,true)),groqFirst(data))}catch(e){await gate.refund();return aiDown(e)}
     if(!upstream?.getReader){
       const answer=upstream?.choices?.[0]?.message?.content??upstream?.response;
       if(typeof answer!=="string"||!answer.trim())return err("Invalid inference response",502);
@@ -327,7 +327,7 @@ async function streamChat(env,ctx,uid,data,save,chatId,web){
     }
   }else{
     const output=await generate(env,uid,data,gate.viaOrigin);
-    if(output.response)return output.response;
+    if(output.response){await gate.refund();return output.response}
     const c=output.result.choices[0];whole={content:c.message.content,usage:output.result.usage,finish:c.finish_reason,recorded:true};
   }
   const {readable,writable}=new TransformStream(),writer=writable.getWriter();
@@ -376,7 +376,7 @@ async function streamChat(env,ctx,uid,data,save,chatId,web){
       }
     }catch{failed=true}
     try{
-      if(!answer.trim()){await send({error:"Cloud inference unavailable. Please retry shortly."});return}
+      if(!answer.trim()){await gate.refund();await send({error:"Cloud inference unavailable. Please retry shortly."});return}
       if(!whole?.recorded)await recordUsage(env,uid,data.model,tokenCount(usage));
       let appendix=web?sourceList(web.items):"";
       const asked=data.pictures&&answer.match(ASKS_PICTURE);
@@ -593,6 +593,18 @@ async function limit(env,subject,period,max){
  const window=Math.floor(now()/period);
  const entry=await first(env,"INSERT INTO quotas(user_id,bucket,count) VALUES(?,?,1) ON CONFLICT(user_id,bucket) DO UPDATE SET count=count+1 RETURNING count",subject,"w"+period+"-"+window);
  return entry.count<=max;
+}
+// Gives back one use of a daily number when nothing was made.
+async function unlimit(env,subject,period){await run(env,"UPDATE quotas SET count=max(count-1,0) WHERE user_id=? AND bucket=?",subject,"w"+period+"-"+Math.floor(now()/period))}
+const wait=seconds=>seconds<5400?Math.max(1,Math.ceil(seconds/60))+" minutes":seconds<172800?Math.ceil(seconds/3600)+" hours":Math.ceil(seconds/86400)+" days";
+// Says which of a plan's limits was reached and when it lifts.
+async function limitMessage(env,uid){
+ const limits=await plan(env,uid),t=now(),used=await usageWindows(env,uid,t);
+ if(used.weekUsed>=limits.weekly)return "Request limit reached: your plan’s "+limits.weekly+" messages a week are used. It resets in "+wait(used.weekEnd-t)+".";
+ if(used.shortUsed>=limits.short)return "Request limit reached: your plan’s "+limits.short+" messages in 5 hours are used. It resets in "+wait(used.shortEnd-t)+".";
+ const day=await first(env,"SELECT count FROM quotas WHERE user_id=? AND bucket=?",uid,"d"+Math.floor(t/86400));
+ if(day?.count>limits.day)return "Request limit reached: your plan’s "+limits.day+" messages a day are used. It resets in "+wait(86400-t%86400)+".";
+ return "Request limit reached: too many messages in one minute. Wait a moment and try again.";
 }
 const googleReady=env=>Boolean(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET);
 const emailReady=env=>Boolean(env.ACCESS_ISSUER&&env.ACCESS_AUD);
@@ -980,6 +992,7 @@ async function pictureLimit(env,uid){
   if(!await quota(env,uid,"image:"+uid,86400,most))return "Your plan makes "+most+" pictures a day. Try again tomorrow or ask for a bigger plan on the Plans page.";
   if(!await quota(env,uid,"image-all",86400,40))return "Today’s shared pictures are used up. Try again tomorrow.";
 }
+const pictureBack=async(env,uid)=>{await unlimit(env,"image:"+uid,86400);await unlimit(env,"image-all",86400)};
 const NO_PICTURES="Today’s free pictures are used up. Cloudflare gives new ones within a day. Chat still works.";
 // Nova Loom can ask for a picture itself, for any wording the checks above did not catch.
 const ASKS_PICTURE=/\[\[image:\s*([^\]\n]{3,900})\]\]/i;
@@ -987,7 +1000,7 @@ async function pictureFor(env,uid,chatId,prompt){
   if(!env.AI&&!env.POLLINATIONS_API_KEY)return "Images are unavailable.";
   const over=await pictureLimit(env,uid);if(over)return over;
   try{return await keepPicture(env,uid,chatId,prompt)}
-  catch(e){console.error("Qevora image failed",String(e?.message).slice(0,60));return SPENT.test(String(e?.message))?NO_PICTURES:"The picture could not be made. Try other words."}
+  catch(e){await pictureBack(env,uid);console.error("Qevora image failed",String(e?.message).slice(0,60));return SPENT.test(String(e?.message))?NO_PICTURES:"The picture could not be made. Try other words."}
 }
 async function imageChat(env,uid,data,save,chatId){
   const gate=await admit(env,uid,data);if(gate.response)return gate.response;
@@ -997,6 +1010,7 @@ async function imageChat(env,uid,data,save,chatId){
   const send=async value=>{try{await writer.write(enc.encode("data: "+JSON.stringify(value)+"\n\n"))}catch{}};
   return {stream:readable,run:async()=>{
     await send({chat_id:chatId});await send({status:"Planning the picture"});
+    let made=false;
     try{
       const talk=data.messages.filter(m=>m.role!=="system").slice(-5).map(m=>({role:m.role,content:m.content.slice(-600)}));
       const plan=await runText(env,"@cf/zai-org/glm-4.7-flash",{messages:[{role:"system",content:PAINTER+(LOOKS[data.look]||"")+(data.look?" The last message only picks the style; draw what was asked for before it.":"")},...talk],max_tokens:300,chat_template_kwargs:{enable_thinking:false}});
@@ -1005,13 +1019,13 @@ async function imageChat(env,uid,data,save,chatId){
       let answer="I can’t make that picture. Try describing something else.";
       if(!/^\W*REFUSE/i.test(prompt)){
         await send({status:"Painting your image"});
-        answer=await keepPicture(env,uid,chatId,prompt)+"\n\nHere is your picture. Tell me what to change.";
+        answer=await keepPicture(env,uid,chatId,prompt)+"\n\nHere is your picture. Tell me what to change.";made=true;
       }
       await recordUsage(env,uid,data.model,tokenCount(plan.usage));
       await send({delta:answer});const saved=await save(answer);
       await send({done:true,chat_id:saved,finish_reason:"stop"});
     }catch(e){console.error("Qevora image failed",String(e?.message).slice(0,60));await send({error:SPENT.test(String(e?.message))?NO_PICTURES:"The picture could not be made. It may have been refused; try other words."})}
-    finally{await writer.close().catch(()=>{})}
+    finally{if(!made)await pictureBack(env,uid);await writer.close().catch(()=>{})}
   }};
 }
 // Desktop and phone apps sign in through the normal browser: a one-time code, tied to a secret only the app holds (PKCE).

@@ -588,7 +588,7 @@ test("a spent daily allowance is said plainly, and 3D is capped per day",async t
  const cookie=(await signup("Spent")).headers.get("set-cookie").split(";")[0];let spent=true;
  env.AI={run:async()=>{if(spent)throw Error("AiError: you have used up your daily free allocation of 10,000 neurons");return {response:"ok"}}};t.after(()=>delete env.AI);
  const ask=content=>request("/api/playground","POST",{model:"veyra-kestrel",messages:[{role:"user",content}]},cookie);
- const r=await ask("hello");assert.equal(r.status,429);assert.match((await r.json()).error.message,/resets at 00:00 UTC/);
+ const r=await ask("hello");assert.equal(r.status,429);assert.match((await r.json()).error.message,/comes back within a day/);
  spent=false;db.exec("DELETE FROM quotas");
  assert.equal((await ask("Make a 3D model of a cat")).status,200);assert.equal((await ask("Make a 3D model of a dog")).status,200);
  const third=await ask("Make a 3D model of a fox");assert.equal(third.status,429);assert.match((await third.json()).error.message,/2 3D models a day/);assert.equal((await ask("hello")).status,200);
@@ -804,4 +804,18 @@ test("the model is told how to ask for pictures and tasks, and how to code",asyn
  const ask=async message=>(await request("/api/chat","POST",{model:"nova-loom",message,stream:true},cookie)).text();
  await ask("Write a Python function that sorts names");
  assert.match(system,/\[\[image:/);assert.match(system,/\[\[tasks:/);assert.match(system,/senior engineer/);
+});
+
+test("a picture or 3D model that fails does not use up the day's number, and a limit says which one",async t=>{
+ db.exec("DELETE FROM quotas");
+ const cookie=(await signup("Unlucky")).headers.get("set-cookie").split(";")[0];let broken=true;
+ env.AI={run:async id=>{if(broken)throw Error("4006: you have used up your daily free allocation");return id.includes("flux")?{image:btoa("x")}:{choices:[{message:{content:"a fox"}}],response:"ok"}}};t.after(()=>delete env.AI);
+ const ask=(message,model="veyra-kestrel")=>request("/api/chat","POST",{model,message,stream:true},cookie);
+ for(let i=0;i<3;i++)await(await ask("draw me a picture of a fox")).text();
+ for(let i=0;i<3;i++)await(await ask("Make a 3D model of a bird","nova-loom")).text();
+ broken=false;
+ assert.match(sse(await(await ask("draw me a picture of a fox")).text()).find(e=>e.delta).delta,/\/media\//);
+ assert.equal((await ask("Make a 3D model of a bird","nova-loom")).status,200);
+ let last;for(let i=0;i<4;i++){db.exec("DELETE FROM quotas WHERE bucket LIKE 'w60-%'");last=await ask("hello")}
+ assert.equal(last.status,429);assert.match((await last.json()).error.message,/10 messages in 5 hours are used\. It resets in \d+ (minutes|hours)/);
 });
