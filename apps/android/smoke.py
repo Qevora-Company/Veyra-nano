@@ -37,10 +37,11 @@ def find(words, xml):
             if b[2] > b[0] and b[3] > b[1]: return (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
 
 def wait(words, seconds=40):
-    end = time.time() + seconds
+    end, seen = time.time() + seconds, reopened
     while time.time() < end:
         at = find(words, screen())
         if at: return at
+        if reopened > seen: end, seen = time.time() + seconds, reopened  # the app started over, so the wait does too
         time.sleep(1)
 
 def step(name, ok):
