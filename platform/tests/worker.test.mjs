@@ -890,3 +890,17 @@ test("a video can find a real button and where it leads",async()=>{
   const {spots}=await r.json();assert.deepEqual(spots.map(s=>[s.text,s.href]),[["Download Firefox","https://www.mozilla.org/download/"],["bad",""]]);
  }finally{env.BROWSER=realB}
 });
+
+test("before a video Nova is shown the page's real headings and buttons",async()=>{
+ const realB=env.BROWSER,realAI=env.AI;let sent,calls=0;
+ env.BROWSER={quickAction:async kind=>{calls++;assert.equal(kind,"scrape");const at=(text,top,href)=>({text,left:100,top,width:300,height:40,attributes:href?[{name:"href",value:href}]:[]});return Response.json({result:[{results:[at("Fast and private",900)]},{results:[at("Get Firefox",80,"/new/")]},{results:[]}]})}};
+ env.AI={run:async(id,input)=>{sent=input;return {choices:[{message:{content:"ok"}}]}}};
+ db.exec("DELETE FROM quotas");db.exec("DELETE FROM shots");db.exec("INSERT OR IGNORE INTO admins SELECT DISTINCT user_id,'t-'||user_id FROM sessions");
+ try{
+  const r=await request("/api/chat","POST",{model:"nova-loom",message:"make a video about mozilla.org"},session);assert.equal(r.status,200);await r.text();
+  const asked=sent.messages.at(-1).content;assert.match(asked,/Headings: Fast and private/);assert.match(asked,/Buttons and links: Get Firefox/);
+  // The player uses the kept list, without opening the page again.
+  const spots=await(await request("/api/look?url="+encodeURIComponent("https://mozilla.org/")+"&spots=1","GET",undefined,session)).json();
+  assert.equal(spots.spots.length,2);assert.equal(calls,1);
+ }finally{env.BROWSER=realB;env.AI=realAI;db.exec("DELETE FROM admins")}
+});

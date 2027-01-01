@@ -45,12 +45,16 @@ async function ask(key){
  }
  throw Error("busy");
 }
-// Finds the button the video wants to click, and opens the page it leads to.
-async function follow(key,click,act){
+// A browser element may aim at a button to click, or a heading to show.
+const aimOf=e=>str(e.click,60)?"click:"+str(e.click,60):str(e.show,60)?"show:"+str(e.show,60):"";
+// Finds it on the page and, for a click, opens the page it leads to.
+async function follow(key,aim,act){
  try{
-  const {data}=await ask(key+"&spots=1"),want=click.toLowerCase(),has=(data.spots||[]).filter(s=>s.text.toLowerCase().includes(want)||want.includes(s.text.toLowerCase())&&s.text.length>3);
-  act.spot=has.sort((a,b)=>(b.text.toLowerCase()===want)-(a.text.toLowerCase()===want)||a.y-b.y)[0];
-  if(act.spot?.href){const next="url="+encodeURIComponent(act.spot.href);let page=assets.get(next);if(!page){assets.set(next,page={});await fetchAsset(next,page)}act.page=page;act.address=act.spot.href}
+  const click=aim.startsWith("click:"),{data}=await ask(key+"&spots=1"),want=aim.slice(aim.indexOf(":")+1).toLowerCase(),has=(data.spots||[]).filter(s=>s.text.toLowerCase().includes(want)||want.includes(s.text.toLowerCase())&&s.text.length>3);
+  has.sort((a,b)=>(b.text.toLowerCase()===want)-(a.text.toLowerCase()===want)||Boolean(a.heading)-Boolean(b.heading)||a.y-b.y);
+  if(!click)has.sort((a,b)=>Boolean(b.heading)-Boolean(a.heading));
+  act.spot=has[0];
+  if(click&&act.spot?.href){const next="url="+encodeURIComponent(act.spot.href);let page=assets.get(next);if(!page){assets.set(next,page={});await fetchAsset(next,page)}act.page=page;act.address=act.spot.href}
  }catch{}
 }
 async function fetchAsset(key,asset){
@@ -71,10 +75,10 @@ export function loadAssets(video,changed){
    assets.set(key,asset={});
    if(e.type==="browser")asset.done=pages=pages.then(()=>fetchAsset(key,asset));else asset.done=fetchAsset(key,asset);
   }
-  const click=e.type==="browser"&&str(e.click,60);
-  if(click&&!asset.clicks?.[click]){
-   const act=(asset.clicks||={})[click]={};
-   asset.done=pages=pages.then(()=>follow(key,click,act));
+  const aim=e.type==="browser"&&aimOf(e);
+  if(aim&&!asset.acts?.[aim]){
+   const act=(asset.acts||={})[aim]={};
+   asset.done=pages=pages.then(()=>follow(key,aim,act));
   }
   return asset.done.then(()=>changed?.());
  }));
@@ -87,7 +91,7 @@ const flicks=(t,n=3)=>t>=1?1:(Math.floor(t*n)+ease(clamp((t*n%1)*1.5)))/n;
 function browser(g,e,age,length){
  const w=num(e.w,1000,320,1260),h=num(e.h,600,200,710),bar=58,top=-h/2,left=-w/2,view=h-bar;
  let address=clean(str(e.url,600)),asset=assets.get(assetKey(e))||{};
- const act=asset.clicks?.[str(e.click,60)],spot=act?.spot;
+ const act=asset.acts?.[aimOf(e)],target=act?.spot,spot=aimOf(e).startsWith("click:")?target:null,shown=spot?null:target;
  // The click comes a little past half way; the next page then loads in the same window.
  const press=Math.max(3.2,Math.min(length*.55,length-2.2)),went=spot&&age>press+.25&&act.page?.img;
  if(went){asset=act.page;address=clean(act.address)}
@@ -108,8 +112,13 @@ function browser(g,e,age,length){
   else if(spot){
    // Scroll until the button is comfortably in view, then go to it.
    y=Math.max(0,Math.min(most,spot.y+spot.h/2-src*.55))*flicks(clamp((age-1.8)/Math.max(.8,press-2.9)),2);
+  }else if(shown){
+   // Scroll to the named section, then lean in on it.
+   y=Math.max(0,Math.min(most,shown.y-src*.2))*flicks(clamp((age-1.8)/1.8),3);
+   const k=ease(clamp((age-3.6)/1.6));span=img.width*(1-.2*k);
+   x=Math.max(0,Math.min(img.width-span,shown.x+shown.w/2-span/2))*k;y+=Math.max(0,Math.min(img.height-y-span*view/w,(shown.y-y)*.12))*k;
   }else if(e.scroll)y=Math.min(most,src*3)*flicks(clamp((age-2)/Math.max(1,length-2.6)),4);
-  if(Array.isArray(e.focus)&&!spot){
+  if(Array.isArray(e.focus)&&!target){
    // Fractions of the first screen, which is 1280 by 800.
    const screen=img.width*.625,[fx,fy,fw,fh]=[0,1,2,3].map(i=>num(e.focus[i],i<2?0:1,0,1)),to=Math.max(.2,fw,fh*screen/src*.9)*img.width,k=ease(clamp((age-1.9)/1.2));
    span=img.width+(Math.min(img.width,to)-img.width)*k;
