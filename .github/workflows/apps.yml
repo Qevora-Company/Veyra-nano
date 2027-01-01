@@ -107,15 +107,18 @@ jobs:
           yes | "$bin/sdkmanager" --licenses > /dev/null || true
           for try in 1 2 3; do yes | "$bin/sdkmanager" emulator platform-tools "$image" > /tmp/sdk.txt 2>&1 && break; tail -5 /tmp/sdk.txt; done
           echo no | "$bin/avdmanager" create avd --force -n veyra -k "$image" -d pixel_6
+          # The screen is drawn without a graphics card. Fewer pixels, same layout width (411 dp).
+          sed -i -E '/^hw\.lcd\.(width|height|density)=/d' "$ANDROID_AVD_HOME/veyra.avd/config.ini"
+          printf 'hw.lcd.width=720\nhw.lcd.height=1600\nhw.lcd.density=280\n' >> "$ANDROID_AVD_HOME/veyra.avd/config.ini"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           ./emulator.sh
       - name: Install and open on Android
         run: |
           code=0; python3 smoke.py || code=$?
-          # The emulator itself sometimes crashes when its network is switched off. Only then is the check done again.
-          if [ $code != 0 ] && ! pgrep -f qemu-system > /dev/null; then
-            echo "The emulator crashed. Its last words:"; tail -40 /tmp/emulator.txt; cp /tmp/emulator.txt /tmp/emulator-crash.txt
-            adb kill-server || true; ./emulator.sh; code=0; python3 smoke.py || code=$?
+          # The emulator itself sometimes crashes (gone) or freezes (code 3). Only then is the check done once more.
+          if [ $code = 3 ] || { [ $code != 0 ] && ! pgrep -f qemu-system > /dev/null; }; then
+            echo "The emulator crashed or froze, so starting over once."; tail -20 /tmp/emulator.txt; cp /tmp/emulator.txt /tmp/emulator-crash.txt
+            pkill -9 -f qemu-system || true; adb kill-server || true; sleep 3; ./emulator.sh; code=0; python3 smoke.py || code=$?
           fi
           cp /tmp/emulator*.txt smoke/; exit $code
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
