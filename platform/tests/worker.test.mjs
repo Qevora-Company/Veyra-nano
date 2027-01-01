@@ -857,3 +857,16 @@ test("the built-in browser shows only public pages, keeps them, and gives back a
  assert.equal(db.prepare("SELECT count FROM quotas WHERE user_id LIKE 'browse:%'").get().count,1);
  assert.equal((await request("/api/look?url=mozilla.org")).status,401);
 });
+
+test("a video about a website gets the video instructions, on any model",async t=>{
+ let sent;const real=env.AI;env.AI={run:async(id,input)=>{sent=input;return {choices:[{message:{content:"ok"}}]}}};
+ db.exec("DELETE FROM quotas");
+ const real2=globalThis.fetch;globalThis.fetch=async()=>Response.json({results:[]});
+ const ask=async(model,messages)=>{sent=null;db.exec("DELETE FROM quotas");db.exec("INSERT OR IGNORE INTO admins SELECT DISTINCT user_id,'t-'||user_id FROM sessions");const r=await request("/api/chat","POST",{model,message:messages},session);assert.equal(r.status,200,messages+" "+(r.status===200?"":await r.clone().text()));await r.text();return sent.messages[0].content};
+ try{
+  for(const model of ["veyra-kestrel","nova-loom"])for(const text of ["make video about website like sourecode","make a video about the website source code","do a video for my landing page","اعمل فيديو عن موقع","make a website promo video"]){
+   const system=await ask(model,text);assert.match(system,/fenced block tagged video/,model+" "+text);assert.doesNotMatch(system,/named index\.html/,text);
+  }
+  for(const text of ["make a website with an animation","make an animated website","write a python script to trim a video"])assert.doesNotMatch(await ask("nova-loom",text),/fenced block tagged video/,text);
+ }finally{env.AI=real;globalThis.fetch=real2;db.exec("DELETE FROM admins")}
+});
