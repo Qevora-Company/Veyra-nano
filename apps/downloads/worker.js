@@ -1,12 +1,12 @@
 // Serves the Veyra app files. Each is stored in parts, because one stored file can be 25 MiB at most.
 const PART = 24 * 1024 * 1024;
 const FILES = {
-  "SHA256SUMS.txt": {size: 417, parts: 1, sha256: "42a96a7e4f5b8233459b0f7c2404f9e072a2aea0a4905b200f3de3dc6c3ce5d9"},
-  "Veyra-Android.apk": {size: 343841, parts: 1, sha256: "51a010f47a19efed1b74f28226424af840b10daacf41dcf7005986b4b0020501"},
-  "Veyra-Linux.AppImage": {size: 126289302, parts: 6, sha256: "98bdfa20d7e2ed3536af690d8d73eec036ca0e334319cc3c70f9af0a7c583435"},
-  "Veyra-Linux.deb": {size: 102154180, parts: 5, sha256: "9c6ebad5abbadfdf497b7931fce3853c41ae0a6eb3c7d99a81fb97e29e4a90d2"},
-  "Veyra-Mac.dmg": {size: 224996135, parts: 9, sha256: "c2f2fe0113b64295b843c3ab2d4dacab11a67d7c9dc7330a83f8891cbfc581da"},
-  "Veyra-Windows.exe": {size: 121684629, parts: 5, sha256: "b52f8059e69c9ad7d090376274f2f0c06f868d8f188362c26c1181f277b38afe"}
+  "SHA256SUMS.txt": {size: 417, parts: 1, sha256: "912ae6f74726992829d073b90a8e629161c8525ea8b4698e5ad9ec25ee3e87d2"},
+  "Veyra-Android.apk": {size: 346201, parts: 1, sha256: "c407681874875ea5b3d62bdc584547ce400661b226984d9cb5accd071dc12baa"},
+  "Veyra-Linux.AppImage": {size: 126289279, parts: 6, sha256: "55d1f2dbfe7dc4d39c82611292bfcf567eebf176c7c65c72353c0ea639f6da0d"},
+  "Veyra-Linux.deb": {size: 102157016, parts: 5, sha256: "3291f9ad6eea690d63876e57f7ba000019a607ce7e02e98b3e3daee88a3f9f40"},
+  "Veyra-Mac.dmg": {size: 225003185, parts: 9, sha256: "de79063383fbf422af20986b055bc0ff0b83a1d4cb851587ef43508d1244bfc7"},
+  "Veyra-Windows.exe": {size: 121686499, parts: 5, sha256: "f42ff1d8ea4a979ca014b03cfdfb18d0ead2a576ffe3b56b0e1de488197dd410"}
 };
 const TYPES = {exe: "application/vnd.microsoft.portable-executable", dmg: "application/x-apple-diskimage", deb: "application/vnd.debian.binary-package", AppImage: "application/vnd.appimage", apk: "application/vnd.android.package-archive", txt: "text/plain; charset=utf-8"};
 
