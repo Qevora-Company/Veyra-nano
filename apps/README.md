@@ -27,3 +27,17 @@ Updates on Android must be signed with the same key every time. Give it in `VEYR
 ## Checks
 
 The "Veyra apps" workflow builds every app, uses every screen against the stand-in server, then installs the real package on Windows, Mac, Linux and three Android versions and opens it.
+
+## Sign-in
+
+Google refuses sign-in inside app windows, so sign-in always opens the normal browser:
+
+1. The app makes a random verifier and opens `/app/signin?challenge=<SHA-256 of it>`.
+2. After sign-in, the page's button opens `veyra://signin?code=<one-time code>`.
+3. The app posts the code and verifier to `/api/app/session`, which sets the normal session cookie.
+
+Another app that catches the code can't use it without the verifier. Signing out removes the chats saved on the device.
+
+## Not signed yet
+
+The Windows and Mac packages have no paid developer certificate, so both systems warn on first open.

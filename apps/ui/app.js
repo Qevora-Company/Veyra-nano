@@ -336,6 +336,7 @@ export async function fuel(){
 $("account").onclick=()=>settings.open();$("find").onclick=()=>palette.open();
 
 /* Keys and menus */
+if(host.system==="mac"){for(const k of document.querySelectorAll("#find kbd"))k.textContent="⌘ K";$("fold").title="Hide the sidebar (⌘ B)"}
 const act={new:()=>newChat(),search:()=>palette.open(),settings:()=>settings.open(),sidebar:fold,opening:()=>replay()};
 host.on("menu",what=>act[what]?.());
 document.addEventListener("keydown",e=>{
@@ -361,7 +362,7 @@ let again=0;const retry=()=>{clearTimeout(again);again=setTimeout(()=>api("/api/
 addEventListener("online",()=>api("/api/me").catch(()=>{}));
 function greet(){
  const u=app.user;if($("avatar").textContent!==(u?.name.trim()[0]?.toUpperCase()||"")||!$("avatar").firstChild)$("avatar").replaceChildren(u?u.name.trim()[0]?.toUpperCase()||"V":mark());
- setText("who",u?.name||"Guest");if(!u)setText("usage","Not signed in");$("signin").hidden=!!u||!app.online;
+ setText("who",u?.name||"Guest");if(!u)setText("usage","Not signed in");else if(!app.online)setText("usage","Offline · saved chats open");$("signin").hidden=!!u||!app.online;
  const hour=new Date().getHours();setText("hello",app.closed?"Veyra is closed for now":u?"Good "+(hour<12?"morning":hour<18?"afternoon":"evening")+", "+u.name.split(" ")[0]:"Meet Veyra");
  setText("line",app.closed?"You can still read your saved chats. Please come back later.":"Ask, build, draw or plan. Start anywhere.");
 }

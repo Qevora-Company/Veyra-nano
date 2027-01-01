@@ -25,7 +25,8 @@ jobs:
       # The whole app is used once against a stand-in server: chatting, searching, projects, settings.
       - name: Use every screen
         run: |
-          node ../ui/mock.js 4199 & sleep 2
+          # Slow enough to see an answer being written, even on a test machine without a graphics card.
+          PACE=120 node ../ui/mock.js 4199 & sleep 2
           export VEYRA_TEST_SITE=http://127.0.0.1:4199
           electron="$(node -p 'require("electron")')"
           if [ "$RUNNER_OS" = Linux ]; then
