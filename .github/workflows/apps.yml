@@ -19,7 +19,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: {node-version: 22, cache: npm, cache-dependency-path: apps/desktop/package-lock.json}
       - run: npm ci
-      - run: node node_modules/electron/install.js
+      # This downloads about 100 MB, and the connection sometimes drops partway.
+      - name: Get Electron
+        run: for i in 1 2 3; do node node_modules/electron/install.js && exit 0; sleep 10; done; exit 1
       - run: npm test
       - run: npm run dist
       # The whole app is used once against a stand-in server: chatting, searching, projects, settings.
