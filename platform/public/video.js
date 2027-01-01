@@ -37,11 +37,26 @@ const SANS="'Veyra',system-ui,sans-serif",SERIF="Georgia,'Times New Roman',serif
 // so pages are asked for one at a time and a busy answer is tried again.
 const assets=new Map();let pages=Promise.resolve();
 const assetKey=e=>e.type==="browser"?(str(e.url,600)?"url="+encodeURIComponent(str(e.url,600)):""):e.type==="photo"?(str(e.query,80)?"photo="+encodeURIComponent(str(e.query,80)):""):"";
-async function fetchAsset(key,asset){
+async function ask(key){
  for(let tries=0;tries<6;tries++){
+  const response=await fetch("/api/look?"+key),data=await response.json();
+  if(response.status===429&&/busy/i.test(data.error?.message)){await new Promise(r=>setTimeout(r,11000));continue}
+  return {response,data};
+ }
+ throw Error("busy");
+}
+// Finds the button the video wants to click, and opens the page it leads to.
+async function follow(key,click,act){
+ try{
+  const {data}=await ask(key+"&spots=1"),want=click.toLowerCase(),has=(data.spots||[]).filter(s=>s.text.toLowerCase().includes(want)||want.includes(s.text.toLowerCase())&&s.text.length>3);
+  act.spot=has.sort((a,b)=>(b.text.toLowerCase()===want)-(a.text.toLowerCase()===want)||a.y-b.y)[0];
+  if(act.spot?.href){const next="url="+encodeURIComponent(act.spot.href);let page=assets.get(next);if(!page){assets.set(next,page={});await fetchAsset(next,page)}act.page=page;act.address=act.spot.href}
+ }catch{}
+}
+async function fetchAsset(key,asset){
+ for(let tries=0;tries<1;tries++){
   try{
-   const response=await fetch("/api/look?"+key),data=await response.json();
-   if(response.status===429&&/busy/i.test(data.error?.message)){await new Promise(r=>setTimeout(r,11000));continue}
+   const {response,data}=await ask(key);
    if(!response.ok){asset.why=data.error?.message;break}
    const img=new Image();img.src=data.image;await img.decode();Object.assign(asset,{img,credit:data.credit});return;
   }catch{break}
@@ -56,37 +71,59 @@ export function loadAssets(video,changed){
    assets.set(key,asset={});
    if(e.type==="browser")asset.done=pages=pages.then(()=>fetchAsset(key,asset));else asset.done=fetchAsset(key,asset);
   }
+  const click=e.type==="browser"&&str(e.click,60);
+  if(click&&!asset.clicks?.[click]){
+   const act=(asset.clicks||={})[click]={};
+   asset.done=pages=pages.then(()=>follow(key,click,act));
+  }
   return asset.done.then(()=>changed?.());
  }));
 }
 const ease=t=>t<.5?4*t*t*t:1-(-2*t+2)**3/2;
 // A browser window showing the real page: the address is typed, the page loads, then it scrolls or zooms.
+const clean=url=>url.replace(/^https?:\/\//,"").replace(/\/$/,"");
+// A mouse wheel moves a page in flicks with a pause between them.
+const flicks=(t,n=3)=>t>=1?1:(Math.floor(t*n)+ease(clamp((t*n%1)*1.5)))/n;
 function browser(g,e,age,length){
  const w=num(e.w,1000,320,1260),h=num(e.h,600,200,710),bar=58,top=-h/2,left=-w/2,view=h-bar;
- const address=str(e.url,600).replace(/^https?:\/\//,"").replace(/\/$/,""),host=address.split("/")[0],asset=assets.get(assetKey(e))||{};
+ let address=clean(str(e.url,600)),asset=assets.get(assetKey(e))||{};
+ const act=asset.clicks?.[str(e.click,60)],spot=act?.spot;
+ // The click comes a little past half way; the next page then loads in the same window.
+ const press=Math.max(3.2,Math.min(length*.55,length-2.2)),went=spot&&age>press+.25&&act.page?.img;
+ if(went){asset=act.page;address=clean(act.address)}
+ const host=address.split("/")[0],since=went?age-press-.25:age;
  g.shadowColor="#00000055";g.shadowBlur=50;g.shadowOffsetY=22;g.fillStyle="#ffffff";box(g,left,top,w,h,16);g.fill();g.shadowColor="transparent";
  g.save();box(g,left,top,w,h,16);g.clip();
  g.fillStyle="#eceef2";g.fillRect(left,top,w,bar);
  ["#ff5f57","#febc2e","#28c840"].forEach((c,i)=>{g.fillStyle=c;g.beginPath();g.arc(left+24+i*22,top+bar/2,7,0,7);g.fill()});
  g.fillStyle="#ffffff";box(g,left+100,top+12,w-130,bar-24,17);g.fill();
- const typed=address.slice(0,Math.floor(age*Math.max(18,address.length/1.1)));
+ const typed=went?address:address.slice(0,Math.floor(age*Math.max(18,address.length/1.1)));
  g.fillStyle="#3c4049";g.font="500 19px "+SANS;g.textAlign="left";g.textBaseline="middle";g.fillText(typed,left+120,top+bar/2+1,w-170);
- const ready=clamp((age-1.25)/.35),loading=clamp((age-1)/.6);
+ const ready=went?clamp(since/.35):clamp((age-1.25)/.35),loading=went?clamp(since/.5):spot&&age>press?.4:clamp((age-1)/.6);
+ let pointer=null;
  if(asset.img&&ready>0){
-  const img=asset.img,full={x:0,y:0,w:img.width};
-  // Scroll down the page over the rest of the element's time.
-  const src=img.width*view/w,run=ease(clamp((age-2)/Math.max(1,length-2.6)));
-  if(e.scroll)full.y=Math.max(0,img.height-src)*run;
-  let x=full.x,y=full.y,span=full.w;
-  if(Array.isArray(e.focus)){
-   const [fx,fy,fw,fh]=[0,1,2,3].map(i=>num(e.focus[i],i<2?0:1,0,1)),to=Math.max(.2,fw,fh*img.height/src*.9)*img.width,k=ease(clamp((age-1.9)/1.2));
-   span=full.w+(Math.min(img.width,to)-full.w)*k;
-   x=full.x+(Math.max(0,Math.min(img.width-span,(fx+fw/2)*img.width-span/2))-full.x)*k;
-   y=full.y+(Math.max(0,Math.min(img.height-span*view/w,(fy+fh/2)*img.height-span*view/w/2))-full.y)*k;
+  const img=asset.img,src=img.width*view/w,most=Math.max(0,img.height-src);
+  let x=0,y=0,span=img.width;
+  if(went)y=e.scroll?Math.min(most,src*1.2)*flicks(clamp((since-1)/Math.max(1.2,length-press-1.5)),2):0;
+  else if(spot){
+   // Scroll until the button is comfortably in view, then go to it.
+   y=Math.max(0,Math.min(most,spot.y+spot.h/2-src*.55))*flicks(clamp((age-1.8)/Math.max(.8,press-2.9)),2);
+  }else if(e.scroll)y=Math.min(most,src*3)*flicks(clamp((age-2)/Math.max(1,length-2.6)),4);
+  if(Array.isArray(e.focus)&&!spot){
+   // Fractions of the first screen, which is 1280 by 800.
+   const screen=img.width*.625,[fx,fy,fw,fh]=[0,1,2,3].map(i=>num(e.focus[i],i<2?0:1,0,1)),to=Math.max(.2,fw,fh*screen/src*.9)*img.width,k=ease(clamp((age-1.9)/1.2));
+   span=img.width+(Math.min(img.width,to)-img.width)*k;
+   x=Math.max(0,Math.min(img.width-span,(fx+fw/2)*img.width-span/2))*k;
+   y+=(Math.max(0,Math.min(img.height-span*view/w,(fy+fh/2)*screen-span*view/w/2))-y)*k;
   }
-  const base=g.globalAlpha;g.globalAlpha=base*ready;
-  g.drawImage(img,x,y,span,Math.min(img.height-y,span*view/w),left,top+bar,w,Math.min(img.height-y,span*view/w)*w/span);
+  const tall=Math.min(img.height-y,span*view/w),scale=w/span,base=g.globalAlpha;g.globalAlpha=base*ready;
+  g.drawImage(img,x,y,span,tall,left,top+bar,w,tall*scale);
   g.globalAlpha=base;
+  if(spot&&!went){
+   const bx=left+(spot.x-x)*scale,by=top+bar+(spot.y-y)*scale,k=ease(clamp((age-press+1.1)/1))
+   if(k>=1){g.strokeStyle="#3a7bff";g.lineWidth=3;box(g,bx-5,by-5,spot.w*scale+10,spot.h*scale+10,10);g.stroke()}
+   if(age>press-1.4)pointer={x:left+w*.86+(bx+spot.w*scale*.55-left-w*.86)*k,y:top+h*.9+(by+spot.h*scale*.6-top-h*.9)*k};
+  }
  }else{
   g.fillStyle="#e6e8ec";for(const [fx,fy,fw,fh] of [[.06,.1,.5,.09],[.06,.25,.7,.04],[.06,.33,.62,.04],[.06,.48,.27,.36],[.37,.48,.27,.36],[.68,.48,.26,.36]]){box(g,left+w*fx,top+bar+view*fy,w*fw,view*fh,10);g.fill()}
   g.fillStyle="#5b606b";g.textAlign="center";g.font="600 22px "+SANS;
@@ -94,6 +131,13 @@ function browser(g,e,age,length){
   else if(age>1)g.fillText("Opening "+host+"…",0,top+bar+view*.42,w-40);
  }
  if(loading>0&&loading<1){g.fillStyle="#3a7bff";g.fillRect(left,top+bar-3,w*loading,3)}
+ if(pointer){
+  const down=age-press;
+  if(down>0&&down<.5){g.fillStyle="rgba(58,123,255,"+(.5-down)+")";g.beginPath();g.arc(pointer.x,pointer.y,8+down*90,0,7);g.fill()}
+  g.translate(pointer.x,pointer.y);g.scale(down>0&&down<.18?.85:1,down>0&&down<.18?.85:1);
+  g.beginPath();g.moveTo(0,0);g.lineTo(0,30);g.lineTo(8,23);g.lineTo(13,35);g.lineTo(19,32);g.lineTo(14,21);g.lineTo(24,21);g.closePath();
+  g.fillStyle="#fff";g.strokeStyle="#111";g.lineWidth=2;g.fill();g.stroke();
+ }
  g.restore();
 }
 // A real photograph, slowly moving, with its credit.

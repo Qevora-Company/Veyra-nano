@@ -32,7 +32,7 @@ const contextLimit=(env,id)=>(isUncensored(id)?uncensoredReady(env):originReady(
 // GLM Flash serves Kestrel, websites and plugins: it is stronger, faster and cheaper here than the Qwen coder model it replaced.
 const cloudModel=(id,build)=>build||id==="veyra-kestrel"||id==="nova-loom"?"@cf/zai-org/glm-4.7-flash":"@cf/qwen/qwen3.8-27b";
 // 3D needs spatial sense: in a side by side test Qwen built a recognisable car where GLM did not.
-const modelFor=data=>wantsModel(data)||wantsVideo(data)?"@cf/qwen/qwen3.8-27b":wantsCode(data)||data.model==="nova-loom"&&wantsSite(data)?"@cf/openai/gpt-oss-120b":cloudModel(data.model,builds(data));
+const modelFor=data=>wantsModel(data)||wantsVideo(data)?"@cf/qwen/qwen3.8-27b":wantsCode(data)||data.model==="nova-loom"&&wantsSite(data)?"@cf/qwen/qwen3.8-27b":cloudModel(data.model,builds(data));
 const enabled=(env,model)=>isUncensored(model)?uncensoredReady(env):!originReady(env)?Boolean(env.AI):((model==="veyra-kestrel"&&env.KESTREL_ENABLED==="true")||(model==="veyra-kestrel-plus"&&env.PLUS_ENABLED==="true"));
 const DEV_PAGES={"/developers":"overview","/developers/models":"models","/developers/playground":"playground","/developers/keys":"keys","/developers/usage":"usage","/developers/agents":"agents","/developers/credits":"credits","/developers/plans":"plans","/developers/docs":"api","/developers/status":"service","/developers/account":"account"};
 const ADMIN_PAGE=/^\/admin\/([a-f0-9]{64})$/;
@@ -176,13 +176,15 @@ const shortName=id=>MODELS.find(m=>m.id===id).name.replace("Veyra ","");
 const WORK_PROMPT=" You are in Work mode. Hand back finished work, not advice about doing it. If a detail is missing, choose a sensible default and list it under 'Assumptions' instead of stopping to ask. Return each deliverable as one complete file in a fenced code block with its language and filename: documents as Markdown, tables as CSV, code as full files with no placeholders. Check the result against every requirement in the request. End with 'To check:' and the points a person must verify. Never invent facts, figures or sources; mark unknown values clearly.";
 const SITE=/\b(web ?sites?|web ?pages?|landing ?pages?|home ?page|portfolio (site|page)|html)\b|موقع|صفحة ويب/i;
 // "A video about a website" asks for a video, not a page, so those messages do not count.
+const SCREEN=/\b(make|build|create|design|redesign|code)\b[^.\n]{0,50}\b(ui|user interface|dashboard|(log ?in|sign ?up|pricing|checkout|profile|settings) (page|screen|form)|calculator|to-?do (app|list)|web ?app|game)\b/i;
+const isPage=text=>SITE.test(text)||SCREEN.test(text)&&!/\b(python|java|c\+\+|c#|rust|golang|flutter|swift|kotlin|unity|react native)\b/i.test(text);
 const wantsSite=data=>{
   const users=data.messages.filter(m=>m.role==="user"),last=users.at(-1)?.content||"";
   const before=data.messages.findLast(m=>m.role==="assistant")?.content||"";
-  if(asksVideo(last)||/"scenes"/.test(before)&&!SITE.test(last))return false;
-  return users.some(m=>SITE.test(m.content)&&!asksVideo(m.content));
+  if(asksVideo(last)||/"scenes"/.test(before)&&!isPage(last))return false;
+  return users.some(m=>isPage(m.content)&&!asksVideo(m.content));
 };
-const SITE_PROMPT=" When asked to build or change a website or page, act as a senior designer and front-end developer and deliver a finished, striking site, never a bare template. Return one complete self-contained file named index.html in a single fenced html block, with all CSS and JavaScript inline. It must work offline: no CDN, web fonts, external images or libraries; draw art with inline SVG and CSS gradients and use system font stacks. Give every SVG and decorative shape an explicit maximum size (about 420px for hero art, 64px for icons) and make art depict the subject, never a lone circle, square or triangle. Never put light text on a light background. Choose a visual direction that fits the subject, with its own palette, type scale and spacing, defined as CSS variables. Include a sticky header with a working mobile menu, a bold hero, at least four content sections specific to the subject, a call to action and a footer. Make it responsive from 320px to wide screens, accessible with good contrast and focus styles, and lively with tasteful transitions and scroll reveals that respect prefers-reduced-motion. Content must stay visible if scripts do not run. Every button and link must do something. Write real copy for the subject, no lorem ipsum, and do not invent reviews, clients, statistics, founders, years, prices or certifications; where a fact is needed, show a clearly marked placeholder such as [opening hours]. Keep the whole file under 500 lines, with compact CSS, and always finish it. After the file, add one short line on what to change next. When asked for changes, return the whole updated file.";
+const SITE_PROMPT=" When asked to build or change a website or page, act as a senior designer and front-end developer and deliver a finished, striking site, never a bare template. Return one complete self-contained file named index.html in a single fenced html block, with all CSS and JavaScript inline. It must work offline: no CDN, web fonts, external images or libraries; draw art with inline SVG and CSS gradients and use system font stacks. Give every SVG and decorative shape an explicit maximum size (about 420px for hero art, 64px for icons) and make art depict the subject, never a lone circle, square or triangle. Never put light text on a light background. Choose a visual direction that fits the subject, with its own palette, type scale and spacing, defined as CSS variables. Include a sticky header with a working mobile menu, a bold hero, at least four content sections specific to the subject, a call to action and a footer. Make it responsive from 320px to wide screens, accessible with good contrast and focus styles, and lively with tasteful transitions and scroll reveals that respect prefers-reduced-motion. Content must stay visible if scripts do not run. Every button and link must do something. Write real copy for the subject, no lorem ipsum, and do not invent reviews, clients, statistics, founders, years, prices or certifications; where a fact is needed, show a clearly marked placeholder such as [opening hours]. Keep the whole file under 380 lines, with compact CSS, and always finish it. The look must be that of a top product designer's work: a huge confident headline sized with clamp(), a layered hero (soft mesh gradients, a glass panel or a drawn product mock-up), a bento grid of uneven cards, one accent colour with neutrals, an 8px spacing scale, 16 to 24px corners, soft deep shadows, hover lift on cards and buttons, and generous empty space; never centred plain text on a flat background, default blue links or browser-default form controls. For an app, tool or game, build the real working screen (sidebar or toolbar, real controls, sample data, empty and error states) rather than a marketing page. After the file, add one short line on what to change next. When asked for changes, return the whole updated file.";
 const wantsPlugin=data=>{
   const q=data.messages.at(-1)?.content||"";
   return !q.startsWith("Write an advanced Veyra skill")&&/\b(make|create|build|write|design|generate)\b[^.\n]{0,60}\b(plug-?in|skill)s?\b|(اعمل|انشئ|أنشئ|صمم)[^.\n]{0,40}(بلجن|بلاجن|اضافة|إضافة|مهارة)/i.test(q);
@@ -214,7 +216,7 @@ const wantsVideo=data=>{
   const last=data.messages.findLast(m=>m.role==="user")?.content||"",before=data.messages.findLast(m=>m.role==="assistant")?.content||"";
   return asksVideo(last)||/"scenes"/.test(before)&&last.length<300&&CHANGE.test(last)&&!SITE.test(last);
 };
-const VIDEO_PROMPT=` When asked for a video or animation, make it yourself as one fenced block tagged video (the \`\`\` lines are required, or it cannot play) holding only JSON: {"name":"short name","scenes":[{"seconds":3.5,"background":["#0b0c10","#3a0710"],"effect":"particles","elements":[{"type":"text","text":"Big title","x":640,"y":300,"size":110,"color":"#ffffff","weight":800,"enter":"up","at":0.2}]}]}. The frame is 1280 wide and 720 high; x,y is the CENTRE of an element (a line starts at x,y and ends at x2,y2). Elements are drawn in order, later on top. Types: star and polygon (r,sides), donut (value 0-100, r), burst (confetti from a point, r), text (w wraps it), rect (w,h,radius), circle (r), ring (r,width), line (x2,y2,width), bar (items [["label",number]],w,h), counter (to, prefix, suffix). Fields: at (start second), duration, enter (words = one word at a time, fade, up, down, left, right, pop, zoom, type, wipe for rect, draw for ring and line), loop (float, pulse, spin, drift), until, opacity, rotate, glow true; text also takes "gradient":["#ff5a36","#ffc53d"] or "highlight":"#e4182b". Each scene: effect (blobs, aurora, particles, stars, waves, bokeh, grid, rings), camera (zoom, pan, still), transition (wipe, fade). More types: card (a UI panel: title, text, w, h, background), bubble (a chat message that types itself: text, side left or right), code (an editor that types its text, \\n between lines), cursor (moves from x,y to x2,y2 and clicks). Text also takes "font":"serif" and "underline":"#d97757". Two elements show real things. browser (a real window that loads the REAL page and shows it as it looks: "url":"https://www.mozilla.org/firefox/", x, y, w, h, "scroll":true to scroll down it, "focus":[x,y,w,h] as fractions of the page to zoom in on one part). photo (a real photograph found by a short English description: "query":"hand holding coffee cup", x, y, w, h, radius). When the video is about a website, app, browser, company or online product you MUST show it with browser elements on its real official address (at most 3 different addresses, reused across scenes with different focus), with a cursor and short captions beside or under the window; never draw an imitation of its interface with rects or cards. For real people, places, food and objects use photo elements, described generically, never a named person. Unless another style is asked for, direct it as warm editorial motion design: background "#f5f0e8", ink "#1f1e1d", accent "#d97757", serif headlines, effect blobs, camera zoom; 6 to 8 scenes that tell a story, one idea each; show the idea working with cards, bubbles, code and a cursor, not only words; start elements 0.3 seconds apart; keep everything 80px inside the frame and never overlapping.
+const VIDEO_PROMPT=` When asked for a video or animation, make it yourself as one fenced block tagged video (the \`\`\` lines are required, or it cannot play) holding only JSON: {"name":"short name","scenes":[{"seconds":3.5,"background":["#0b0c10","#3a0710"],"effect":"particles","elements":[{"type":"text","text":"Big title","x":640,"y":300,"size":110,"color":"#ffffff","weight":800,"enter":"up","at":0.2}]}]}. The frame is 1280 wide and 720 high; x,y is the CENTRE of an element (a line starts at x,y and ends at x2,y2). Elements are drawn in order, later on top. Types: star and polygon (r,sides), donut (value 0-100, r), burst (confetti from a point, r), text (w wraps it), rect (w,h,radius), circle (r), ring (r,width), line (x2,y2,width), bar (items [["label",number]],w,h), counter (to, prefix, suffix). Fields: at (start second), duration, enter (words = one word at a time, fade, up, down, left, right, pop, zoom, type, wipe for rect, draw for ring and line), loop (float, pulse, spin, drift), until, opacity, rotate, glow true; text also takes "gradient":["#ff5a36","#ffc53d"] or "highlight":"#e4182b". Each scene: effect (blobs, aurora, particles, stars, waves, bokeh, grid, rings), camera (zoom, pan, still), transition (wipe, fade). More types: card (a UI panel: title, text, w, h, background), bubble (a chat message that types itself: text, side left or right), code (an editor that types its text, \\n between lines), cursor (moves from x,y to x2,y2 and clicks). Text also takes "font":"serif" and "underline":"#d97757". Two elements show real things. browser (a real window that loads the REAL page and shows it as it looks: "url":"https://www.mozilla.org/firefox/", x, y, w, h, "scroll":true to scroll down it, "focus":[x,y,w,h] as fractions of the first screen to zoom in on one part, "click":"Download" the words on a real button or link: the cursor goes to it, clicks, and the real next page loads, like a screen recording). Give a browser element with scroll or click at least 6 seconds, and make the browser the star of a video about a site: large (w 1100, h 620), scrolling and clicking through it. photo (a real photograph found by a short English description: "query":"hand holding coffee cup", x, y, w, h, radius). When the video is about a website, app, browser, company or online product you MUST show it with browser elements on its real official address (at most 3 different addresses, reused across scenes with different focus), with a cursor and short captions beside or under the window; never draw an imitation of its interface with rects or cards. For real people, places, food and objects use photo elements, described generically, never a named person. Unless another style is asked for, direct it as warm editorial motion design: background "#f5f0e8", ink "#1f1e1d", accent "#d97757", serif headlines, effect blobs, camera zoom; 6 to 8 scenes that tell a story, one idea each; show the idea working with cards, bubbles, code and a cursor, not only words; start elements 0.3 seconds apart; keep everything 80px inside the frame and never overlapping.
 Direct it like a top motion designer: 5 to 7 scenes of 2.5 to 4 seconds, each with one idea, 4 to 8 elements (shapes behind, large gradient or highlighted text in front, something that keeps moving), a different effect per scene, a burst at the big moment; stagger "at" times so things arrive one after another; one accent colour throughout; keep everything at least 60 from the edges and never let texts overlap; open with a strong title and end with a clear closing card. There is no sound or footage, so never claim either. The app plays the block as a real video and lets the person download it, so never say you cannot make videos, and never answer with only a script, a storyboard, a diagram or other tools to use: always send the video block. After the block add one short line.`;
 // Workers AI refuses everything once the free daily allowance is spent; say so instead of asking people to retry.
 const aiDown=e=>/backup busy/.test(String(e?.message))?err("Veyra is very busy right now. Try again in a minute.",429):/daily free allocation|4006/.test(String(e?.message))?err("Veyra has used today’s free AI allowance. It comes back within a day.",429):err("Cloud inference unavailable. Please retry shortly.",502);
@@ -225,10 +227,17 @@ const SPENT=/daily free allocation|\b4006\b/;
 const groqFirst=data=>!wantsSite(data)&&!wantsPlugin(data)&&data.mode!=="thinking"&&data.messages.reduce((n,m)=>n+m.content.length,0)<12000;
 async function runText(env,model,input,first=false){
   let busy;
-  if(first&&env.GROQ_API_KEY)try{return await backup(env,model,input)}catch(e){busy=e}
-  const {long,code,site,...plain}=input;
+  if(first&&env.GROQ_API_KEY&&!(input.best&&env.GEMINI_API_KEY))try{return await backup(env,model,input)}catch(e){busy=e}
+  const {long,code,site,best,...plain}=input;
+  // Pages and code go to Gemini's free tier first, when GEMINI_API_KEY is set: it writes longer and designs better.
+  if(best&&env.GEMINI_API_KEY)try{return await gemini(env,plain)}catch(e){console.error("Qevora Gemini refused",String(e?.message).slice(0,60))}
   try{return await env.AI.run(model,plain)}
   catch(e){if(!env.GROQ_API_KEY||!SPENT.test(String(e?.message)))throw e;if(busy)throw busy;return backup(env,model,input)}
+}
+async function gemini(env,input){
+  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+env.GEMINI_API_KEY},body:JSON.stringify({model:"gemini-3.8-flash",messages:input.messages,max_tokens:Math.min(input.max_tokens||16000,32000),stream:Boolean(input.stream),reasoning_effort:"low"}),signal:AbortSignal.timeout(120000)});
+  if(!r.ok)throw Error("gemini "+r.status);
+  return input.stream?r.body:await r.json();
 }
 async function backup(env,model,input){
   // Groq's free tier takes about 8,000 tokens a minute, so the oldest turns are dropped to fit.
@@ -242,7 +251,7 @@ async function backup(env,model,input){
     // A request bigger than a minute's tokens is refused outright, so the room for the answer is what is left.
     const room=Math.max(1200,7800-Math.ceil(JSON.stringify([system,...kept]).length/3.6));
     try{
-      const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+env.GROQ_API_KEY},body:JSON.stringify({model:id,messages:[system,...kept],max_completion_tokens:Math.min(input.max_tokens||3500,code||long?5200:3500,room),stream:Boolean(input.stream),reasoning_effort:id.startsWith("openai/")?code&&!input.site?"medium":"low":"none"}),signal:AbortSignal.timeout(90000)});
+      const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+env.GROQ_API_KEY},body:JSON.stringify({model:id,messages:[system,...kept],max_completion_tokens:Math.min(input.max_tokens||3500,code||long?6500:3500,room),stream:Boolean(input.stream),reasoning_effort:id.startsWith("openai/")?code&&!input.site?"medium":"low":"none"}),signal:AbortSignal.timeout(90000)});
       if(r.ok)return input.stream?r.body:await r.json();
       status=r.status;
     }catch{status=0}
@@ -300,7 +309,7 @@ async function admit(env,uid,data){
 }
 // Qwen3 reasons at length by default and sends no answer text meanwhile, so it reasons only in Thinking mode.
 const aiInput=(data,stream,tail=[])=>({...(wantsModel(data)?{temperature:.6}:{}),chat_template_kwargs:{enable_thinking:data.mode==="thinking"},messages:[{role:"system",content:systemPrompt(data)},...data.messages,...tail],max_tokens:data.max_tokens||(wantsModel(data)||wantsVideo(data)?8000:wantsSite(data)||data.mode==="thinking"?32000:16000),stream});
-const forGroq=(data,input)=>data.model==="nova-loom"&&wantsSite(data)?{...input,code:true,site:true}:wantsCode(data)?{...input,code:true}:wantsModel(data)||wantsVideo(data)?{...input,long:true}:input;
+const forGroq=(data,input)=>data.model==="nova-loom"&&wantsSite(data)?{...input,code:true,site:true,best:true}:wantsCode(data)?{...input,code:true,best:true}:wantsModel(data)||wantsVideo(data)?{...input,long:true}:input;
 const recordUsage=(env,uid,model,tokens)=>run(env,"INSERT INTO usage(user_id,model,day,requests,tokens) VALUES(?,?,?,1,?) ON CONFLICT(user_id,model,day) DO UPDATE SET requests=requests+1,tokens=tokens+excluded.tokens",uid,model,new Date().toISOString().slice(0,10),tokens);
 const tokenCount=usage=>Number.isSafeInteger(usage?.total_tokens)&&usage.total_tokens>=0?usage.total_tokens:0;
 async function generate(env,uid,data,viaOrigin){
@@ -985,12 +994,28 @@ function publicPage(value){
   }catch{return null}
 }
 const base64=bytes=>{let binary="";for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));return btoa(binary)};
+const SHOT={width:1280,height:800};
 async function screenshot(env,page){
-  const r=await env.BROWSER.quickAction("screenshot",{url:page,viewport:{width:1280,height:1600},screenshotOptions:{type:"jpeg",quality:55},gotoOptions:{waitUntil:"networkidle2",timeout:25000}});
+  // The top 3200 pixels, so a video can scroll the page as a person would.
+  const r=await env.BROWSER.quickAction("screenshot",{url:page,viewport:SHOT,screenshotOptions:{type:"jpeg",quality:50,clip:{x:0,y:0,width:1280,height:3200},captureBeyondViewport:true},gotoOptions:{waitUntil:"networkidle2",timeout:25000}});
   if(!r.ok)throw Error("browser "+r.status);
   const data=base64(new Uint8Array(await r.arrayBuffer()));
-  if(!data.startsWith("/9j/")||data.length>1500000)throw Error("browser picture");
+  if(!data.startsWith("/9j/")||data.length>1800000)throw Error("browser picture");
   return {data,credit:""};
+}
+// Where the links and buttons are on that screenshot, so a video can move to one and click it.
+async function buttons(env,page){
+  const r=await env.BROWSER.quickAction("scrape",{url:page,viewport:SHOT,elements:[{selector:"a[href],button,[role=button],input[type=submit]"}],gotoOptions:{waitUntil:"networkidle2",timeout:25000}});
+  if(!r.ok)throw Error("browser "+r.status);
+  const found=(await r.json()).result?.[0]?.results||[],spots=[];
+  for(const x of found){
+    const text=String(x.text||"").replace(/\s+/g," ").trim().slice(0,60);
+    if(!text||x.width<24||x.height<14||x.left<0||x.left>1260||x.top<0||x.top>3100||spots.length>=150)continue;
+    let href="";const raw=x.attributes?.find(a=>a.name==="href")?.value;
+    try{if(raw&&!raw.startsWith("#"))href=publicPage(new URL(raw,page).href)||""}catch{}
+    spots.push({text,x:Math.round(x.left),y:Math.round(x.top),w:Math.round(x.width),h:Math.round(x.height),href});
+  }
+  return {data:JSON.stringify(spots),credit:""};
 }
 async function commons(query){
   const search=await fetch("https://commons.wikimedia.org/w/api.php?"+new URLSearchParams({action:"query",format:"json",generator:"search",gsrsearch:"filetype:bitmap "+query,gsrnamespace:"6",gsrlimit:"6",prop:"imageinfo",iiprop:"url|mime|extmetadata",iiurlwidth:"960"}),{headers:{"user-agent":"VeyraVideo/1.0"},signal:AbortSignal.timeout(8000)});
@@ -1012,14 +1037,15 @@ async function look(env,uid,url){
   const page=url.searchParams.get("url"),photo=(url.searchParams.get("photo")||"").replace(/[^\p{L}\p{N} -]/gu," ").trim().slice(0,80).toLowerCase();
   const target=page?publicPage(page):photo;
   if(!target)return err("Nothing to look at");
-  const id=await hash((page?"page:":"photo:")+target),answer=row=>json({image:"data:image/jpeg;base64,"+row.data,credit:row.credit});
+  const spots=Boolean(page&&url.searchParams.get("spots"));
+  const id=await hash((spots?"spots:":page?"long:":"photo:")+target),answer=row=>spots?json({spots:JSON.parse(row.data)}):json({image:"data:image/jpeg;base64,"+row.data,credit:row.credit});
   const saved=await first(env,"SELECT data,credit FROM shots WHERE id=? AND created>?",id,now()-86400*7);
   if(saved)return answer(saved);
   if(page&&!env.BROWSER)return err("The browser is not connected",503);
-  const kind=page?"browse":"photo";
+  const kind=spots?"spots":page?"browse":"photo";
   if(!await quota(env,uid,kind+":"+uid,86400,page?20:40))return err("Today's "+(page?"browser":"photo")+" allowance is used up",429);
   try{
-    const made=page?await screenshot(env,target):await commons(target);
+    const made=spots?await buttons(env,target):page?await screenshot(env,target):await commons(target);
     await run(env,"INSERT OR REPLACE INTO shots VALUES(?,?,?,?)",id,made.data,made.credit,now());
     return answer(made);
   }catch(e){

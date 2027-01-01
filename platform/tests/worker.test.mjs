@@ -624,7 +624,7 @@ test("threads copy a chat up to one answer for its owner; Nova Loom codes with t
  const cookie=(await signup("Threader")).headers.get("set-cookie").split(";")[0],other=(await signup("Stranger")).headers.get("set-cookie").split(";")[0];let used;
  env.AI={run:async id=>{used=id;return {response:"ok"}}};t.after(()=>delete env.AI);
  const ask=async(message,chat_id)=>(await request("/api/chat","POST",{model:"nova-loom",message,chat_id},cookie)).json();
- const {chat_id}=await ask("Hello there");assert.match(used,/glm/);await ask("Write a Python function",chat_id);assert.match(used,/gpt-oss/);
+ const {chat_id}=await ask("Hello there");assert.match(used,/glm/);await ask("Write a Python function",chat_id);assert.match(used,/qwen3/);
  assert.equal((await request("/api/chats/"+chat_id+"/thread","POST",{count:2},other)).status,404);
  const made=await(await request("/api/chats/"+chat_id+"/thread","POST",{count:2},cookie)).json();
  const copy=await(await request("/api/chats/"+made.chat_id,"GET",undefined,cookie)).json();
@@ -869,4 +869,24 @@ test("a video about a website gets the video instructions, on any model",async t
   }
   for(const text of ["make a website with an animation","make an animated website","write a python script to trim a video"])assert.doesNotMatch(await ask("nova-loom",text),/fenced block tagged video/,text);
  }finally{env.AI=real;globalThis.fetch=real2;db.exec("DELETE FROM admins")}
+});
+
+test("pages and code use Gemini when its key is set, and fall back when it refuses",async()=>{
+ const real=globalThis.fetch,realAI=env.AI,asked=[];let refuse=false,ran="";
+ globalThis.fetch=async(url,init)=>{asked.push([String(url),JSON.parse(init.body).model]);return refuse?new Response("{}",{status:429}):Response.json({choices:[{message:{content:"from gemini"}}]})};
+ env.AI={run:async id=>{ran=id;return {choices:[{message:{content:"from cloudflare"}}]}}};env.GEMINI_API_KEY="test";
+ db.exec("INSERT OR IGNORE INTO admins SELECT DISTINCT user_id,'t-'||user_id FROM sessions");
+ const ask=async message=>{const r=await request("/api/chat","POST",{model:"nova-loom",message},session);assert.equal(r.status,200);return r.text()};
+ try{
+  assert.match(await ask("Make me a login page"),/from gemini/);assert.deepEqual(asked.at(-1),["https://generativelanguage.googleapis.com/v1beta/openai/chat/completions","gemini-3.8-flash"]);
+  refuse=true;assert.match(await ask("Build a calculator app"),/from cloudflare/);assert.match(ran,/qwen3/);
+ }finally{globalThis.fetch=real;env.AI=realAI;delete env.GEMINI_API_KEY;db.exec("DELETE FROM admins")}
+});
+test("a video can find a real button and where it leads",async()=>{
+ const realB=env.BROWSER;env.BROWSER={quickAction:async()=>Response.json({success:true,result:[{results:[{text:" Download\n Firefox ",left:500,top:400,width:200,height:50,attributes:[{name:"href",value:"/download/"}]},{text:"hidden",left:0,top:0,width:0,height:0},{text:"bad",left:10,top:10,width:50,height:20,attributes:[{name:"href",value:"http://127.0.0.1/"}]}]}]})};
+ db.exec("DELETE FROM quotas");
+ try{
+  const r=await request("/api/look?url="+encodeURIComponent("https://www.mozilla.org/firefox/")+"&spots=1","GET",undefined,session);assert.equal(r.status,200);
+  const {spots}=await r.json();assert.deepEqual(spots.map(s=>[s.text,s.href]),[["Download Firefox","https://www.mozilla.org/download/"],["bad",""]]);
+ }finally{env.BROWSER=realB}
 });
