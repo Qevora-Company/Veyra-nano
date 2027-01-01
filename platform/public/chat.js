@@ -44,6 +44,8 @@ $("composer").addEventListener("dragover",e=>e.preventDefault());
 $("composer").addEventListener("drop",e=>{e.preventDefault();warn("");attach(e.dataTransfer.files)});
 const withFiles=message=>message+attachments.map(f=>{const ext=f.name.split(".").pop().toLowerCase(),fence=f.text.includes("```")?"":"```";return "\n\nFile: "+f.name+"\n"+(fence?fence+ext+" "+f.name+"\n":"")+f.text+(fence?"\n"+fence:"")}).join("");
 
+// The glow on a start card follows the pointer.
+$("welcome").addEventListener("pointermove",e=>{const card=e.target.closest(".suggestion");if(!card)return;const box=card.getBoundingClientRect();card.style.setProperty("--mx",e.clientX-box.left+"px");card.style.setProperty("--my",e.clientY-box.top+"px")});
 document.querySelectorAll(".suggestion").forEach(b=>b.onclick=()=>{
  const wanted=[...model.options].find(o=>o.value===b.dataset.model&&!o.disabled);if(wanted){model.value=wanted.value;updateMode()}
  prompt.value=b.dataset.prompt+" ";prompt.focus();prompt.dispatchEvent(new Event("input"));
@@ -109,10 +111,9 @@ function readAloud(content){
  speechSynthesis.cancel();sound.hush();
  const text=content.replace(/```[\s\S]*?```/g," ").replace(/[*_#`|>]/g,""),language=$("language").value;
  const browser=()=>{const u=new SpeechSynthesisUtterance(text),v=bestVoice(language);if(v)u.voice=v;u.lang=v?.lang||language;speechSynthesis.speak(u)};
- if(language==="ar-EG"||/[\u0600-\u06ff]/.test(text))return browser();
  // Veyra's voice for short replies; the browser's voice for long ones or when the daily voice allowance is used up.
- sound.unlock();if(text.length>300)return browser();
- sound.say(text).then(ok=>{if(!ok)browser()});
+ sound.unlock();if(text.length>600)return browser();
+ (async()=>{for(const piece of sound.pieces(text))if(!await sound.say(piece)){browser();break}})();
 }
 function tools(bubble,content){
  const bar=el("div",undefined,"bubble-tools");

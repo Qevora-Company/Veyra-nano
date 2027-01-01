@@ -39,4 +39,6 @@ export function line(kind,started){
  sessionStorage.setItem("voice-"+kind,n);
  return play(()=>fetch("/voice/"+kind+"/"+n),started);
 }
+// The server voice takes short pieces, cut at the end of a sentence where there is one.
+export const pieces=(text,size=190)=>(text.match(new RegExp("[\\s\\S]{1,"+size+"}(?:[.!?\u061f\u060c,]\\s+|\\s+|$)|[\\s\\S]{1,"+size+"}","g"))||[]).map(x=>x.trim()).filter(Boolean);
 export const say=(text,started)=>play(()=>fetch("/api/speech",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text})}),started);

@@ -106,35 +106,54 @@ export function voice({send,warn,ready,interrupt,$,setText,sound}){
  };
  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&active){interrupt?.();stop()}});
  document.addEventListener("visibilitychange",()=>{if(document.hidden&&active)stop()});
+ // Switch between English and Arabic without leaving the conversation.
+ const flip=$("voice-lang");
+ const label=()=>{if(flip)flip.textContent=$("language").value==="ar-EG"?"Speaking Arabic · switch to English":"Speaking English · التبديل إلى العربية"};
+ if(flip)flip.onclick=()=>{
+  $("language").value=$("language").value==="ar-EG"?"en-US":"ar-EG";label();
+  if(!active)return;
+  epoch++;recognizer?.abort();recognizer=null;record?.cancel();sound?.hush();window.speechSynthesis?.cancel();setText("voice-caption","");listen();
+ };
+ $("language").addEventListener?.("change",label);label();
  return {stop,get active(){return active},speak(text){
   if(!active)return;
   const id=++epoch;
-  const language=$("language").value;
-  const spoken=text.replace(/```[\s\S]*?```/g,language==="ar-EG"?" الكود في المحادثة. ":" Code is in the chat. ").replace(/\[\d{1,2}\]|https?:\/\/\S+/g,"").replace(/[*_#`|>]/g,"").trim();
+  const arabic=/[\u0600-\u06ff]/.test(text),language=arabic?"ar-EG":"en-US";
+  let spoken=text.replace(/```[\s\S]*?```/g,arabic?" الكود في المحادثة. ":" Code is in the chat. ").replace(/\[\[[^\]]*\]\]|\[\d{1,2}\]|https?:\/\/\S+/g,"").replace(/[*_#`|>]/g,"").replace(/^[\s:-]{3,}$/gm,"").replace(/\n\s*\n+/g,"\n").trim();
+  // A long answer is for reading; the first part is read out.
+  if(spoken.length>700)spoken=spoken.slice(0,600).replace(/\s\S*$/,"")+(arabic?". الباقي في المحادثة.":". The rest is in the chat.");
   state("speaking","Speaking… tap the orb to interrupt");
-  let parts=spoken.match(/.{1,145}(?:\s+|$)|.{1,145}/gsu)||[];
-  // Veyra's voice reads English; the browser's voice covers Arabic and any part it cannot.
-  const own=sound&&language!=="ar-EG"&&!/[\u0600-\u06ff]/.test(spoken);
-  async function natural(){
-   const chunks=spoken.match(/[\s\S]{1,300}(?:[.!?]\s+|\s+|$)|[\s\S]{1,300}/g)||[];
+  const done=()=>{if(id===epoch&&active){setText("voice-caption","");listen()}};
+  // The browser's voice covers whatever the server's voice cannot.
+  function browserSpeak(rest){
+   let parts=rest.match(/.{1,145}(?:\s+|$)|.{1,145}/gsu)||[];
+   const synth=window.speechSynthesis,v=bestVoice(language);
+   // Without a voice for the language, leave the words on screen long enough to read.
+   if(!synth||language==="ar-EG"&&synth.getVoices?.().length&&!v){
+    setText("voice-caption",rest);return setTimeout(done,Math.min(1500+rest.length*45,9000));
+   }
+   function next(){
+    if(id!==epoch||!active)return;
+    if(!parts.length)return done();
+    const u=new SpeechSynthesisUtterance(parts.shift());
+    if(v)u.voice=v;
+    u.lang=v?.lang||language;u.onstart=()=>{if(id===epoch)setText("voice-caption",u.text)};u.onend=next;
+    u.onerror=e=>{if(id===epoch&&!/interrupted|canceled/.test(e?.error||"")){setText("voice-caption",rest);setTimeout(done,3000)}};
+    try{synth.speak(u)}catch{done()}
+   }
+   next();
+  }
+  if(!sound)return browserSpeak(spoken);
+  (async()=>{
+   const chunks=sound.pieces?sound.pieces(spoken):[spoken];
    for(let i=0;i<chunks.length;i++){
     if(id!==epoch||!active)return;
     if(!await sound.say(chunks[i],()=>{if(id===epoch)setText("voice-caption",chunks[i])})){
-     if(id!==epoch||!active)return;
-     parts=chunks.slice(i).join("").match(/.{1,145}(?:\s+|$)|.{1,145}/gsu)||[];return next();
+     if(id===epoch&&active)browserSpeak(chunks.slice(i).join(" "));
+     return;
     }
    }
-   if(id===epoch&&active){setText("voice-caption","");listen()}
-  }
-  function next(){
-   if(id!==epoch||!active)return;
-   if(!parts.length||!window.speechSynthesis){setText("voice-caption","");return listen()}
-   const u=new SpeechSynthesisUtterance(parts.shift());
-   const v=bestVoice(language);if(v)u.voice=v;
-   u.lang=v?.lang||language;u.onstart=()=>{if(id===epoch)setText("voice-caption",u.text)};u.onend=next;
-   u.onerror=()=>{if(id===epoch)stop("Speech playback unavailable.")};
-   try{speechSynthesis.speak(u)}catch{stop("Speech playback unavailable.")}
-  }
-  own?natural():next();
+   done();
+  })();
  }};
 }

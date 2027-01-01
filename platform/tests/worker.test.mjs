@@ -335,10 +335,24 @@ test("spoken lines are made once; replies are spoken for signed-in users within 
   assert.equal((await request("/voice/welcome/99")).status,404);assert.equal((await request("/voice/nope/0")).status,404);
   assert.equal((await request("/api/speech","POST",{text:"Hello"})).status,401);
   const say=text=>request("/api/speech","POST",{text},session);
-  assert.equal((await say("مرحبا")).status,400);assert.equal((await say("x".repeat(321))).status,400);
+  assert.equal((await say("x".repeat(321))).status,400);
   for(let i=0;i<3;i++)assert.equal((await say("x".repeat(300))).status,200);
   assert.equal((await say("x")).status,429);assert.equal(calls,4);
  }finally{delete env.AI}
+});
+test("the free backup voice covers Arabic and a spent allowance, and says why when it cannot",async()=>{
+ const asked=[],real=globalThis.fetch;let refuse=false;
+ globalThis.fetch=async(url,init)=>{assert.equal(String(url),"https://api.groq.com/openai/v1/audio/speech");asked.push(JSON.parse(init.body));return refuse?Response.json({error:{code:"model_terms_required"}},{status:400}):new Response("RIFFwave")};
+ env.AI={run:async()=>{throw Error("4006: you have used up your daily free allocation")}};env.GROQ_API_KEY="test";
+ db.exec("DELETE FROM quotas");
+ try{
+  for(const [text,model] of [["مرحبا","canopylabs/orpheus-arabic-saudi"],["Hello","canopylabs/orpheus-v1-english"]]){
+   const r=await request("/api/speech","POST",{text},session);
+   assert.equal(r.status,200);assert.equal(r.headers.get("content-type"),"audio/wav");assert.equal(asked.at(-1).model,model);assert.equal(asked.at(-1).response_format,"wav");
+  }
+  refuse=true;const r=await request("/api/speech","POST",{text:"Hi"},session);
+  assert.equal(r.status,503);assert.equal(r.headers.get("x-voice-spare"),"400 model_terms_required");
+ }finally{globalThis.fetch=real;delete env.AI;delete env.GROQ_API_KEY}
 });
 test("long skills with a description sync to the account",async()=>{
  const item={name:"Long skill",slug:"long-skill",type:"skill",description:"Use for tests",instructions:"x".repeat(10000)};
