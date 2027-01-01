@@ -1,0 +1,376 @@
+// Veyra Nano 1.7B: chat with Veyra Nano on your own computer, written in Qore.
+//
+//   qore build --release veyra.qore -o veyra        (veyra.exe on Windows)
+//   ./veyra [model folder] [--memory low|normal] [--workers N] [--temp 0.7] [--penalty 1.1]
+//   ./veyra MODEL --script < prompts.txt      one answer per line, greedy, for tests
+//   ./veyra MODEL --ids < lines.txt           token ids, for tests
+//
+// The model folder holds model.safetensors, config.json and qore/ (from
+// export_qore_tokenizer.py). Qore's model engine, qore-ai, sits next to this
+// program and does the maths: `--memory low` keeps weights in int8 (about 2 GB for
+// 1.7B), `normal` keeps the checkpoint's BF16 bits (about 4 GB).
+
+const SYSTEM: str = "You are Veyra Nano, a friendly AI assistant made by Qevora."
+
+// ---------------------------------------------------------------- reading files
+fn ints(t: &text, out: &mut vec[int]) {
+    var i = 0
+    var start = -1
+    var neg = false
+    var v = 0
+    let n = t.len()
+    while i <= n {
+        let b = if i < n { t.byte(i) } else { 10 }
+        if b >= 48 && b <= 57 {
+            if start < 0 { start = i; v = 0 }
+            v = v * 10 + (b - 48)
+        } else if b == 45 {
+            neg = true
+        } else {
+            if start >= 0 { out.push(if neg { -v } else { v }); start = -1 }
+            neg = false
+        }
+        i += 1
+    }
+}
+
+fn key(a: int, b: int) -> text {
+    var k: text = a.to_text()
+    k.append(",")
+    k.append(b.to_text())
+    k
+}
+
+// ---------------------------------------------------------------- Qwen tokenizer
+// Character classes: 0 letter, 1 digit, 2 carriage return or line feed,
+// 3 other white space, 4 anything else. Non-ASCII characters count as letters,
+// except common punctuation, symbols, emoji, spaces and Arabic-Indic digits.
+fn width(b: int) -> int {
+    if b < 128 { return 1 }
+    if b >= 240 { return 4 }
+    if b >= 224 { return 3 }
+    if b >= 192 { return 2 }
+    1
+}
+
+fn code(s: &text, i: int) -> int {
+    let b = s.byte(i)
+    let w = width(b)
+    if w == 1 || i + w > s.len() { return b }
+    var c = if w == 2 { b - 192 } else if w == 3 { b - 224 } else { b - 240 }
+    var j = 1
+    while j < w { c = c * 64 + (s.byte(i + j) - 128); j += 1 }
+    c
+}
+
+fn kind_of(c: int) -> int {
+    if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) { return 0 }
+    if c >= 48 && c <= 57 { return 1 }
+    if c == 10 || c == 13 { return 2 }
+    if c == 32 || c == 9 || c == 11 || c == 12 { return 3 }
+    if c < 128 { return 4 }
+    if c == 160 || c == 133 || c == 5760 || (c >= 8192 && c <= 8202) || c == 8232 || c == 8233 || c == 8239 || c == 8287 || c == 12288 { return 3 }
+    if (c >= 768 && c <= 879) || (c >= 1552 && c <= 1562) || (c >= 1611 && c <= 1631) || c == 1648 || (c >= 1750 && c <= 1756) || (c >= 1759 && c <= 1764) || c == 1767 || c == 1768 || (c >= 1770 && c <= 1773) { return 4 }
+    if c >= 1632 && c <= 1641 { return 1 }
+    if c >= 1776 && c <= 1785 { return 1 }
+    if (c >= 161 && c <= 191 && c != 170 && c != 181 && c != 186) || c == 215 || c == 247 { return 4 }
+    if c == 1548 || c == 1563 || c == 1567 || c == 1642 || c == 1643 || c == 1644 || c == 1645 || c == 1748 { return 4 }
+    if (c >= 8192 && c <= 11263) || (c >= 11776 && c <= 11903) || (c >= 12288 && c <= 12351) { return 4 }
+    if (c >= 65280 && c <= 65295) || (c >= 65306 && c <= 65312) || (c >= 65339 && c <= 65344) || (c >= 65371 && c <= 65381) { return 4 }
+    if c >= 65040 && c <= 65135 { return 4 }
+    if c >= 126976 { return 4 }
+    0
+}
+
+fn kind_at(s: &text, i: int) -> int { kind_of(code(s, i)) }
+
+fn step_at(s: &text, i: int) -> int { let w = width(s.byte(i)); if i + w > s.len() { s.len() - i } else { w } }
+
+fn lower(b: int) -> int { if b >= 65 && b <= 90 { b + 32 } else { b } }
+
+// Length in bytes of the piece starting at i, following Qwen's split pattern.
+fn piece(s: &text, i: int) -> int {
+    let n = s.len()
+    let b = s.byte(i)
+    let k = kind_at(s, i)
+    let w = step_at(s, i)
+    // 's 't 're 've 'm 'll 'd
+    if b == 39 && i + 1 < n {
+        let c = lower(s.byte(i + 1))
+        if c == 115 || c == 116 || c == 109 || c == 100 { return 2 }
+        if i + 2 < n {
+            let d = lower(s.byte(i + 2))
+            if (c == 114 && d == 101) || (c == 118 && d == 101) || (c == 108 && d == 108) { return 3 }
+        }
+    }
+    // [^\r\n\p{L}\p{N}]?\p{L}+
+    var j = i
+    if k != 0 && k != 1 && k != 2 && i + w < n && kind_at(s, i + w) == 0 { j = i + w }
+    if kind_at(s, j) == 0 {
+        while j < n && kind_at(s, j) == 0 { j += step_at(s, j) }
+        return j - i
+    }
+    // \p{N}
+    if k == 1 { return w }
+    // ` ?[^\s\p{L}\p{N}]+[\r\n]*`
+    j = i
+    if b == 32 && i + 1 < n && kind_at(s, i + 1) == 4 { j = i + 1 }
+    if kind_at(s, j) == 4 {
+        while j < n && kind_at(s, j) == 4 { j += step_at(s, j) }
+        while j < n && kind_at(s, j) == 2 { j += 1 }
+        return j - i
+    }
+    // white space: \s*[\r\n]+ , then \s+(?!\S) , then \s+
+    var end = i
+    var last = i
+    var last_nl = -1
+    while end < n && (kind_at(s, end) == 2 || kind_at(s, end) == 3) {
+        if kind_at(s, end) == 2 { last_nl = end }
+        last = end
+        end += step_at(s, end)
+    }
+    if last_nl >= 0 { return last_nl + 1 - i }
+    if end < n && last > i { return last - i }
+    end - i
+}
+
+fn bpe(s: &text, start: int, end: int, byte_ids: &vec[int], out: &mut vec[int]) {
+    var ids: vec[int] = []
+    var i = start
+    while i < end { ids.push(byte_ids[s.byte(i)]); i += 1 }
+    while ids.len() > 1 {
+        var best = -1
+        var best_rank = 1000000000
+        var best_new = 0
+        var j = 0
+        while j + 1 < ids.len() {
+            let v = db::get(key(ids[j], ids[j + 1]))
+            if !v.is_empty() {
+                let rank = v.part(" ", 0).to_int(0)
+                if rank < best_rank { best_rank = rank; best = j; best_new = v.part(" ", 1).to_int(0) }
+            }
+            j += 1
+        }
+        if best < 0 { break }
+        var next: vec[int] = []
+        j = 0
+        while j < ids.len() {
+            if j == best { next.push(best_new); j += 2 } else { next.push(ids[j]); j += 1 }
+        }
+        ids = next
+    }
+    for t in ids { out.push(t) }
+}
+
+fn encode(s: &text, byte_ids: &vec[int], out: &mut vec[int]) {
+    var i = 0
+    while i < s.len() {
+        let size = piece(s, i)
+        bpe(s, i, i + size, byte_ids, out)
+        i += size
+    }
+}
+
+// ---------------------------------------------------------------- the engine
+fn read_reply(id: int, buf: &mut text) -> text {
+    while !buf.contains("\n") {
+        let more = process::output(id)
+        if more.is_empty() {
+            if !process::running(id) {
+                let rest = process::output(id)
+                buf.append(rest)
+                if !buf.contains("\n") { return "" }
+            } else {
+                time::sleep(2)
+            }
+        } else {
+            buf.append(more)
+        }
+    }
+    let at = buf.find("\n")
+    let line = buf.slice(0, at)
+    let rest = buf.slice(at + 1, buf.len())
+    buf.clear()
+    buf.append(rest)
+    line
+}
+
+fn ids_json(ids: &vec[int]) -> text {
+    var t: text = "["
+    var i = 0
+    while i < ids.len() {
+        if i > 0 { t.append(",") }
+        t.append(ids[i].to_text())
+        i += 1
+    }
+    t.append("]")
+    t
+}
+
+fn main() {
+    let prog = env::program()
+    var cut = prog.len() - 1
+    while cut > 0 && prog.byte(cut) != 47 { cut -= 1 }
+    let home = prog.slice(0, cut)
+    var folder: text = home.clone()
+    folder.append("/veyra-nano-1.7b")
+    var storage: text = "int8"
+    var workers = 4
+    var temp = 0.7
+    var penalty = 1.1
+    var mode = 0  // 0 chat, 1 script, 2 ids
+    var a = 0
+    while a < env::args() {
+        let s = env::arg(a)
+        if s == "--memory" { storage = if env::arg(a + 1) == "low" { "int8" } else { "native" }; a += 1 }
+        else if s == "--workers" { workers = env::arg(a + 1).to_int(4); a += 1 }
+        else if s == "--temp" { temp = env::arg(a + 1).to_float(0.7); a += 1 }
+        else if s == "--penalty" { penalty = env::arg(a + 1).to_float(1.1); a += 1 }
+        else if s == "--script" { mode = 1 }
+        else if s == "--ids" { mode = 2 }
+        else { folder = s }
+        a += 1
+    }
+    if !file::exists("{folder}/qore/merges.txt") {
+        print("Veyra can't find its model folder: {folder}")
+        print("Put the veyra-nano-1.7b folder next to this program, or give its path.")
+        return
+    }
+    let started = time::now()
+    var byte_ids: vec[int] = []
+    ints(&file::read("{folder}/qore/bytes.txt"), &mut byte_ids)
+    var sp: vec[int] = []
+    ints(&file::read("{folder}/qore/special.txt"), &mut sp)
+    let im_start = sp[1]
+    let im_end = sp[2]
+    let think = sp[3]
+    let unthink = sp[4]
+    var m: vec[int] = []
+    ints(&file::read("{folder}/qore/merges.txt"), &mut m)
+    var r = 0
+    while r * 3 < m.len() {
+        var v: text = r.to_text()
+        v.append(" ")
+        v.append(m[r * 3 + 2].to_text())
+        db::set(key(m[r * 3], m[r * 3 + 1]), v)
+        r += 1
+    }
+    let vocab_bytes = file::read("{folder}/qore/vocab.bin")
+    var vocab_at: vec[int] = []
+    ints(&file::read("{folder}/qore/vocab.txt"), &mut vocab_at)
+
+    if mode == 2 {
+        while !input::ended() {
+            let line = input::line()
+            var ids: vec[int] = []
+            encode(&line, &byte_ids, &mut ids)
+            print(ids_json(&ids))
+        }
+        return
+    }
+
+    var engine: text = home.clone()
+    if env::os() == "windows" { engine.append("/qore-ai.exe") } else { engine.append("/qore-ai") }
+    if !file::exists(engine) { engine = if env::os() == "windows" { "qore-ai.exe" } else { "qore-ai" } }
+    let context = 4096
+    var args: text = "qwen-session\n"
+    args.append(folder)
+    args.append("\n{context}\n{workers}\n")
+    args.append(storage)
+    let id = process::start(home, engine, args)
+    if id == 0 { print("Veyra can't start Qore's model engine ({engine})."); return }
+    var buf: text = ""
+    process::write(id, "{json { id: 0, op: "stats" }}\n")
+    let stats = read_reply(id, &mut buf)
+    if !stats.json_bool("ok", false) {
+        print("The model didn't load: {stats}")
+        return
+    }
+    let mb = stats.json_int("result.parameter_bytes", 0) / 1000000
+    if mode == 0 {
+        print("Veyra Nano by Qevora. Loaded in {(time::now() - started) / 1000} s, using {mb} MB for the model.")
+        print("Type a message. /new starts over, /quit leaves.")
+    }
+
+    var fresh = true
+    var made = 0
+    var spent = 0
+    var req = 1
+    while true {
+        if mode == 0 { write("\nYou: ") }
+        if input::ended() { break }
+        let line = input::line().trim()
+        if line.is_empty() { continue }
+        if line == "/quit" { break }
+        if line == "/new" || mode == 1 {
+            process::write(id, "{json { id: req, op: "reset" }}\n")
+            read_reply(id, &mut buf)
+            req += 1
+            fresh = true
+            if line == "/new" { print("(new conversation)"); continue }
+        }
+        var feed: vec[int] = []
+        if fresh {
+            feed.push(im_start)
+            encode(&"system\n", &byte_ids, &mut feed)
+            encode(&text_new(SYSTEM), &byte_ids, &mut feed)
+            feed.push(im_end)
+            encode(&"\n", &byte_ids, &mut feed)
+        } else {
+            encode(&"\n", &byte_ids, &mut feed)
+        }
+        feed.push(im_start)
+        encode(&"user\n", &byte_ids, &mut feed)
+        encode(&line, &byte_ids, &mut feed)
+        feed.push(im_end)
+        encode(&"\n", &byte_ids, &mut feed)
+        feed.push(im_start)
+        encode(&"assistant\n", &byte_ids, &mut feed)
+        feed.push(think)
+        encode(&"\n\n", &byte_ids, &mut feed)
+        feed.push(unthink)
+        encode(&"\n\n", &byte_ids, &mut feed)
+        process::write(id, "{json { id: req, op: "append", tokens: json::raw(ids_json(&feed)) }}\n")
+        req += 1
+        var got = read_reply(id, &mut buf)
+        if !got.json_bool("ok", false) {
+            // The conversation filled the engine's memory: start over with this message.
+            process::write(id, "{json { id: req, op: "reset" }}\n")
+            read_reply(id, &mut buf)
+            req += 1
+            if mode == 0 { print("(my memory of this conversation was full, so I started a new one)") }
+            fresh = true
+            continue
+        }
+        fresh = false
+        if mode == 0 { write("Nano: ") }
+        let t0 = time::now()
+        var answer: text = ""
+        var n = 0
+        var done = false
+        let t = if mode == 1 { 0.0 } else { temp }
+        while !done && n < 1024 {
+            process::write(id, "{json { id: req, op: "sample", count: 4, temperature: t, top_k: 20, top_p: 0.8, penalty: penalty, stop: json::raw("[{im_end}]") }}\n")
+            req += 1
+            got = read_reply(id, &mut buf)
+            if !got.json_bool("ok", false) { break }
+            let k = got.json_len("result.generated")
+            var i = 0
+            while i < k {
+                let tok = got.json_int("result.generated.{i}", 0)
+                if tok != im_end && tok * 2 + 1 < vocab_at.len() {
+                    let p = vocab_bytes.slice(vocab_at[tok * 2], vocab_at[tok * 2] + vocab_at[tok * 2 + 1])
+                    if mode == 0 { write(p) } else { answer.append(p) }
+                }
+                i += 1
+            }
+            n += k
+            done = got.json_bool("result.stopped", false) || got.json_bool("result.full", false) || k == 0
+        }
+        made += n
+        spent += time::now() - t0
+        if mode == 0 { print("") } else { print(answer.trim().replace("\n", "\\n")) }
+    }
+    process::write(id, "{json { id: req, op: "close" }}\n")
+    if mode == 0 && spent > 0 { print("({made} tokens, {made * 1000 / spent} tokens a second)") }
+}

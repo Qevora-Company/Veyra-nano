@@ -1,5 +1,35 @@
 # Veyra Nano Talk
 
+## Veyra Nano 1.7B (recommended)
+
+Veyra Nano 1.7B is the open Qwen3-1.7B (Apache 2.0) retrained into Veyra Nano: everyday
+English conversation, Arabic, and its own name and maker. It is not trained from zero.
+
+| File | What it is |
+| --- | --- |
+| `finetune_talk.py` | LoRA retraining on SmolTalk, everyday-conversations and Arabic Aya rows, with the same held-out checks before and after. |
+| `kaggle_veyra_nano_1_7b.ipynb` | The same as a Kaggle notebook (GPU T4, Internet on, about 10 hours). Rebuild with `python make_notebook_1_7b.py`. |
+| `export_qore_tokenizer.py` | Writes the `qore/` tokenizer files that `veyra.qore` reads. |
+| `veyra.qore` | The chat program in Qore. It tokenizes, builds the chat, streams the reply, and runs the model through Qore's engine `qore-ai`. |
+
+Run on a PC: build `qore-ai` from the Qore repository (`cargo build --release -p qore_neural`),
+put it next to `veyra` (`qore build --release veyra.qore -o veyra`), then
+`./veyra path/to/veyra-nano-1.7b --memory low`.
+
+Measured on 4 cores of a 2.6 GHz Xeon, with the untouched Qwen3-1.7B:
+
+| `--memory` | Model memory | Speed, 4 cores | 2 cores |
+| --- | --- | --- | --- |
+| `low` (int8) | 1.83 GB | 7 tokens/s | 4 tokens/s |
+| `normal` (BF16) | 3.44 GB | 6 tokens/s | |
+
+Checked: `veyra.qore` splits text into the same tokens as Hugging Face's tokenizer on
+514 of 514 lines (300 English conversations, 200 Arabic prompts, and 14 hard cases).
+With greedy decoding on Qwen3-0.6B, `--memory normal` gave the same 40 tokens as PyTorch
+on 4 of 4 prompts; `--memory low` matched fully on 2 and drifted late on 2.
+
+## Veyra Nano Talk 30M (trained from zero)
+
 A small talking Nano (about 30M parameters) trained from random weights on Kaggle's free
 GPU, and a chat program written in Qore that runs it on low-end PCs.
 
