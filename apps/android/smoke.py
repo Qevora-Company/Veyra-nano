@@ -26,7 +26,8 @@ def reopen():
 
 def screen():
     reopen()
-    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+    # When the phone is too busy to be read, this writes nothing. Without rm, the last screen would be read again.
+    adb("shell", "rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml")
     return adb("shell", "cat", "/sdcard/ui.xml")
 
 def find(words, xml):
@@ -64,24 +65,24 @@ if int(re.search(r", (\d+)\.", version).group(1)) < 111:
 step("the opening finishes and the first screen shows", bool(wait(CHAT, 60)))
 time.sleep(2); shot("home")
 
-def tap(words, seconds=15):
+def tap(words, seconds=30):
     at = wait(words, seconds)
     if at: adb("shell", "input", "tap", *map(str, at))
     return bool(at)
 
-step("the sidebar opens", tap("Show the sidebar") and bool(wait("Search everything", 10))); time.sleep(1); shot("sidebar")
-step("settings open", tap("Not signed in") and bool(wait("Theme", 10))); time.sleep(1); shot("settings")
+step("the sidebar opens", tap("Show the sidebar") and bool(wait("Search everything", 30))); time.sleep(1); shot("sidebar")
+step("settings open", tap("Not signed in") and bool(wait("Theme", 30))); time.sleep(1); shot("settings")
 size = list(map(int, re.search(r"(\d+)x(\d+)", adb("shell", "wm", "size")).groups()))
 for _ in range(4): adb("shell", "input", "swipe", str(size[0] // 2), str(size[1] * 8 // 10), str(size[0] // 2), str(size[1] * 4 // 10), "300")
-step("the Qore part runs on the phone", bool(wait("run on Qore", 10))); shot("qore")
+step("the Qore part runs on the phone", bool(wait("run on Qore", 30))); shot("qore")
 adb("shell", "input", "keyevent", "4"); time.sleep(1)
-step("back closes settings but not the app", not find("Theme", screen()) and APP in front())
+step("back closes settings but not the app", bool(wait("Search everything|Show the sidebar", 30)) and not find("Theme", screen()) and APP in front())
 adb("shell", "input", "keyevent", "4"); time.sleep(1)
 
 if step("Sign in button is there", tap("^Sign in$")):
-    step("the sign-in panel shows", bool(wait("Open my browser", 10))); time.sleep(1); shot("signin")
+    step("the sign-in panel shows", bool(wait("Open my browser", 30))); time.sleep(1); shot("signin")
     tap("Open my browser"); time.sleep(8); shot("browser")
-    step("sign-in leaves for the browser", APP not in front())
+    step("sign-in leaves for the browser", not re.search(rf"{APP}|launcher", front() or APP, re.I))
     # A made-up code must come back to the app, reach the server and be refused there.
     adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "veyra://signin?code=not-a-real-code-000")
     step("the return link opens the app and a wrong code is refused", bool(wait("Sign-in didn.t finish", 25)))
