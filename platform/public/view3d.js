@@ -1,5 +1,9 @@
 // A small WebGL viewer for the coloured models Veyra writes as a list of shapes, with a .glb export.
-const SHAPES=["box","sphere","cylinder","cone","torus","pyramid","roof","dome","wedge","capsule","extrude","lathe"];
+export const NOVA_3D_VERSION="2.0";
+const SHAPES=["box","sphere","cylinder","cone","torus","pyramid","roof","dome","wedge","capsule","extrude","lathe","loft","tube","mesh"];
+const FINISHES={metal:[1,.25,1],chrome:[1,.12,1],gold:[1,.24,1],paint:[.18,.27,1],ceramic:[0,.23,1],plastic:[0,.42,1],rubber:[0,.91,1],glass:[.05,.08,.35],glow:[0,.35,1],wood:[0,.68,1],brick:[0,.82,1],stone:[0,.81,1],fabric:[0,.95,1],matte:[0,.9,1]};
+const unit=(v,d)=>Math.max(0,Math.min(1,num(v,d,1)));
+const finishOf=p=>{const f=FINISHES[p.material]||[0,.56,1];return {metallic:unit(p.metallic,f[0]),roughness:Math.max(.045,unit(p.roughness,f[1])),opacity:unit(p.opacity,f[2]),emission:unit(p.emission,p.material==="glow"?1:0)}};
 const TEXTURES={wood:1,brick:2,stone:3,fabric:4};
 const num=(v,d,max=100)=>Number.isFinite(+v)?Math.max(-max,Math.min(max,+v)):d;
 const triple=(v,d)=>Array.isArray(v)?[0,1,2].map(i=>num(v[i],d)):[d,d,d];
@@ -12,26 +16,43 @@ function part(p){
   profile=(Array.isArray(p.profile)?p.profile:[]).slice(0,40).filter(Array.isArray).map(q=>[num(q[0],0,.5),num(q[1],0,.5)]);
   if(profile.length<(p.shape==="lathe"?2:3))return null;
  }
- return {shape:p.shape,...(profile?{profile}:{}),size:triple(p.size,1).map(v=>Math.max(.01,Math.abs(v))),position:triple(p.position,0),rotation:Array.isArray(p.rotation)?[0,1,2].map(i=>num(p.rotation[i],0,360)):[0,0,0],color,material:["metal","glass","glow","wood","brick","stone","fabric","matte"].includes(p.material)?p.material:""};
+ const geometry={};
+ if(p.shape==="loft"){
+  geometry.sections=(Array.isArray(p.sections)?p.sections:[]).slice(0,32).filter(q=>Array.isArray(q)&&q.length>=3).map(q=>[num(q[0],0,.5),Math.max(.002,Math.abs(num(q[1],.4,.5))),Math.max(.002,Math.abs(num(q[2],.4,.5))),num(q[3],0,.5),num(q[4],0,.5),Math.max(1,Math.min(8,num(q[5],2,8)))]).sort((a,b)=>a[0]-b[0]);
+  if(geometry.sections.length<2)return null;
+ }
+ if(p.shape==="tube"){
+  geometry.path=(Array.isArray(p.path)?p.path:[]).slice(0,48).filter(q=>Array.isArray(q)&&q.length>=3).map(q=>[...q.slice(0,3).map(v=>num(v,0,.5)),Math.max(.002,Math.abs(num(q[3],.035,.3)))]);
+  geometry.path=geometry.path.filter((q,i,a)=>i===0||Math.hypot(...q.slice(0,3).map((v,k)=>v-a[i-1][k]))>.00001);
+  if(geometry.path.length<2)return null;
+ }
+ if(p.shape==="mesh"){
+  geometry.vertices=(Array.isArray(p.vertices)?p.vertices:[]).slice(0,512).filter(q=>Array.isArray(q)&&q.length>=3).map(q=>q.slice(0,3).map(v=>num(v,0,.5)));
+  geometry.faces=(Array.isArray(p.faces)?p.faces:[]).slice(0,1024).filter(q=>Array.isArray(q)&&q.length===3&&q.every(i=>Number.isInteger(i)&&i>=0&&i<geometry.vertices.length)&&new Set(q).size===3);
+  geometry.smooth=p.smooth!==false;
+  if(geometry.vertices.length<3||!geometry.faces.length)return null;
+ }
+ const mat=Object.hasOwn(FINISHES,p.material)?p.material:"";
+ return {shape:p.shape,...(profile?{profile}:{}),...geometry,size:triple(p.size,1).map(v=>Math.max(.01,Math.abs(v))),position:triple(p.position,0),rotation:Array.isArray(p.rotation)?[0,1,2].map(i=>num(p.rotation[i],0,360)):[0,0,0],color,material:mat,...finishOf({...p,material:mat})};
 }
 // Short forms for detail: a row of copies, a circle of copies and a mirrored pair.
-function expand(source,made){
+function expand(source,made,limit=900){
  let list=[made];
  const count=Math.round(num(source.repeat,1,64));
- if(count>1&&Array.isArray(source.step)){const step=triple(source.step,0);list=list.flatMap(p=>Array.from({length:count},(_,i)=>({...p,position:p.position.map((v,k)=>v+step[k]*i)})))}
+ if(count>1&&Array.isArray(source.step)){const step=triple(source.step,0);list=list.flatMap(p=>Array.from({length:count},(_,i)=>({...p,position:p.position.map((v,k)=>v+step[k]*i)}))).slice(0,limit)}
  const around=Math.round(num(source.around,1,64));
  if(around>1){
   const [cx,cz]=Array.isArray(source.centre)?[num(source.centre[0],0),num(source.centre[1],0)]:[0,0];
-  list=list.flatMap(p=>Array.from({length:around},(_,i)=>{
+  list=list.flatMap(p=>Array.from({length:Math.min(around,Math.ceil(limit/list.length))},(_,i)=>{
    const a=i/around*2*Math.PI,x=p.position[0]-cx,z=p.position[2]-cz;
    return {...p,position:[cx+x*Math.cos(a)+z*Math.sin(a),p.position[1],cz-x*Math.sin(a)+z*Math.cos(a)],rotation:[p.rotation[0],p.rotation[1]+i*360/around,p.rotation[2]]};
-  }));
+  })).slice(0,limit);
  }
  for(const [axis,k] of [["x",0],["z",2]]){
   if(!String(source.mirror||"").includes(axis))continue;
   list=list.flatMap(p=>Math.abs(p.position[k])<.001?[p]:[p,{...p,position:p.position.map((v,i)=>i===k?-v:v),rotation:p.rotation.map((v,i)=>i===1||i===(k?0:2)?-v:v)}]);
  }
- return list;
+ return list.slice(0,limit);
 }
 // Models often leave a roof hovering over or sunk into its walls, so it is set down on the widest box under it.
 function seatRoofs(parts){
@@ -44,13 +65,13 @@ function seatRoofs(parts){
 }
 // Reads the parts that are complete so far, so a model appears while it is still being written.
 export function readModel(text){
- const parts=[];
+ const parts=[];let triangles=0;
  for(const m of text.matchAll(/\{[^{}]*"shape"[^{}]*\}/g)){
   if(parts.length>=900)break;
-  try{const source=JSON.parse(m[0]),p=part(source);if(p)parts.push(...expand(source,p).slice(0,900-parts.length))}catch{}
+  try{const source=JSON.parse(m[0]),p=part(source);if(p){const cost=meshOf(p)[0].length/9;if(!cost)continue;const remaining=Math.min(900-parts.length,Math.floor((350000-triangles)/Math.max(1,cost)));if(remaining>0){const next=expand(source,p,remaining);parts.push(...next);triangles+=cost*next.length}}}catch{}
  }
  seatRoofs(parts);
- return {name:(text.match(/"name"\s*:\s*"([^"\\]{1,60})"/)?.[1])||"3D model",parts};
+ return {name:(text.match(/"name"\s*:\s*"([^"\\]{1,60})"/)?.[1])||"3D model",parts,triangles:Math.round(triangles)};
 }
 const norm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)};
 // Unit shapes: one wide, tall and deep, centred, Y up. Returns flat triangles [positions, normals].
@@ -148,13 +169,39 @@ function lathe(profile){
  });
  return [new Float32Array(P),new Float32Array(N)];
 }
+// Smooth indexed geometry, with weighted vertex normals and explicit cap faces.
+const minus=(a,b)=>a.map((v,i)=>v-b[i]),cross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],dot3=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+function indexed(vertices,faces,smooth=true){
+ const sums=vertices.map(()=>[0,0,0]),valid=[];
+ for(const f of faces){const n=cross3(minus(vertices[f[1]],vertices[f[0]]),minus(vertices[f[2]],vertices[f[0]]));if(Math.hypot(...n)<1e-10)continue;valid.push([f,n]);if(smooth)for(const i of f)for(let k=0;k<3;k++)sums[i][k]+=n[k]}
+ const P=[],N=[];for(const [f,n] of valid)for(const i of f){P.push(...vertices[i]);const v=smooth&&Math.hypot(...sums[i])>1e-10?sums[i]:n;N.push(...norm(v))}
+ return [new Float32Array(P),new Float32Array(N)];
+}
+function ringGeometry(rings,cap=true){
+ const n=rings[0].length,v=rings.flat(),f=[];
+ for(let j=0;j<rings.length-1;j++)for(let i=0;i<n;i++){let a=j*n+i,b=j*n+(i+1)%n,c=b+n,d=a+n;f.push([a,b,c],[a,c,d])}
+ let out=indexed(v,f),extrasP=[],extrasN=[];
+ if(cap)for(const end of [0,rings.length-1]){const ring=rings[end];const center=ring.reduce((a,q)=>a.map((x,k)=>x+q[k]/n),[0,0,0]);for(let i=0;i<n;i++){const a=ring[i],b=ring[(i+1)%n],tri=end?[center,a,b]:[center,b,a],normal=norm(cross3(minus(tri[1],tri[0]),minus(tri[2],tri[0])));if(Math.hypot(...normal)<.1)continue;for(const q of tri){extrasP.push(...q);extrasN.push(...normal)}}}
+ const combine=(a,b)=>{const o=new Float32Array(a.length+b.length);o.set(a);o.set(b,a.length);return o};return [combine(out[0],extrasP),combine(out[1],extrasN)];
+}
+// Lofted superellipse sections make continuous car bodies, aircraft and organic silhouettes.
+function loft(sections){
+ const n=32,rings=sections.map(([y,rx,rz,cx,cz,power])=>Array.from({length:n},(_,i)=>{const a=i/n*2*Math.PI,c=Math.cos(a),s=Math.sin(a),f=v=>Math.sign(v)*Math.pow(Math.abs(v),2/power);return [cx+rx*f(c),y,cz-rz*f(s)]}));
+ return ringGeometry(rings);
+}
+// Parallel-transport cross sections avoid the twists and seams of disconnected cylinders.
+function sweep(path){
+ const n=16;let u;
+ const rings=path.map((q,i)=>{const tangent=norm(minus(path[Math.min(path.length-1,i+1)].slice(0,3),path[Math.max(0,i-1)].slice(0,3)));let a=u?minus(u,tangent.map(v=>v*dot3(u,tangent))):cross3(Math.abs(tangent[1])>.8?[1,0,0]:[0,1,0],tangent);if(Math.hypot(...a)<.0001)a=cross3(Math.abs(tangent[1])>.8?[1,0,0]:[0,1,0],tangent);u=norm(a);const w=norm(cross3(tangent,u));return Array.from({length:n},(_,j)=>{const a=j/n*2*Math.PI;return q.slice(0,3).map((x,k)=>x+q[3]*(u[k]*Math.cos(a)-w[k]*Math.sin(a)))})});
+ return ringGeometry(rings);
+}
 const MESHES=new Map();
-const keyOf=p=>p.shape==="box"?"box "+p.size.join(" "):p.profile?p.shape+" "+p.profile.join(" "):p.shape;
+const keyOf=p=>p.shape==="box"?"box "+p.size.join(" "):p.profile?p.shape+" "+p.profile.join(" "):p.sections?"loft "+JSON.stringify(p.sections):p.path?"tube "+JSON.stringify(p.path):p.vertices?"mesh "+JSON.stringify([p.vertices,p.faces,p.smooth]):p.shape;
 function meshOf(p){
  const key=keyOf(p);
  if(!MESHES.has(key)){
   if(MESHES.size>2000)MESHES.clear();
-  MESHES.set(key,p.shape==="box"?roundedBox(p.size):p.shape==="extrude"?extrude(p.profile):p.shape==="lathe"?lathe(p.profile):mesh(p.shape));
+  MESHES.set(key,p.shape==="box"?roundedBox(p.size):p.shape==="extrude"?extrude(p.profile):p.shape==="lathe"?lathe(p.profile):p.shape==="loft"?loft(p.sections):p.shape==="tube"?sweep(p.path):p.shape==="mesh"?indexed(p.vertices,p.faces,p.smooth):mesh(p.shape));
  }
  return MESHES.get(key);
 }
@@ -180,14 +227,14 @@ function bounds(parts){
 const VS=`attribute vec3 p,n;uniform mat4 vp,m,lvp;uniform mat3 nm;varying vec3 N,W;varying vec4 L;void main(){vec4 w=m*vec4(p,1.);W=w.xyz;N=nm*n;L=lvp*w;gl_Position=vp*w;}`;
 // The view from the sun, written as distance, so the main pass knows what is in shadow.
 const DEPTH=`precision highp float;void main(){vec4 d=fract(gl_FragCoord.z*vec4(1.,255.,65025.,16581375.));gl_FragColor=d-d.yzww*vec4(1./255.,1./255.,1./255.,0.);}`;
-const FS=`precision highp float;varying vec3 N,W;varying vec4 L;uniform vec3 color,eye,sun;uniform float alpha,shine,glow,pattern,stage,ground,height,grain;uniform sampler2D shadows;
+const FS=`precision highp float;varying vec3 N,W;varying vec4 L;uniform vec3 color,eye,sun;uniform float alpha,shine,glow,roughness,pattern,stage,ground,height,grain;uniform sampler2D shadows;
 float hash(vec3 q){return fract(sin(dot(q,vec3(12.9898,78.233,37.719)))*43758.5453);}
 float noise(vec3 q){vec3 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);
 return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
 // A studio around the model: dark floor, bright horizon, cool sky and one soft lamp, for reflections.
 vec3 room(vec3 r){vec3 c=r.y<0.?mix(vec3(.28),vec3(.05,.05,.06),min(-r.y*2.,1.)):mix(vec3(.75,.74,.72),vec3(.16,.22,.34),sqrt(r.y));return c+vec3(1.4)*pow(max(dot(r,sun),0.),24.);}
 float lit(float slope){vec3 q=L.xyz/L.w*.5+.5;if(q.x<0.||q.x>1.||q.y<0.||q.y>1.||q.z>1.)return 1.;float bias=.0016+.004*(1.-slope),sum=0.;
-for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){float d=dot(texture2D(shadows,q.xy+vec2(x,y)/900.),vec4(1.,1./255.,1./65025.,1./16581375.));sum+=q.z-bias>d?0.:1.;}return sum/9.;}
+for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){float d=dot(texture2D(shadows,q.xy+vec2(x,y)/1024.),vec4(1.,1./255.,1./65025.,1./16581375.));sum+=q.z-bias>d?0.:1.;}return sum/9.;}
 void main(){vec3 n=normalize(N),v=normalize(eye-W);if(dot(n,v)<-.2)n=-n;
 vec3 base=pow(color,vec3(2.2)),q=W*grain;
 if(pattern>0.5&&pattern<1.5){float g=noise(q*vec3(1.5,14.,1.5))*.6+noise(q*40.)*.4;base*=.7+.55*g;}
@@ -198,8 +245,8 @@ float direct=max(dot(n,sun),0.),shade=lit(direct),face=max(dot(n,v),0.),fresnel=
 vec3 sky=mix(vec3(.17,.14,.12),vec3(.52,.6,.75),.5+.5*n.y),fill=vec3(.2,.24,.34)*max(dot(n,normalize(vec3(-.6,.3,-.5))),0.);
 // Surfaces close to the floor get less of the sky, which grounds the model.
 float open=mix(.55,1.,clamp((W.y-ground)/(height*.3+.001),0.,1.));
-float rough=pattern>0.?.15:1.;vec3 h=normalize(sun+v),r=reflect(-v,n);
-vec3 c=base*(sky*.75*open+fill+vec3(2.1,1.95,1.75)*direct*shade)+vec3(1.)*pow(max(dot(n,h),0.),mix(40.,220.,shine))*(.25+shine*1.6)*shade*rough;
+float rough=1.-roughness*.8;vec3 h=normalize(sun+v),r=reflect(-v,n);
+vec3 c=base*(sky*.75*open+fill+vec3(2.1,1.95,1.75)*direct*shade)+vec3(1.)*pow(max(dot(n,h),0.),mix(12.,220.,1.-roughness))*(.25+shine*1.6)*shade*rough;
 c+=room(r)*fresnel*.5*rough;
 c=mix(c,base*room(r)*1.5+room(r)*fresnel*.35+base*direct*shade*.5,shine*.9);
 c=mix(c,base*2.6,glow);
@@ -234,7 +281,7 @@ export function viewer(){
  function draw(part,model,normal,stage=0){
   const [[p,count],[n]]=bufferOf(part);
   [p,n].forEach((b,i)=>{gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,0,0)});
-  gl.uniformMatrix4fv(un("m"),false,model);gl.uniformMatrix3fv(un("nm"),false,normal);gl.uniform3fv(un("color"),rgb(part.color));gl.uniform1f(un("stage"),stage);gl.uniform1f(un("alpha"),part.material==="glass"?.34:1);gl.uniform1f(un("shine"),part.material==="metal"?1:part.material==="glass"?.8:0);gl.uniform1f(un("glow"),part.material==="glow"?1:0);gl.uniform1f(un("pattern"),TEXTURES[part.material]||(part.material==="matte"?5:0));gl.drawArrays(gl.TRIANGLES,0,count);
+  gl.uniformMatrix4fv(un("m"),false,model);gl.uniformMatrix3fv(un("nm"),false,normal);gl.uniform3fv(un("color"),rgb(part.color));gl.uniform1f(un("stage"),stage);const f=finishOf(part);gl.uniform1f(un("alpha"),f.opacity);gl.uniform1f(un("shine"),f.metallic);gl.uniform1f(un("roughness"),f.roughness);gl.uniform1f(un("glow"),f.emission);gl.uniform1f(un("pattern"),TEXTURES[part.material]||(part.material==="matte"?5:0));gl.drawArrays(gl.TRIANGLES,0,count);
  }
  function render(now){
   frame=0;
@@ -261,7 +308,7 @@ export function viewer(){
   const flat=new Float32Array([1/span,0,0,0,0,1/span,0,0,0,0,-2/(span*4),0,0,0,-1,1]),light=mul(flat,sunView);
   current=depth;gl.useProgram(depth);gl.bindFramebuffer(gl.FRAMEBUFFER,sunFrame);gl.viewport(0,0,SIZE,SIZE);gl.clearColor(1,1,1,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.uniformMatrix4fv(un("vp"),false,light);gl.uniformMatrix4fv(un("lvp"),false,light);
-  for(const [p,at] of placed)if(p.material!=="glass"&&p.material!=="glow")draw(p,...at);
+  for(const [p,at] of placed)if(finishOf(p).opacity>=.99&&finishOf(p).emission<.99)draw(p,...at);
   current=program;gl.useProgram(program);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.uniformMatrix4fv(un("vp"),false,mul(proj,look));gl.uniformMatrix4fv(un("lvp"),false,light);gl.uniform3fv(un("eye"),eye);gl.uniform3fv(un("sun"),SUN);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,shadows);gl.uniform1i(un("shadows"),0);
@@ -271,9 +318,9 @@ export function viewer(){
   const stage={shape:"cylinder",size:[d,view.radius*.02,d],position:[view.centre[0],view.floor-view.radius*.012,view.centre[2]],rotation:[0,0,0],color:"#23262e"};
   draw(stage,...place(stage),1);
   const clear=[];
-  for(const [p,at] of placed)if(p.material==="glass")clear.push([p,at]);else draw(p,...at);
+  for(const [p,at] of placed)if(finishOf(p).opacity<.99)clear.push([p,at]);else draw(p,...at);
   // Glass last, so what is behind it shows through.
-  if(clear.length){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);for(const [p,placed] of clear)draw(p,...placed);gl.depthMask(true);gl.disable(gl.BLEND)}
+  if(clear.length){clear.sort((a,b)=>dot(back,minus(a[0].position,b[0].position)));gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);for(const [p,placed] of clear)draw(p,...placed);gl.depthMask(true);gl.disable(gl.BLEND)}
   if(spin||moving||Math.abs(target.radius-view.radius)>.001)frame=requestAnimationFrame(render);
  }
  const wake=()=>{frame||=requestAnimationFrame(render)};
@@ -289,7 +336,7 @@ export function viewer(){
  canvas.addEventListener("wheel",e=>{e.preventDefault();zoom=Math.max(.35,Math.min(3,zoom*Math.exp(e.deltaY*.001)));wake()},{passive:false});
  canvas.addEventListener("keydown",e=>{const k={ArrowLeft:[.15,0],ArrowRight:[-.15,0],ArrowUp:[0,.15],ArrowDown:[0,-.15]}[e.key];if(!k)return;e.preventDefault();spin=false;yaw+=k[0];pitch+=k[1];wake()});
  new ResizeObserver(wake).observe(canvas);
- return {canvas,set(next){
+ return {canvas,reset(){yaw=.7;pitch=.38;zoom=1;spin=false;wake()},orbit(){spin=!spin;wake();return spin},preset(name){spin=false;if(name==="front"){yaw=0;pitch=0}else if(name==="top"){yaw=0;pitch=1.45}else if(name==="side"){yaw=Math.PI/2;pitch=0}else{yaw=.7;pitch=.38}wake()},set(next){
   const now=performance.now();
   born=next.map((_,i)=>born[i]??now+Math.min(1400,(i-parts.length)*(next.length>150?6:45)));parts=next;canvas.setAttribute("aria-label","3D model with "+next.length+" parts. Drag or use arrow keys to turn it.");wake();
  }};
@@ -297,7 +344,7 @@ export function viewer(){
 // Binary glTF with one coloured material per colour, readable by Blender, Unity, Godot and phone viewers.
 export function glb(model){
  // One glTF material for each colour and finish.
- const finish=p=>p.color+" "+(["metal","glass","glow"].includes(p.material)?p.material:""),looks=[...new Set(model.parts.map(finish))],views=[],accessors=[],chunks=[],primitives=[];let size=0;
+ const finish=p=>JSON.stringify([p.color,finishOf(p)]),looks=[...new Set(model.parts.map(finish))],views=[],accessors=[],chunks=[],primitives=[];let size=0;
  const add=(data,bounded)=>{
   views.push({buffer:0,byteOffset:size,byteLength:data.byteLength,target:34962});chunks.push(data);size+=data.byteLength;
   const a={bufferView:views.length-1,componentType:5126,count:data.length/3,type:"VEC3"};
@@ -305,7 +352,7 @@ export function glb(model){
   accessors.push(a);return accessors.length-1;
  };
  for(const look of looks){
-  const [color,kind]=look.split(" ");
+  const [color,finishProps]=JSON.parse(look);
   const P=[],N=[];
   for(const p of model.parts.filter(x=>finish(x)===look)){
    const [sp,sn]=meshOf(p),[m,n]=place(p);
@@ -316,10 +363,10 @@ export function glb(model){
    }
   }
   const linear=rgb(color).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
-  primitives.push({attributes:{POSITION:add(new Float32Array(P),true),NORMAL:add(new Float32Array(N))},material:primitives.length,color:linear,kind});
+  primitives.push({attributes:{POSITION:add(new Float32Array(P),true),NORMAL:add(new Float32Array(N))},material:primitives.length,color:linear,finishProps});
  }
- const json={asset:{version:"2.0",generator:"Veyra"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:model.name}],materials:primitives.map(({color,kind})=>({pbrMetallicRoughness:{baseColorFactor:[...color,kind==="glass"?.35:1],metallicFactor:kind==="metal"?1:0,roughnessFactor:kind==="metal"?.3:kind==="glass"?.05:.75},...(kind==="glass"?{alphaMode:"BLEND"}:{}),...(kind==="glow"?{emissiveFactor:color}:{}),doubleSided:true})),
-  meshes:[{primitives:primitives.map(({color,kind,...p})=>p)}],accessors,bufferViews:views,buffers:[{byteLength:size}]};
+ const json={asset:{version:"2.0",generator:"Qevora Nova Loom 3D 2.0"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:model.name}],materials:primitives.map(({color,finishProps:f})=>({pbrMetallicRoughness:{baseColorFactor:[...color,f.opacity],metallicFactor:f.metallic,roughnessFactor:f.roughness},...(f.opacity<.99?{alphaMode:"BLEND"}:{}),...(f.emission?{emissiveFactor:color.map(v=>v*f.emission)}:{}),doubleSided:true})),
+  meshes:[{primitives:primitives.map(({color,finishProps,...p})=>p)}],accessors,bufferViews:views,buffers:[{byteLength:size}]};
  let text=new TextEncoder().encode(JSON.stringify(json));const pad=(4-text.length%4)%4;
  text=new Uint8Array([...text,...Array(pad).fill(32)]);
  const out=new Uint8Array(12+8+text.length+8+size),view=new DataView(out.buffer);
