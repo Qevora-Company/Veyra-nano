@@ -47,11 +47,16 @@ export function finish(html,name){if(dismissed||!panel?.isConnected)return;show(
 export function model(text,building){
  if(building&&dismissed)return;
  const data=readModel(text);
- open(data.name);panel.classList.toggle("building",building);state.textContent=(building?"Building · ":"Drag to turn · ")+data.parts.length+" parts";
+ open(data.name);panel.classList.toggle("building",building);state.textContent=(building?"Building · ":"Nova 3D · ")+data.parts.length+" parts · "+(data.triangles||0).toLocaleString()+" triangles";
  if(!view){
   clear();view=viewer();
   if(!view){state.textContent="This browser cannot draw 3D";return}
-  shown=el("div",undefined,"stage");shown.append(view.canvas);panel.append(shown);
+  shown=el("div",undefined,"stage nova-stage");shown.append(view.canvas);
+  const tools=el("div",undefined,"nova-3d-tools");tools.setAttribute("aria-label","3D camera controls");
+  const control=(label,fn)=>{const b=el("button",label,"tiny");b.type="button";b.onclick=fn;return b};
+  const orbit=control("Orbit",()=>{const on=view?.orbit();orbit.setAttribute("aria-pressed",String(!!on))});
+  tools.append(control("Fit",()=>view?.reset()),control("Front",()=>view?.preset("front")),control("Side",()=>view?.preset("side")),control("Top",()=>view?.preset("top")),orbit,control("PNG",()=>view?.canvas.toBlob(blob=>{if(!blob)return;const a=el("a");a.href=URL.createObjectURL(blob);a.download="nova-loom-view.png";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)},"image/png")));
+  shown.append(tools);panel.append(shown);
  }
  view.set(data.parts);current={model:data,name:data.name.replace(/[^\w-]+/g,"-")+".glb"};download.hidden=!data.parts.length;
 }
