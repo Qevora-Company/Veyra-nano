@@ -1,5 +1,7 @@
 # Veyra Nano 0.1.0
 
+Copyright © 2026–2027 Qevora (QevoraAI / Qevora-Company), for its original contributions. See [copyright and provenance](COPYRIGHT.md).
+
 Qevora's Rust-first local language-model research project. This is a development preview, **not yet a finished general-purpose AI assistant**.
 
 ## Current implementation
