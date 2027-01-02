@@ -72,3 +72,7 @@ The command requires `veyra-data\models\nano.latest.bpk`, loads those pretrained
 A production release requires passing causal-mask and gradient tests, tiny-corpus overfit and checkpoint reload tests, meaningful pretraining, held-out evaluations, a documented model card, portable-path tests, and successful Windows EXE launch tests.
 
 Model-generated code must never execute directly on the host. Any future coding execution feature must use a restricted sandbox without secrets or unrestricted network/filesystem access.
+
+## Separate Kestrel research checkpoints
+
+The experimental Kestrel model is separate from Nano. Its three 2.4M-parameter checkpoint variants, tokenizer and data provenance manifest are available in the [version-pinned checkpoint directory](https://github.com/Qevora-Company/Veyra-nano/tree/d2c2fd163a9308ac2fa837bd13f175b34e61e357/checkpoints). See the [published SHA-256 checksums](https://github.com/Qevora-Company/Veyra-nano/blob/df13cfb61d9d57829ae63128e42394193c8609e4/checkpoints/SHA256SUMS.txt) and [measured limitations](https://github.com/Qevora-Company/Veyra-nano/blob/d2c2fd163a9308ac2fa837bd13f175b34e61e357/docs/results.md). These are research checkpoints, not the externally hosted models used by the Veyra chat platform. Review applicable dataset and model terms before redistribution.
