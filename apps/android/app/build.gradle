@@ -1,0 +1,49 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.qevora.veyra'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.qevora.veyra'
+        minSdk 26
+        targetSdk 36
+        versionCode 3
+        versionName '2.0.1'
+    }
+    // The screens are shared with the desktop app. The Qore part is built by core.sh.
+    sourceSets.main.assets.srcDirs += '../../ui'
+    sourceSets.main.jniLibs.srcDirs = ['../core']
+    androidResources { ignoreAssetsPattern '!sync.js:!mock.js:!.*' }
+    // The Qore part is a program, and Android can only run it once it is unpacked.
+    packaging { jniLibs { useLegacyPackaging true } }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    // The release key stays out of the repository. Every update must use the same key.
+    def store = System.getenv('VEYRA_KEYSTORE')
+    if (store) signingConfigs {
+        release {
+            storeFile file(store)
+            storePassword System.getenv('VEYRA_KEYSTORE_PASSWORD')
+            keyAlias 'veyra'
+            keyPassword System.getenv('VEYRA_KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            // Without the key, a test key lets the checks install exactly what people get.
+            signingConfig store ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    lint { warningsAsErrors false; abortOnError true }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.14.0'
+    testImplementation 'junit:junit:4.13.2'
+}

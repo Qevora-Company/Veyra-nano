@@ -1,0 +1,10 @@
+<resources>
+    <color name="ground">#0A0C0F</color>
+    <color name="none">#00000000</color>
+    <style name="Veyra" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorAccent">#FF5263</item>
+        <item name="android:statusBarColor">@color/ground</item>
+        <item name="android:navigationBarColor">@color/ground</item>
+    </style>
+</resources>

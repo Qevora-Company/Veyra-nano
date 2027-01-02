@@ -1,0 +1,48 @@
+<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><title>Veyra</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta http-equiv="content-security-policy" content="default-src 'self';script-src 'self';style-src 'self' 'unsafe-inline';img-src 'self' data: blob:;media-src 'self' blob:;connect-src 'self' blob: data:;base-uri 'none';object-src 'none'">
+<link rel="stylesheet" href="app.css"><link rel="stylesheet" href="answer.css"><script src="first.js"></script></head>
+<body class="opening">
+<div id="sky" aria-hidden="true"><i></i><i></i><i></i></div>
+<div id="app">
+<aside id="rail" aria-label="Chats and pages">
+ <header class="drag"><a class="brand" href="#" id="home"><span data-mark></span><b>veyra</b></a><button class="round" id="fold" data-icon="panel" aria-label="Hide the sidebar" title="Hide the sidebar (Ctrl B)"></button></header>
+ <button id="new-chat" class="wide main" data-icon="pen"><span>New chat</span></button>
+ <button id="find" class="wide" data-icon="search"><span>Search everything</span><kbd>Ctrl K</kbd></button>
+ <nav><button data-page="projects" data-icon="folder"><span>Projects</span></button><button data-page="skills" data-icon="spark"><span>Skills</span></button></nav>
+ <div id="history"></div>
+ <button id="account" aria-haspopup="dialog"><span id="avatar"></span><span><strong id="who">Guest</strong><small id="usage">Not signed in</small><i id="fuel" hidden><i></i></i></span><span data-icon="gear"></span></button>
+</aside>
+<div id="veil"></div>
+<main id="main">
+ <header id="bar" class="drag"><button class="round" id="menu" data-icon="panel" aria-label="Show the sidebar"></button><h1 id="title">Veyra</h1><span id="place" class="chip" hidden></span><span id="offline" class="chip warn" data-icon="cloudoff" hidden>Offline</span><span class="grow"></span><button class="pill main" id="signin" hidden>Sign in</button></header>
+ <section id="scroll" class="view">
+  <div id="welcome"><div id="hero" data-mark="deep" aria-hidden="true"></div><h2 id="hello">Meet Veyra</h2><p id="line">Ask, build, draw or plan. Start anywhere.</p><div id="ideas"></div></div>
+  <div id="messages" aria-live="polite"></div>
+ </section>
+ <section id="page" class="view" hidden></section>
+ <button id="latest" class="round" data-icon="down" aria-label="Go to the newest message" hidden></button>
+ <div id="dock"><p id="notice" role="status"></p>
+  <form id="composer"><ul id="files" hidden></ul>
+   <textarea id="prompt" rows="1" maxlength="16000" placeholder="Ask Veyra anything" aria-label="Your message"></textarea>
+   <div class="row">
+    <div class="pop"><button type="button" class="round" id="more" data-icon="plus" aria-label="Add a file, skill or voice" aria-expanded="false"></button>
+     <div class="sheet" id="tools" hidden><button type="button" id="attach" data-icon="clip"><span>Attach text files</span></button><button type="button" id="mic" data-icon="mic"><span>Dictate</span></button><button type="button" id="browse" data-icon="spark"><span>Skills and plugins</span></button></div></div>
+    <input type="file" id="file" multiple accept=".txt,.md,.json,.py,.js,.ts,.tsx,.jsx,.rs,.go,.java,.c,.cpp,.cs,.sh,.sql,.toml,.yaml,.yml,.log,.csv,.html,.css,.svg,.qore" hidden>
+    <div class="pop"><button type="button" class="pill" id="pick" aria-expanded="false"><span id="model-name">Kestrel</span><span data-icon="chevron"></span></button><div class="sheet" id="models" hidden></div></div>
+    <button type="button" class="pill toggle" id="thinking" data-icon="brain" aria-pressed="false" title="Think longer before answering"><span>Think</span></button>
+    <button type="button" class="pill toggle" id="web" data-icon="globe" aria-pressed="false" title="Look on the web first"><span>Web</span></button>
+    <span class="grow"></span>
+    <button type="button" class="round" id="call" data-icon="wave" aria-pressed="false" aria-label="Start voice chat" title="Start voice chat"></button>
+    <button type="submit" class="round go" id="send" data-icon="up" aria-label="Send"></button><button type="button" class="round go" id="stop" aria-label="Stop" hidden><i></i></button>
+   </div></form>
+  <p id="small">Veyra can make mistakes. Check important answers.</p></div>
+</main></div>
+<dialog id="palette" aria-label="Search everything"><label><span data-icon="search"></span><input id="query" type="search" placeholder="Search your chats, or type a command" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="found"></label><div id="found" role="listbox"></div><footer><span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>Enter</kbd> open</span><span id="speed"></span></footer></dialog>
+<dialog id="settings" class="panel"><header><h2 tabindex="-1" autofocus>Settings</h2><button class="round" data-icon="close" data-close aria-label="Close"></button></header><div id="settings-body"></div></dialog>
+<dialog id="gate" class="panel"><button class="round" data-icon="close" data-close aria-label="Close"></button><div data-mark="deep"></div><h2>Sign in to Veyra</h2><p>Your browser opens, you sign in there, and it brings you back here.</p><button class="pill main big" id="gate-go">Open my browser</button><small id="gate-note"></small></dialog>
+<select id="language" hidden aria-hidden="true"><option value="en-US">English</option><option value="ar-EG">العربية</option></select>
+<div id="voice-state" hidden role="dialog" aria-modal="true" aria-label="Voice chat"><button type="button" id="orb" aria-label="Interrupt" data-mark="deep"></button><p id="voice-label" aria-live="polite"></p><p id="voice-caption"></p><button type="button" id="voice-lang" class="pill"></button><button type="button" id="hangup" class="pill main big">End voice chat</button></div>
+<div id="toast" role="status"></div>
+<div id="opening" aria-hidden="true"><i id="glow"></i><canvas id="sparks"></canvas><div id="logo"><div id="spin"></div></div><div id="name"></div><div id="by">by Qevora</div></div>
+<script type="module" src="app.js"></script></body></html>
